@@ -1,0 +1,417 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PartyKind {
+  SPV
+  NHAI
+  CONTRACTOR
+  OTHER
+}
+
+enum StatusCategory {
+  OPEN
+  CLOSED
+}
+
+enum RoleKey {
+  SUPER_ADMIN
+  HO_USER
+  PROJECT_MANAGER
+}
+
+enum Action {
+  view
+  create
+  edit
+  upload
+  download
+  submit
+  verify
+  approve
+  close
+  reopen
+  reopen_request
+  export
+  view_audit
+  configure
+}
+
+enum GrantEffect {
+  ALLOW
+  DENY
+}
+
+enum CorrespondenceDirection {
+  INCOMING
+  OUTGOING
+}
+
+enum ScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+  FAILED
+}
+
+enum AmountField {
+  currentClaimedAmount
+  approvedAmount
+  rejectedAmount
+  settledAmount
+}
+
+model Entity {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  isActive    Boolean          @default(true)
+  projects    Project[]
+  matters     Matter[]
+  scopeGrants UserScopeGrant[]
+}
+
+model Project {
+  id          String           @id @default(uuid()) @db.Uuid
+  entityId    String           @db.Uuid
+  code        String           @unique
+  name        String
+  section     String?
+  state       String?
+  chainage    String?
+  lengthKm    Decimal?         @db.Decimal(12, 3)
+  nhNumber    String?
+  tollPlaza   String?
+  isActive    Boolean          @default(true)
+  entity      Entity           @relation(fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  matters     Matter[]
+  scopeGrants UserScopeGrant[]
+
+  @@unique([id, entityId])
+  @@index([entityId])
+}
+
+model Party {
+  id              String           @id @default(uuid()) @db.Uuid
+  name            String
+  kind            PartyKind
+  isActive        Boolean          @default(true)
+  raisedMatters   Matter[]         @relation("RaisedBy")
+  againstMatters  Matter[]         @relation("RaisedAgainst")
+  sentLetters     Correspondence[] @relation("FromParty")
+  receivedLetters Correspondence[] @relation("ToParty")
+}
+
+model ClaimType {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  isActive    Boolean          @default(true)
+  matters     Matter[]
+  scopeGrants UserScopeGrant[]
+}
+
+model DocumentType {
+  id                String     @id @default(uuid()) @db.Uuid
+  name              String     @unique
+  isClosureDocument Boolean    @default(false)
+  isActive          Boolean    @default(true)
+  documents         Document[]
+}
+
+model Status {
+  id              String             @id @default(uuid()) @db.Uuid
+  name            String             @unique
+  category        StatusCategory
+  isInitial       Boolean            @default(false)
+  sortOrder       Int                @default(0)
+  isActive        Boolean            @default(true)
+  matters         Matter[]
+  transitionsFrom StatusTransition[] @relation("TransitionFrom")
+  transitionsTo   StatusTransition[] @relation("TransitionTo")
+  workflowFrom    WorkflowEvent[]    @relation("WorkflowFrom")
+  workflowTo      WorkflowEvent[]    @relation("WorkflowTo")
+}
+
+model StatusTransition {
+  id                      String  @id @default(uuid()) @db.Uuid
+  fromStatusId            String  @db.Uuid
+  toStatusId              String  @db.Uuid
+  actionKey               Action
+  label                   String
+  requiresRemarks         Boolean @default(false)
+  requiresClosureDocument Boolean @default(false)
+  isActive                Boolean @default(true)
+  fromStatus              Status  @relation("TransitionFrom", fields: [fromStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  toStatus                Status  @relation("TransitionTo", fields: [toStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  allowedRoles            Role[]  @relation("TransitionRoles")
+
+  @@unique([fromStatusId, actionKey])
+  @@index([toStatusId])
+}
+
+model AgeingBucket {
+  id        String @id @default(uuid()) @db.Uuid
+  label     String
+  minDays   Int
+  maxDays   Int?
+  sortOrder Int    @default(0)
+}
+
+model Setting {
+  key   String @id
+  value Json   @db.JsonB
+}
+
+model User {
+  id                 String           @id @default(uuid()) @db.Uuid
+  username           String           @unique
+  passwordHash       String
+  displayName        String
+  email              String?
+  roleId             String           @db.Uuid
+  isActive           Boolean          @default(true)
+  failedLoginCount   Int              @default(0)
+  lockedUntil        DateTime?        @db.Timestamptz(3)
+  passwordChangedAt  DateTime?        @db.Timestamptz(3)
+  mustChangePassword Boolean          @default(true)
+  role               Role             @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  scopeGrants        UserScopeGrant[]
+  sessions           Session[]
+  ownedMatters       Matter[]         @relation("MatterOwner")
+  handledMatters     Matter[]         @relation("MatterHandler")
+  createdMatters     Matter[]         @relation("MatterCreator")
+  updatedMatters     Matter[]         @relation("MatterUpdater")
+  correspondence     Correspondence[]
+  documents          Document[]
+  amountRevisions    AmountRevision[]
+  workflowEvents     WorkflowEvent[]
+  auditEvents        AuditEvent[]
+
+  @@index([roleId])
+}
+
+model Role {
+  id                 String             @id @default(uuid()) @db.Uuid
+  key                RoleKey            @unique
+  name               String
+  users              User[]
+  permissions        RolePermission[]
+  allowedTransitions StatusTransition[] @relation("TransitionRoles")
+}
+
+model RolePermission {
+  roleId String @db.Uuid
+  action Action
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([roleId, action])
+}
+
+model UserScopeGrant {
+  id          String      @id @default(uuid()) @db.Uuid
+  userId      String      @db.Uuid
+  effect      GrantEffect
+  entityId    String?     @db.Uuid
+  projectId   String?     @db.Uuid
+  claimTypeId String?     @db.Uuid
+  actions     Action[]
+  user        User        @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  entity      Entity?     @relation(fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project     Project?    @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  claimType   ClaimType?  @relation(fields: [claimTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([entityId])
+  @@index([projectId])
+  @@index([claimTypeId])
+}
+
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  expiresAt  DateTime @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
+  ip         String?
+  userAgent  String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Matter {
+  id                     String           @id @default(uuid()) @db.Uuid
+  number                 String           @unique
+  projectId              String           @db.Uuid
+  entityId               String           @db.Uuid
+  claimTypeId            String           @db.Uuid
+  subject                String
+  description            String?
+  remarks                String?
+  priority               String?
+  raisedById             String           @db.Uuid
+  raisedAgainstId        String           @db.Uuid
+  ownerUserId            String?          @db.Uuid
+  hoHandlerUserId        String?          @db.Uuid
+  dueDate                DateTime?        @db.Date
+  statusId               String           @db.Uuid
+  ageingStartDate        DateTime         @db.Date
+  closedAt               DateTime?        @db.Timestamptz(3)
+  initialClaimedAmount   BigInt
+  currentClaimedAmount   BigInt
+  approvedAmount         BigInt           @default(0)
+  rejectedAmount         BigInt           @default(0)
+  settledAmount          BigInt           @default(0)
+  latestCorrespondenceId String?          @unique @db.Uuid
+  createdBy              String           @db.Uuid
+  createdAt              DateTime         @default(now()) @db.Timestamptz(3)
+  updatedBy              String           @db.Uuid
+  updatedAt              DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  version                Int              @default(1)
+  project                Project          @relation(fields: [projectId, entityId], references: [id, entityId], onDelete: Restrict, onUpdate: Restrict)
+  entity                 Entity           @relation(fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  claimType              ClaimType        @relation(fields: [claimTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  raisedBy               Party            @relation("RaisedBy", fields: [raisedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  raisedAgainst          Party            @relation("RaisedAgainst", fields: [raisedAgainstId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  owner                  User?            @relation("MatterOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  hoHandler              User?            @relation("MatterHandler", fields: [hoHandlerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  status                 Status           @relation(fields: [statusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  latestCorrespondence   Correspondence?  @relation("LatestCorrespondence", fields: [latestCorrespondenceId, id], references: [id, matterId], onDelete: Restrict, onUpdate: Restrict)
+  creator                User             @relation("MatterCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updater                User             @relation("MatterUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  correspondence         Correspondence[] @relation("MatterCorrespondence")
+  amountRevisions        AmountRevision[]
+  workflowEvents         WorkflowEvent[]
+
+  @@unique([latestCorrespondenceId, id])
+  @@index([projectId, claimTypeId, statusId])
+  @@index([entityId])
+  @@index([claimTypeId])
+  @@index([statusId])
+  @@index([ownerUserId])
+  @@index([hoHandlerUserId])
+}
+
+model Correspondence {
+  id               String                    @id @default(uuid()) @db.Uuid
+  matterId         String                    @db.Uuid
+  direction        CorrespondenceDirection
+  referenceNo      String
+  letterDate       DateTime                  @db.Date
+  receivedSentDate DateTime                  @db.Date
+  fromPartyId      String                    @db.Uuid
+  toPartyId        String                    @db.Uuid
+  subject          String
+  summary          String?
+  remarks          String?
+  statedAmount     BigInt?
+  createdBy        String                    @db.Uuid
+  createdAt        DateTime                  @default(now()) @db.Timestamptz(3)
+  matter           Matter                    @relation("MatterCorrespondence", fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  latestForMatter  Matter?                   @relation("LatestCorrespondence")
+  fromParty        Party                     @relation("FromParty", fields: [fromPartyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  toParty          Party                     @relation("ToParty", fields: [toPartyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator          User                      @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  references       CorrespondenceReference[] @relation("ReferenceSource")
+  referencedBy     CorrespondenceReference[] @relation("ReferenceTarget")
+  documents        Document[]
+
+  @@unique([id, matterId])
+  @@index([matterId, letterDate])
+  @@index([referenceNo])
+}
+
+model CorrespondenceReference {
+  correspondenceId           String         @db.Uuid
+  referencedCorrespondenceId String         @db.Uuid
+  matterId                   String         @db.Uuid
+  correspondence             Correspondence @relation("ReferenceSource", fields: [correspondenceId, matterId], references: [id, matterId], onDelete: Restrict, onUpdate: Restrict)
+  referencedCorrespondence   Correspondence @relation("ReferenceTarget", fields: [referencedCorrespondenceId, matterId], references: [id, matterId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([correspondenceId, referencedCorrespondenceId])
+  @@index([referencedCorrespondenceId, matterId])
+}
+
+model Document {
+  id                   String          @id @default(uuid()) @db.Uuid
+  correspondenceId     String          @db.Uuid
+  documentTypeId       String          @db.Uuid
+  storagePath          String          @unique
+  originalName         String
+  sizeBytes            BigInt
+  mimeType             String
+  sha256               String          @db.VarChar(64)
+  scanStatus           ScanStatus      @default(PENDING)
+  uploadedBy           String          @db.Uuid
+  uploadedAt           DateTime        @default(now()) @db.Timestamptz(3)
+  supersedesDocumentId String?         @db.Uuid
+  correspondence       Correspondence  @relation(fields: [correspondenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documentType         DocumentType    @relation(fields: [documentTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploader             User            @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  supersedesDocument   Document?       @relation("DocumentCorrection", fields: [supersedesDocumentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  corrections          Document[]      @relation("DocumentCorrection")
+  workflowEvents       WorkflowEvent[]
+
+  @@index([correspondenceId])
+  @@index([documentTypeId])
+  @@index([supersedesDocumentId])
+}
+
+model AmountRevision {
+  id       String      @id @default(uuid()) @db.Uuid
+  matterId String      @db.Uuid
+  field    AmountField
+  oldValue BigInt
+  newValue BigInt
+  reason   String
+  userId   String      @db.Uuid
+  at       DateTime    @default(now()) @db.Timestamptz(3)
+  matter   Matter      @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([matterId, at])
+}
+
+model WorkflowEvent {
+  id             String    @id @default(uuid()) @db.Uuid
+  matterId       String    @db.Uuid
+  fromStatusId   String    @db.Uuid
+  toStatusId     String    @db.Uuid
+  actionKey      Action
+  remarks        String?
+  documentId     String?   @db.Uuid
+  userId         String    @db.Uuid
+  at             DateTime  @default(now()) @db.Timestamptz(3)
+  fromStatusName String
+  toStatusName   String
+  matter         Matter    @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fromStatus     Status    @relation("WorkflowFrom", fields: [fromStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  toStatus       Status    @relation("WorkflowTo", fields: [toStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document       Document? @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([matterId, at])
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  at         DateTime @default(now()) @db.Timestamptz(3)
+  userId     String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  before     Json?    @db.JsonB
+  after      Json?    @db.JsonB
+  ip         String?
+  meta       Json?    @db.JsonB
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([entityType, entityId, at])
+  @@index([userId, at])
+}
