@@ -20,7 +20,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          include: ["tests/**/*.test.ts"],
+          include: ["tests/**/*.test.ts", "lib/**/*.test.ts"],
           exclude: ["tests/**/*.db.test.ts"],
         },
       },

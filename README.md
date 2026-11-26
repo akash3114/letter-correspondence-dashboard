@@ -1,8 +1,9 @@
 # Letters, Notices & Claims Dashboard
 
-The application scaffold uses Next.js App Router, strict TypeScript, Tailwind
-CSS, and shadcn/ui configuration. UI components are intentionally not added
-until the app shell is implemented.
+The app now includes the shared Super Admin workspace shell, a portfolio
+overview, and a working claims register with letter chains. Claims,
+correspondence, and administration routes are being wired up to live data;
+the same workspace is intended to adapt to each user's assigned access.
 
 ## Getting started
 
@@ -20,8 +21,15 @@ npm install
 docker compose up -d --wait db
 npm run db:deploy
 npm run db:seed
+npm run dev:fixtures
 npm run dev
 ```
+
+`dev:fixtures` loads local master data (claim types, parties, statuses, letter types, a
+test project) and the dev Super Admin that the temporary auth stub signs everyone in as.
+It is safe to re-run. Uploaded letters are saved under `DOCUMENTS_ROOT`
+(`./storage/documents` by default, gitignored) until the OneDrive store is connected.
+If port 5432 is already in use, set `POSTGRES_PORT` and the port in `DATABASE_URL` in `.env`.
 
 In PowerShell environments that block `npm.ps1`, use `npm.cmd` instead of `npm`.
 On other shells, use `cp .env.example .env` for the copy step.
@@ -185,6 +193,7 @@ storage mount health check are deferred to later slices.
 
 ```bash
 npm run lint
+npm run test
 npm run typecheck
 npm run format:check
 npm run db:validate
