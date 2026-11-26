@@ -70,14 +70,49 @@ permissions only when missing, and creates the `SEED_ADMIN_USERNAME` user
 `mustChangePassword = true`, and a `user.seeded` audit event. Existing roles and
 users are never modified, so later permission edits are preserved.
 `SEED_ADMIN_PASSWORD` is required only when the admin user does not yet exist.
-No reference masters, statuses, or demo data are seeded.
+The seed creates the 28 projects and their three entities from
+`prisma/seed/master-data.md`, plus authentication settings. Entity codes
+`NHIT-EASTERN`, `NHIT-SOUTHERN`, and `NHIT-WESTERN` are internal seed
+identifiers. Project names, codes, states, and plaza names are imported;
+staff and head-office details have no matching fields in the current schema.
+The scope document's initial claim types, document types, statuses, ageing
+buckets, and illustrative transitions are also seeded. Claim codes other than
+`COS` are internal identifiers. Existing master and setting values are not
+overwritten.
+
+The transition matrix is illustrative and requires business validation before
+workflow use. Its activate/continue actions use the `edit` permission, and
+start-review/return use `verify`; closure uses `close`. The current transition
+schema can require a closure document, but cannot separately express the
+supporting-document requirement for submitting completion. Workflow enforcement
+is not implemented yet.
+
+The seed also records the 50 MiB upload limit, file-extension allowlist, and
+future-date warning policy; enforcement belongs to the later document and
+matter features. Party data still requires a validated organization list.
 
 The Phase 1 sign-in flow is available at `/login`. Accounts use Argon2id
 passwords, database-backed sessions, a 30-minute idle timeout, and a 5-attempt
 lockout lasting 15 minutes. Seeded and reset accounts must change their
 temporary password after signing in. Super Admins can manage accounts, role
 permissions, and allow/deny scope grants at `/admin/users`; all of these
-changes are audited.
+changes are audited. The access preview evaluates an action for a selected
+project and claim type using the same rules as authorization.
+
+Authentication reads the following numeric `Setting` values on each request:
+`sessionIdleTimeoutSeconds` (default 1800, range 60–604800),
+`loginFailureThreshold` (default 5, range 1–100), and
+`loginLockoutSeconds` (default 900, range 60–604800). Invalid values fail
+explicitly. A timeout change applies to existing, unexpired sessions on their
+next authenticated request; already expired sessions cannot be revived.
+The browser cookie can persist for up to seven days, but the server enforces
+the configured idle timeout. The settings editor is part of the master screens.
+
+Allow grants establish a user's entity/project/claim-type scope. Role
+permissions apply within any assigned scope; the grant's listed actions can
+also add permissions. To grant global access, explicitly create an allow grant
+covering all scopes. Matching deny grants override both sources. Super Admin
+access is global unless explicitly denied.
 
 ## Local database
 
@@ -189,9 +224,8 @@ chronology, workflow execution, and storage/scan services are **not implemented*
 here.
 History tables are defined but **not yet append-only**: restricted application
 roles and grants belong to the later audit slice. PostgreSQL's local development
-user is an owner, not a production application role. Reference masters,
-statuses, transitions, ageing buckets, settings, and workbook-derived project
-data still need their agreed seed source. The storage mount health check is
+user is an owner, not a production application role. The initial workflow and
+party data still require business validation. The storage mount health check is
 deferred to a later slice.
 
 ## Checks

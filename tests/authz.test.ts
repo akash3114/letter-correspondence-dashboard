@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { Action } from "@/generated/prisma/client";
-import { can, scopeWhere, type AuthorizationUser } from "@/lib/authz";
+import {
+  can,
+  canManageUsers,
+  scopeWhere,
+  type AuthorizationUser,
+} from "@/lib/authz";
 
 function user(
   options: {
@@ -19,9 +24,52 @@ function user(
 }
 
 describe("can", () => {
-  test("allows actions granted to the role", () => {
-    expect(can(user({ permissions: ["view"] }), "view")).toBe(true);
-    expect(can(user(), "view")).toBe(false);
+  test("only Super Admins can manage user access, subject to denies", () => {
+    expect(
+      canManageUsers(user({ role: "HO_USER", permissions: ["configure"] })),
+    ).toBe(false);
+    expect(canManageUsers(user({ role: "SUPER_ADMIN" }))).toBe(true);
+    expect(
+      canManageUsers(
+        user({
+          role: "SUPER_ADMIN",
+          grants: [
+            {
+              effect: "DENY",
+              entityId: null,
+              projectId: null,
+              claimTypeId: null,
+              actions: ["configure"],
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  test("requires an assigned scope for role permissions", () => {
+    const roleUser = user({
+      role: "PROJECT_MANAGER",
+      permissions: ["view", "edit"],
+      grants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: "project-a",
+          claimTypeId: null,
+          actions: ["view"],
+        },
+      ],
+    });
+    expect(
+      can(user({ role: "PROJECT_MANAGER", permissions: ["view"] }), "view", {
+        projectId: "project-a",
+      }),
+    ).toBe(false);
+    expect(can(roleUser, "view", { projectId: "project-a" })).toBe(true);
+    expect(can(roleUser, "edit", { projectId: "project-a" })).toBe(true);
+    expect(can(roleUser, "view", { projectId: "project-b" })).toBe(false);
+    expect(can(user({ permissions: ["configure"] }), "configure")).toBe(true);
   });
 
   test("allows user grants only for the matching scope", () => {
@@ -50,7 +98,19 @@ describe("can", () => {
       claimTypeId: "type-a",
       actions: ["view"] as Action[],
     };
-    const roleUser = user({ permissions: ["view"], grants: [denied] });
+    const roleUser = user({
+      permissions: ["view"],
+      grants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["view"],
+        },
+        denied,
+      ],
+    });
     const adminUser = user({ role: "SUPER_ADMIN", grants: [denied] });
 
     expect(
@@ -67,6 +127,23 @@ describe("can", () => {
 });
 
 describe("scopeWhere", () => {
+  test("a global deny excludes all rows, even for Super Admin", () => {
+    const admin = user({
+      role: "SUPER_ADMIN",
+      grants: [
+        {
+          effect: "DENY",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["view"],
+        },
+      ],
+    });
+    expect(can(admin, "view", { projectId: "project-a" })).toBe(false);
+    expect(scopeWhere(admin, "view")).toEqual({ id: { in: [] } });
+  });
+
   test("returns an impossible filter when there is no role or scope permission", () => {
     expect(scopeWhere(user(), "view")).toEqual({ id: { in: [] } });
   });
@@ -108,6 +185,13 @@ describe("scopeWhere", () => {
         user({
           permissions: ["view"],
           grants: [
+            {
+              effect: "ALLOW",
+              entityId: null,
+              projectId: null,
+              claimTypeId: null,
+              actions: ["view"],
+            },
             {
               effect: "DENY",
               entityId: null,

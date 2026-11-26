@@ -9,7 +9,6 @@ import { logAudit } from "@/lib/audit";
 import {
   clearSessionCookie,
   readSessionId,
-  SESSION_IDLE_TIMEOUT_MS,
   setSessionCookie,
 } from "@/lib/auth/session";
 import {
@@ -18,6 +17,7 @@ import {
   verifyPassword,
 } from "@/lib/auth/password";
 import { getFailedLoginState } from "@/lib/auth/lockout";
+import { getAuthPolicy } from "@/lib/auth/settings";
 
 type LoginRow = {
   id: string;
@@ -62,6 +62,7 @@ export async function login(
 ): Promise<LoginResult> {
   const username = usernameInput.trim();
   const now = new Date();
+  const policy = await getAuthPolicy();
 
   const result = await db.$transaction(
     async (tx): Promise<LoginTransactionResult> => {
@@ -112,6 +113,7 @@ export async function login(
         const { failedLoginCount, lockedUntil } = getFailedLoginState(
           user.failedLoginCount,
           now,
+          policy,
         );
 
         await tx.user.update({
@@ -146,7 +148,9 @@ export async function login(
           id: sessionId,
           userId: user.id,
           lastSeenAt: now,
-          expiresAt: new Date(now.getTime() + SESSION_IDLE_TIMEOUT_MS),
+          expiresAt: new Date(
+            now.getTime() + policy.sessionIdleTimeoutSeconds * 1000,
+          ),
           ip: metadata.ip,
           userAgent: metadata.userAgent,
         },
@@ -173,6 +177,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   if (!sessionId) return null;
 
   const now = new Date();
+  const policy = await getAuthPolicy();
+  const timeoutMs = policy.sessionIdleTimeoutSeconds * 1000;
   const session = await db.session.findUnique({
     where: { id: sessionId },
     select: {
@@ -210,7 +216,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   });
 
   if (!session || !session.user.isActive) return null;
-  const idleCutoff = new Date(now.getTime() - SESSION_IDLE_TIMEOUT_MS);
+  const idleCutoff = new Date(now.getTime() - timeoutMs);
   const refreshed = await db.session.updateMany({
     where: {
       id: session.id,
@@ -219,10 +225,18 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     },
     data: {
       lastSeenAt: now,
-      expiresAt: new Date(now.getTime() + SESSION_IDLE_TIMEOUT_MS),
+      expiresAt: new Date(now.getTime() + timeoutMs),
     },
   });
-  if (refreshed.count !== 1) return null;
+  if (refreshed.count !== 1) {
+    await db.session.deleteMany({
+      where: {
+        id: session.id,
+        OR: [{ expiresAt: { lte: now } }, { lastSeenAt: { lte: idleCutoff } }],
+      },
+    });
+    return null;
+  }
 
   return {
     id: session.user.id,
@@ -259,6 +273,7 @@ export async function changePassword(
 
   const newPasswordHash = await hashPassword(newPassword);
   const now = new Date();
+  const policy = await getAuthPolicy();
   const changed = await db.$transaction(async (tx) => {
     const [record] = await tx.$queryRaw<
       { id: string; passwordHash: string; isActive: boolean }[]
@@ -273,7 +288,9 @@ export async function changePassword(
         id: sessionId,
         userId: user.id,
         expiresAt: { gt: now },
-        lastSeenAt: { gt: new Date(now.getTime() - SESSION_IDLE_TIMEOUT_MS) },
+        lastSeenAt: {
+          gt: new Date(now.getTime() - policy.sessionIdleTimeoutSeconds * 1000),
+        },
       },
       select: { id: true },
     });

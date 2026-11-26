@@ -1,8 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  SESSION_COOKIE_NAME,
-  SESSION_IDLE_TIMEOUT_SECONDS,
-} from "@/lib/auth/constants";
+import { SESSION_COOKIE_NAME } from "@/lib/auth/constants";
+import { MAX_SESSION_IDLE_TIMEOUT_SECONDS } from "@/lib/auth/policy";
 
 export function proxy(request: NextRequest) {
   const hasSessionCookie = request.cookies.has(SESSION_COOKIE_NAME);
@@ -31,7 +29,7 @@ export function proxy(request: NextRequest) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: SESSION_IDLE_TIMEOUT_SECONDS,
+      maxAge: MAX_SESSION_IDLE_TIMEOUT_SECONDS,
     });
   }
   return response;

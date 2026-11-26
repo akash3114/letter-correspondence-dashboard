@@ -96,3 +96,121 @@ test("requires a policy-compliant password to create the Super Admin", async () 
     ).rejects.toThrow(/at least 12/);
   });
 });
+
+test("seeds the supplied projects and preserves existing master and policy edits", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const username = `admin-${randomUUID()}`;
+    await seedWith(tx, { adminUsername: username, adminPassword: password });
+    const projects = await tx.project.findMany({
+      where: {
+        entity: {
+          code: { in: ["NHIT-EASTERN", "NHIT-SOUTHERN", "NHIT-WESTERN"] },
+        },
+      },
+      include: { entity: true },
+    });
+    expect(projects).toHaveLength(28);
+    expect(projects.find((project) => project.code === "KRK")).toMatchObject({
+      name: "Kachugaon-Kalijhar",
+      state: "Assam",
+      tollPlaza: "Patagaon, Dhalapara",
+      entity: { code: "NHIT-EASTERN" },
+    });
+    await tx.project.update({
+      where: { code: "KRK" },
+      data: { name: "Edited" },
+    });
+    await tx.setting.update({
+      where: { key: "loginFailureThreshold" },
+      data: { value: 3 },
+    });
+    await seedWith(tx, { adminUsername: username, adminPassword: password });
+    expect(
+      (await tx.project.findUniqueOrThrow({ where: { code: "KRK" } })).name,
+    ).toBe("Edited");
+    expect(
+      (
+        await tx.setting.findUniqueOrThrow({
+          where: { key: "loginFailureThreshold" },
+        })
+      ).value,
+    ).toBe(3);
+    expect(
+      (
+        await tx.setting.findUniqueOrThrow({
+          where: { key: "allowedFileExtensions" },
+        })
+      ).value,
+    ).toEqual(["pdf", "docx", "xlsx", "jpg", "jpeg", "png"]);
+    expect(
+      (
+        await tx.setting.findUniqueOrThrow({
+          where: { key: "futureDatePolicy" },
+        })
+      ).value,
+    ).toBe("warn");
+    expect(
+      (
+        await tx.setting.findUniqueOrThrow({
+          where: { key: "maxFileSizeBytes" },
+        })
+      ).value,
+    ).toBe(50 * 1024 * 1024);
+    expect(await tx.project.count()).toBe(28);
+  });
+});
+
+test("seeds scope masters and illustrative transitions without overwriting edits", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const username = `admin-${randomUUID()}`;
+    await seedWith(tx, { adminUsername: username, adminPassword: password });
+    expect(await tx.claimType.count()).toBe(9);
+    expect(await tx.documentType.count()).toBe(11);
+    expect(await tx.status.count()).toBe(12);
+    expect(await tx.ageingBucket.count()).toBe(6);
+    expect(await tx.statusTransition.count()).toBe(16);
+    expect(
+      await tx.ageingBucket.findFirstOrThrow({ where: { label: "over 90" } }),
+    ).toMatchObject({
+      minDays: 91,
+      maxDays: null,
+    });
+    expect(
+      await tx.documentType.findUniqueOrThrow({
+        where: { name: "Closure Document" },
+      }),
+    ).toMatchObject({
+      isClosureDocument: true,
+    });
+    const closing = await tx.statusTransition.findFirstOrThrow({
+      where: { fromStatus: { name: "Under Review" }, actionKey: "close" },
+      include: { allowedRoles: true, toStatus: true },
+    });
+    expect(closing.toStatus.name).toBe("Verified and Closed");
+    expect(closing.requiresRemarks).toBe(true);
+    expect(closing.requiresClosureDocument).toBe(true);
+    expect(closing.allowedRoles.map((role) => role.key).sort()).toEqual([
+      "HO_USER",
+      "SUPER_ADMIN",
+    ]);
+
+    await tx.ageingBucket.update({
+      where: { id: "968114a5-2269-5725-81ef-10bd016340be" },
+      data: { label: "First week" },
+    });
+    await tx.statusTransition.update({
+      where: { id: closing.id },
+      data: { label: "Edited" },
+    });
+    await seedWith(tx, { adminUsername: username, adminPassword: password });
+    expect(await tx.ageingBucket.count()).toBe(6);
+    expect(
+      (
+        await tx.statusTransition.findUniqueOrThrow({
+          where: { id: closing.id },
+        })
+      ).label,
+    ).toBe("Edited");
+    expect(await tx.statusTransition.count()).toBe(16);
+  });
+});

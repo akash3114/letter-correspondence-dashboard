@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, test } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./support/test-db";
+import { can, scopeWhere, type AuthorizationUser } from "@/lib/authz";
 
 const largeAmount = 9_007_199_254_740_993n;
 const instant = new Date("2026-11-25T17:48:28.656+05:30");
@@ -127,6 +128,99 @@ async function withFixture(
 
 afterAll(async () => {
   await db.$disconnect();
+});
+
+test("scope filters agree with access decisions for database rows", async () => {
+  await withFixture(async (tx, fixture) => {
+    const user: AuthorizationUser = {
+      role: { key: "PROJECT_MANAGER", permissions: [{ action: "view" }] },
+      scopeGrants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["view"],
+        },
+        {
+          effect: "DENY",
+          entityId: fixture.entity.id,
+          projectId: fixture.project.id,
+          claimTypeId: fixture.matter.claimTypeId,
+          actions: ["view"],
+        },
+      ],
+    };
+    const scope = {
+      entityId: fixture.matter.entityId,
+      projectId: fixture.matter.projectId,
+      claimTypeId: fixture.matter.claimTypeId,
+    };
+    assert.equal(can(user, "view", scope), false);
+    assert.equal(
+      await tx.matter.count({
+        where: { AND: [{ id: fixture.matter.id }, scopeWhere(user, "view")] },
+      }),
+      0,
+    );
+    user.scopeGrants = [user.scopeGrants[0]];
+    assert.equal(can(user, "view", scope), true);
+    assert.equal(
+      await tx.matter.count({
+        where: { AND: [{ id: fixture.matter.id }, scopeWhere(user, "view")] },
+      }),
+      1,
+    );
+    const otherProject = await tx.project.create({
+      data: {
+        code: `OTHER-${fixture.matter.id}`,
+        name: "Unassigned project",
+        entityId: fixture.otherEntity.id,
+      },
+    });
+    const otherMatter = await tx.matter.create({
+      data: {
+        ...fixture.matterData,
+        number: `OTHER-${fixture.matter.id}`,
+        entityId: fixture.otherEntity.id,
+        projectId: otherProject.id,
+      },
+    });
+    user.scopeGrants = [
+      {
+        effect: "ALLOW",
+        entityId: fixture.entity.id,
+        projectId: fixture.project.id,
+        claimTypeId: null,
+        actions: ["edit"],
+      },
+    ];
+    assert.equal(can(user, "view", scope), true);
+    assert.equal(
+      can(user, "view", {
+        entityId: otherMatter.entityId,
+        projectId: otherMatter.projectId,
+        claimTypeId: otherMatter.claimTypeId,
+      }),
+      false,
+    );
+    const visible = await tx.matter.findMany({
+      where: {
+        AND: [
+          { id: { in: [fixture.matter.id, otherMatter.id] } },
+          scopeWhere(user, "view"),
+        ],
+      },
+      select: { id: true },
+    });
+    assert.deepEqual(
+      visible.map((row) => row.id),
+      [fixture.matter.id],
+    );
+    user.scopeGrants = [];
+    assert.equal(can(user, "view", scope), false);
+    assert.equal(await tx.matter.count({ where: scopeWhere(user, "view") }), 0);
+  });
 });
 
 test("round-trips exact rupees, dates, optional fields, and relation metadata", async () => {

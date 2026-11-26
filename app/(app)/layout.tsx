@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { logoutAction } from "@/lib/auth/actions";
 import { requireUser } from "@/lib/auth";
-import { can } from "@/lib/authz";
+import { canManageUsers } from "@/lib/authz";
 
 export default function ApplicationLayout({ children }: LayoutProps<"/">) {
   return (
@@ -41,7 +41,7 @@ async function AccountControls() {
 
   return (
     <>
-      {can(user, "configure") ? (
+      {canManageUsers(user) ? (
         <Link
           className="text-muted-foreground hover:text-foreground text-sm"
           href="/admin/users"

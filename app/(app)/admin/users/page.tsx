@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import type { RoleKey } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { ACTIONS, can } from "@/lib/authz";
+import { ACTIONS, canManageUsers } from "@/lib/authz";
+import { AccessPreview } from "./access-preview";
 import {
   createScopeGrantAction,
   createUserAction,
@@ -11,6 +12,7 @@ import {
   updateRolePermissionsAction,
   updateUserAction,
 } from "./actions";
+import { ActionForm, ScopeGrantForm } from "./forms";
 
 export const instant = false;
 
@@ -25,39 +27,37 @@ function Field({
   name,
   type = "text",
   required = false,
+  minLength,
+  pattern,
+  title,
 }: {
   label: string;
   name: string;
   type?: string;
   required?: boolean;
+  minLength?: number;
+  pattern?: string;
+  title?: string;
 }) {
   return (
     <label className="grid gap-1.5 text-sm">
       <span className="font-medium">{label}</span>
       <input
         className="bg-background rounded-md border px-3 py-2"
+        minLength={minLength}
         name={name}
+        pattern={pattern}
         required={required}
+        title={title}
         type={type}
       />
     </label>
   );
 }
 
-function SubmitButton({ children }: { children: React.ReactNode }) {
-  return (
-    <button
-      className="bg-primary text-primary-foreground rounded-md px-3 py-2 text-sm font-medium"
-      type="submit"
-    >
-      {children}
-    </button>
-  );
-}
-
 export default async function UsersPage() {
   const actor = await requireUser();
-  if (!can(actor, "configure")) notFound();
+  if (!canManageUsers(actor)) notFound();
 
   const [users, roles, entities, projects, claimTypes] = await Promise.all([
     db.user.findMany({
@@ -69,7 +69,13 @@ export default async function UsersPage() {
         email: true,
         isActive: true,
         mustChangePassword: true,
-        role: { select: { id: true, key: true } },
+        role: {
+          select: {
+            id: true,
+            key: true,
+            permissions: { select: { action: true } },
+          },
+        },
         scopeGrants: {
           orderBy: { id: "asc" },
           select: {
@@ -89,11 +95,22 @@ export default async function UsersPage() {
     }),
     db.entity.findMany({
       orderBy: { code: "asc" },
-      select: { id: true, code: true, name: true, isActive: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        isActive: true,
+      },
     }),
     db.project.findMany({
       orderBy: { code: "asc" },
-      select: { id: true, code: true, name: true, isActive: true },
+      select: {
+        id: true,
+        entityId: true,
+        code: true,
+        name: true,
+        isActive: true,
+      },
     }),
     db.claimType.findMany({
       orderBy: { code: "asc" },
@@ -116,12 +133,24 @@ export default async function UsersPage() {
 
       <section className="space-y-4 rounded-lg border p-5">
         <h2 className="text-lg font-semibold">Create user</h2>
-        <form action={createUserAction} className="grid gap-4 md:grid-cols-2">
-          <Field label="Username" name="username" required />
+        <ActionForm
+          action={createUserAction}
+          className="grid gap-4 md:grid-cols-2"
+          submitLabel="Create account"
+          submitWrapperClassName="flex items-end"
+        >
+          <Field
+            label="Username"
+            name="username"
+            pattern="[A-Za-z0-9._\-]{3,64}"
+            required
+            title="3–64 characters: letters, numbers, . _ -"
+          />
           <Field label="Display name" name="displayName" required />
           <Field label="Email" name="email" type="email" />
           <Field
             label="Temporary password (12+ characters)"
+            minLength={12}
             name="password"
             type="password"
             required
@@ -140,10 +169,7 @@ export default async function UsersPage() {
               ))}
             </select>
           </label>
-          <div className="flex items-end">
-            <SubmitButton>Create account</SubmitButton>
-          </div>
-        </form>
+        </ActionForm>
       </section>
 
       <section className="space-y-4">
@@ -175,9 +201,10 @@ export default async function UsersPage() {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <form
+                <ActionForm
                   action={updateUserAction}
                   className="flex flex-wrap items-end gap-3"
+                  submitLabel="Save account"
                 >
                   <input name="userId" type="hidden" value={user.id} />
                   <label className="grid gap-1.5 text-sm">
@@ -202,24 +229,24 @@ export default async function UsersPage() {
                     />
                     Active
                   </label>
-                  <SubmitButton>Save account</SubmitButton>
-                </form>
+                </ActionForm>
 
-                <form
+                <ActionForm
                   action={resetUserPasswordAction}
                   className="flex flex-wrap items-end gap-3"
+                  submitLabel="Reset password"
                 >
                   <input name="userId" type="hidden" value={user.id} />
                   <div className="min-w-56 flex-1">
                     <Field
                       label="New temporary password"
+                      minLength={12}
                       name="password"
                       type="password"
                       required
                     />
                   </div>
-                  <SubmitButton>Reset password</SubmitButton>
-                </form>
+                </ActionForm>
               </div>
 
               <details className="bg-muted/40 rounded-md p-4">
@@ -249,108 +276,36 @@ export default async function UsersPage() {
                         {" · "}
                         {grant.actions.join(", ")}
                       </p>
-                      <form action={deleteScopeGrantAction}>
+                      <ActionForm
+                        action={deleteScopeGrantAction}
+                        className="text-right"
+                        submitLabel="Remove"
+                        submitVariant="link"
+                      >
                         <input name="grantId" type="hidden" value={grant.id} />
-                        <button
-                          className="text-destructive text-sm underline"
-                          type="submit"
-                        >
-                          Remove
-                        </button>
-                      </form>
+                      </ActionForm>
                     </div>
                   ))}
-                  <form action={createScopeGrantAction} className="space-y-4">
-                    <input name="userId" type="hidden" value={user.id} />
-                    <div className="grid gap-3 md:grid-cols-4">
-                      <label className="grid gap-1.5 text-sm">
-                        <span className="font-medium">Effect</span>
-                        <select
-                          className="bg-background rounded-md border px-3 py-2"
-                          name="effect"
-                        >
-                          <option value="ALLOW">Allow</option>
-                          <option value="DENY">Deny</option>
-                        </select>
-                      </label>
-                      <label className="grid gap-1.5 text-sm">
-                        <span className="font-medium">Entity (optional)</span>
-                        <select
-                          className="bg-background rounded-md border px-3 py-2"
-                          name="entityId"
-                          defaultValue=""
-                        >
-                          <option value="">All entities</option>
-                          {entities
-                            .filter((entity) => entity.isActive)
-                            .map((entity) => (
-                              <option key={entity.id} value={entity.id}>
-                                {entity.code} — {entity.name}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                      <label className="grid gap-1.5 text-sm">
-                        <span className="font-medium">Project (optional)</span>
-                        <select
-                          className="bg-background rounded-md border px-3 py-2"
-                          name="projectId"
-                          defaultValue=""
-                        >
-                          <option value="">All projects</option>
-                          {projects
-                            .filter((project) => project.isActive)
-                            .map((project) => (
-                              <option key={project.id} value={project.id}>
-                                {project.code} — {project.name}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                      <label className="grid gap-1.5 text-sm">
-                        <span className="font-medium">
-                          Claim type (optional)
-                        </span>
-                        <select
-                          className="bg-background rounded-md border px-3 py-2"
-                          name="claimTypeId"
-                          defaultValue=""
-                        >
-                          <option value="">All claim types</option>
-                          {claimTypes
-                            .filter((claimType) => claimType.isActive)
-                            .map((claimType) => (
-                              <option key={claimType.id} value={claimType.id}>
-                                {claimType.code} — {claimType.name}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                    </div>
-                    <fieldset className="grid gap-2">
-                      <legend className="mb-1 text-sm font-medium">
-                        Actions
-                      </legend>
-                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                        {ACTIONS.map((action) => (
-                          <label
-                            className="flex items-center gap-2 text-sm"
-                            key={action}
-                          >
-                            <input
-                              name="actions"
-                              type="checkbox"
-                              value={action}
-                            />
-                            {action}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                    <SubmitButton>Add scope grant</SubmitButton>
-                  </form>
+                  <ScopeGrantForm
+                    action={createScopeGrantAction}
+                    userId={user.id}
+                    entities={entities.filter((entity) => entity.isActive)}
+                    projects={projects.filter((project) => project.isActive)}
+                    claimTypes={claimTypes.filter(
+                      (claimType) => claimType.isActive,
+                    )}
+                  />
                 </div>
               </details>
+              <AccessPreview
+                user={{
+                  role: user.role,
+                  scopeGrants: user.scopeGrants,
+                }}
+                active={user.isActive}
+                projects={projects}
+                claimTypes={claimTypes}
+              />
             </article>
           ))}
         </div>
@@ -360,8 +315,9 @@ export default async function UsersPage() {
         <div>
           <h2 className="text-lg font-semibold">Role permissions</h2>
           <p className="text-muted-foreground mt-1 text-sm">
-            A scope grant can add permissions; matching deny grants take
-            precedence.
+            An allow grant assigns a scope: role permissions apply throughout
+            it, and listed grant actions can add permissions. Matching deny
+            grants take precedence.
           </p>
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
@@ -370,10 +326,11 @@ export default async function UsersPage() {
               role.permissions.map(({ action }) => action),
             );
             return (
-              <form
+              <ActionForm
                 action={updateRolePermissionsAction}
                 className="space-y-4 rounded-lg border p-5"
                 key={role.id}
+                submitLabel="Save permissions"
               >
                 <input name="roleId" type="hidden" value={role.id} />
                 <h3 className="font-semibold">{roleLabels[role.key]}</h3>
@@ -393,8 +350,7 @@ export default async function UsersPage() {
                     </label>
                   ))}
                 </div>
-                <SubmitButton>Save permissions</SubmitButton>
-              </form>
+              </ActionForm>
             );
           })}
         </div>

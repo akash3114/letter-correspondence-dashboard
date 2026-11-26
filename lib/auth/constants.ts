@@ -1,3 +1,1 @@
 export const SESSION_COOKIE_NAME = "letters_session";
-export const SESSION_IDLE_TIMEOUT_SECONDS = 30 * 60;
-export const SESSION_IDLE_TIMEOUT_MS = SESSION_IDLE_TIMEOUT_SECONDS * 1000;

@@ -39,11 +39,8 @@ export type AuthorizationUser = {
 
 function grantMatches(
   grant: AuthorizationUser["scopeGrants"][number],
-  action: Action,
   scope: AuthorizationScope,
 ) {
-  if (!grant.actions.includes(action)) return false;
-
   return (
     (grant.entityId === null || grant.entityId === scope.entityId) &&
     (grant.projectId === null || grant.projectId === scope.projectId) &&
@@ -58,22 +55,30 @@ export function can(
 ): boolean {
   if (
     user.scopeGrants.some(
-      (grant) => grant.effect === "DENY" && grantMatches(grant, action, scope),
+      (grant) =>
+        grant.effect === "DENY" &&
+        grant.actions.includes(action) &&
+        grantMatches(grant, scope),
     )
   ) {
     return false;
   }
 
   if (user.role.key === "SUPER_ADMIN") return true;
-  if (
-    user.role.permissions.some((permission) => permission.action === action)
-  ) {
-    return true;
-  }
-
-  return user.scopeGrants.some(
-    (grant) => grant.effect === "ALLOW" && grantMatches(grant, action, scope),
+  const roleAllows = user.role.permissions.some(
+    (permission) => permission.action === action,
   );
+  if (action === "configure" && roleAllows) return true;
+  return user.scopeGrants.some(
+    (grant) =>
+      grant.effect === "ALLOW" &&
+      grantMatches(grant, scope) &&
+      (roleAllows || grant.actions.includes(action)),
+  );
+}
+
+export function canManageUsers(user: AuthorizationUser): boolean {
+  return user.role.key === "SUPER_ADMIN" && can(user, "configure");
 }
 
 function grantWhere(
@@ -93,18 +98,33 @@ export function scopeWhere(
   const denies = user.scopeGrants.filter(
     (grant) => grant.effect === "DENY" && grant.actions.includes(action),
   );
-  const isRoleAllowed =
-    user.role.key === "SUPER_ADMIN" ||
-    user.role.permissions.some((permission) => permission.action === action);
+  if (
+    denies.some(
+      (grant) => !grant.entityId && !grant.projectId && !grant.claimTypeId,
+    )
+  ) {
+    return { id: { in: [] } };
+  }
+  const isRoleAllowed = user.role.permissions.some(
+    (permission) => permission.action === action,
+  );
   const allows = user.scopeGrants.filter(
-    (grant) => grant.effect === "ALLOW" && grant.actions.includes(action),
+    (grant) =>
+      grant.effect === "ALLOW" &&
+      (isRoleAllowed || grant.actions.includes(action)),
+  );
+  const globalAllow = allows.some(
+    (grant) => !grant.entityId && !grant.projectId && !grant.claimTypeId,
   );
 
-  const allowed: Prisma.MatterWhereInput = isRoleAllowed
-    ? {}
-    : allows.length > 0
-      ? { OR: allows.map(grantWhere) }
-      : { id: { in: [] } };
+  const allowed: Prisma.MatterWhereInput =
+    user.role.key === "SUPER_ADMIN" ||
+    (action === "configure" && isRoleAllowed) ||
+    globalAllow
+      ? {}
+      : allows.length > 0
+        ? { OR: allows.map(grantWhere) }
+        : { id: { in: [] } };
 
   if (denies.length === 0) return allowed;
   return {

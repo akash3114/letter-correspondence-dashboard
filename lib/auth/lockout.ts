@@ -1,11 +1,17 @@
-export const MAX_LOGIN_FAILURES = 5;
-export const LOGIN_LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+import { AUTH_SETTING_DEFAULTS, type AuthPolicy } from "./policy";
 
-export function getFailedLoginState(failedLoginCount: number, now: Date) {
+export function getFailedLoginState(
+  failedLoginCount: number,
+  now: Date,
+  policy: Pick<
+    AuthPolicy,
+    "loginFailureThreshold" | "loginLockoutSeconds"
+  > = AUTH_SETTING_DEFAULTS,
+) {
   const nextFailureCount = failedLoginCount + 1;
   const lockedUntil =
-    nextFailureCount >= MAX_LOGIN_FAILURES
-      ? new Date(now.getTime() + LOGIN_LOCKOUT_DURATION_MS)
+    nextFailureCount >= policy.loginFailureThreshold
+      ? new Date(now.getTime() + policy.loginLockoutSeconds * 1000)
       : null;
 
   return { failedLoginCount: nextFailureCount, lockedUntil };
