@@ -10,13 +10,16 @@ Use Node.js 24 LTS (24.11 or newer), npm, and a running Docker-compatible
 Linux container engine. The application uses Prisma 7 with the PostgreSQL driver
 adapter.
 
-Copy `.env.example` to `.env`, then install dependencies and start PostgreSQL:
+Copy `.env.example` to `.env` and set `SEED_ADMIN_PASSWORD` (at least 12
+characters). Then install dependencies, start PostgreSQL, migrate, seed, and run
+the dev server:
 
 ```powershell
 Copy-Item .env.example .env
 npm install
 docker compose up -d --wait db
 npm run db:deploy
+npm run db:seed
 npm run dev
 ```
 
@@ -25,10 +28,54 @@ On other shells, use `cp .env.example .env` for the copy step.
 
 Open [http://localhost:3000](http://localhost:3000) to view the app.
 
+### Full stack in containers
+
+`docker compose up -d --build --wait` builds the production image and starts
+three services: `db` (PostgreSQL 16), `clamav` (clamd, internal network only),
+and `app` (Next.js standalone server on `127.0.0.1:${APP_PORT:-3000}`). Stop any
+host `npm run dev` first or change `APP_PORT`. On start, the app container runs
+`prisma migrate deploy`, then `prisma db seed` when `RUN_SEED=true`, then the
+server. ClamAV downloads signatures on first start, which can take several
+minutes; its data is cached in the `clamav_data` volume.
+
+The app container builds its own `DATABASE_URL` from the `POSTGRES_*` values
+(host `db`), so URL-encode-sensitive characters should be avoided in those
+values or the compose override adjusted.
+
+```bash
+docker compose ps
+docker compose logs -f app
+```
+
+### Health endpoint
+
+`GET /api/health` is uncached and returns JSON with per-check status and
+latency, plus `APP_VERSION`. It never includes error details.
+
+| Result                          | HTTP | `status`                         |
+| ------------------------------- | ---- | -------------------------------- |
+| Database and ClamAV reachable   | 200  | `ok`                             |
+| ClamAV unreachable / slow       | 200  | `degraded`                       |
+| `CLAMAV_HOST` unset             | 200  | `ok` (ClamAV check is `skipped`) |
+| Database unreachable or over 3s | 503  | `error`                          |
+
+The container `HEALTHCHECK` uses this endpoint.
+
+### Seed data
+
+`npm run db:seed` (also `prisma db seed`) is idempotent and transactional. It
+creates the `SUPER_ADMIN`, `HO_USER`, and `PROJECT_MANAGER` roles with default
+permissions only when missing, and creates the `SEED_ADMIN_USERNAME` user
+(default `admin`) as an active Super Admin with an Argon2id password hash,
+`mustChangePassword = true`, and a `user.seeded` audit event. Existing roles and
+users are never modified, so later permission edits are preserved.
+`SEED_ADMIN_PASSWORD` is required only when the admin user does not yet exist.
+No reference masters, statuses, or demo data are seeded.
+
 ## Local database
 
-Compose runs only PostgreSQL 16, bound to `127.0.0.1:5432`, with a health check
-and a project-scoped named volume. Credentials in `.env.example` are for local
+Compose binds PostgreSQL 16 to `127.0.0.1:5432`, with a health check and a
+project-scoped named volume. Credentials in `.env.example` are for local
 development only. Real `.env` files are ignored.
 
 If port 5432 is occupied, change `POSTGRES_PORT` **and** the port in
@@ -63,9 +110,9 @@ npm run db:deploy
 npm run db:status
 ```
 
-`db:deploy` applies committed migrations to an existing or fresh database.
-There are no seed records, users, roles, or reference masters in this slice.
-Prisma generation alone does not create tables.
+`db:deploy` applies committed migrations to an existing or fresh database;
+`db:seed` then adds baseline roles and the admin user (see above). Prisma
+generation alone does not create tables.
 
 After an agreed schema change, Developer A creates and reviews the migration:
 
@@ -131,8 +178,8 @@ same-matter workflow-document/correction checks, reference chronology,
 workflow execution, and storage/scan services are **not implemented** here.
 History tables are defined but **not yet append-only**: restricted application
 roles and grants belong to the later audit slice. PostgreSQL's local development
-user is an owner, not a production application role. Seeds and all remaining
-infrastructure are also deferred.
+user is an owner, not a production application role. Login, sessions, and the
+storage mount health check are deferred to later slices.
 
 ## Checks
 
@@ -141,13 +188,15 @@ npm run lint
 npm run typecheck
 npm run format:check
 npm run db:validate
+npm test
 npm run build
 ```
 
-Run `npm run format` to format the project.
+Run `npm run format` to format the project. `npm test` runs Vitest unit tests
+(no database needed); `npm run test:watch` runs them in watch mode.
 
-Database contract tests use Node's test runner with `tsx`. Point
-`TEST_DATABASE_URL` at a separate, empty PostgreSQL database, apply migrations to
+Database tests (`tests/**/*.db.test.ts`) use Vitest's `db` project. Point
+`TEST_DATABASE_URL` at a separate PostgreSQL database, apply migrations to
 that database, then run:
 
 ```powershell
@@ -162,4 +211,13 @@ Create `letters_test` first (for example,
 `docker compose exec db createdb -U letters letters_test` with the example
 credentials). Tests reject a missing `TEST_DATABASE_URL`, roll back their
 fixtures, and cover exact money/date round trips, relational metadata, history
-links, uniqueness, restrictive deletion, and cross-matter/project integrity.
+links, uniqueness, restrictive deletion, cross-matter/project integrity, and
+seed idempotency.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on pushes to `main`/`dev` and on pull requests,
+using Node 24. The
+`checks` job validates the schema, lints, typechecks, checks formatting, runs
+unit tests, migrates a PostgreSQL 16 service, fails on migration drift, runs
+database tests, and builds. The `docker` job builds the production image.

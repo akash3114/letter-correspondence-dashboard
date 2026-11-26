@@ -1,18 +1,9 @@
-import "dotenv/config";
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
-import type { Prisma } from "../generated/prisma/client";
+import { afterAll, test } from "vitest";
+import type { Prisma } from "@/generated/prisma/client";
+import { db } from "./support/test-db";
 
-if (!process.env.TEST_DATABASE_URL?.trim()) {
-  throw new Error(
-    "Set TEST_DATABASE_URL to an isolated PostgreSQL database with migrations applied.",
-  );
-}
-
-process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-const { db } = await import("../lib/db");
 const largeAmount = 9_007_199_254_740_993n;
 const instant = new Date("2026-11-25T17:48:28.656+05:30");
 
@@ -35,8 +26,10 @@ async function createFixture(tx: Prisma.TransactionClient) {
   const claimType = await tx.claimType.create({
     data: { code: `CLAIM-${suffix}`, name: "Test claim" },
   });
-  const role = await tx.role.create({
-    data: { key: "SUPER_ADMIN", name: "Test role" },
+  const role = await tx.role.upsert({
+    where: { key: "SUPER_ADMIN" },
+    create: { key: "SUPER_ADMIN", name: "Test role" },
+    update: {},
   });
   const user = await tx.user.create({
     data: {
@@ -132,7 +125,7 @@ async function withFixture(
   }
 }
 
-after(async () => {
+afterAll(async () => {
   await db.$disconnect();
 });
 
