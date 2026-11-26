@@ -1,0 +1,15 @@
+.git
+.github
+.next
+node_modules
+generated
+coverage
+tests
+*.tsbuildinfo
+next-env.d.ts
+.env*
+!.env.example
+Dockerfile
+.dockerignore
+docker-compose.yml
+npm-debug.log*
