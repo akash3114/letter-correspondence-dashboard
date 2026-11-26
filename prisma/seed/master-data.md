@@ -20,8 +20,6 @@ Maintenance Manager: Bal Krishna Dubey
 
 Corridor Manager: Veerababu
 
-
-
 b. Dhalapara \[51.5]
 
 Toll Mananger: Ranjan
@@ -29,8 +27,6 @@ Toll Mananger: Ranjan
 Maintenance Manager: Prabhash Kumar
 
 Corridor Manager: Veerababu
-
-
 
 ##### 2\. Rewa-Katni-Jabalpur-Lakhnadon \[RKJL]
 
@@ -52,8 +48,6 @@ Maintenance Manager: Veeramani
 
 Corridor Manager: Kundan Kumar Gautam
 
-
-
 b. Mohtara \[88.07]
 
 Toll Mananger: Prathvi Rathi
@@ -61,8 +55,6 @@ Toll Mananger: Prathvi Rathi
 Maintenance Manager: Veeramani
 
 Corridor Manager: Kamal
-
-
 
 c. Kherwasani \[67.3]
 
@@ -72,8 +64,6 @@ Maintenance Manager: Veeramani
 
 Corridor Manager: Kundan Kumar Gautam
 
-
-
 d. Boharipar \[81.7]
 
 Toll Mananger: Sunil Shukla
@@ -81,8 +71,6 @@ Toll Mananger: Sunil Shukla
 Maintenance Manager: Veeramani
 
 Corridor Manager:
-
-
 
 ##### 3\. Chichra-Kharagpur \[CHK]
 
@@ -104,8 +92,6 @@ Maintenance Manager: Mintu Nandi
 
 Corridor Manager: Nripendra Dubey
 
-
-
 ##### 4\. Orai-Bara \[OB]
 
 State: Uttar Pradesh
@@ -125,8 +111,6 @@ Toll Mananger: Ankesh Kumar
 Maintenance Manager:
 
 Corridor Manager: Inglesh
-
-
 
 ##### 5\. Lakhnadon-Khawasa \[LK]
 
@@ -148,8 +132,6 @@ Maintenance Manager: Avinish Tiwari
 
 Corridor Manager: Vipi Singh
 
-
-
 b. Khawasa \[107.3]
 
 Toll Mananger: Hemant Kumar Rajput
@@ -157,8 +139,6 @@ Toll Mananger: Hemant Kumar Rajput
 Maintenance Manager: Avinish Tiwari
 
 Corridor Manager: Vipi Singh
-
-
 
 ##### 6\. Hubli-Haveri-Chitradurga \[HHC]
 
@@ -180,8 +160,6 @@ Maintenance Manager:
 
 Corridor Manager:
 
-
-
 b. Chalageri \[214.3]
 
 Toll Mananger: C Kesvareddy
@@ -190,8 +168,6 @@ Maintenance Manager:
 
 Corridor Manager:
 
-
-
 c. Hebbalu \[214.3]
 
 Toll Mananger: Raja shekhar
@@ -199,8 +175,6 @@ Toll Mananger: Raja shekhar
 Maintenance Manager:
 
 Corridor Manager:
-
-
 
 ##### 7\. Kalijhar-Patacharkuchi \[KP]
 
@@ -221,8 +195,6 @@ Toll Mananger: Ravi Dubey
 Maintenance Manager: Bal Krishna Dubey
 
 Corridor Manager: Veerababu
-
-
 
 ### NHIT Southern Projects Private Limited
 
@@ -246,8 +218,6 @@ Maintenance Manager:
 
 Corridor Manager:
 
-
-
 ##### 2\. Ranasthalam to Hanumanthvaka \[RH]
 
 State: Andhra Pradesh
@@ -267,8 +237,6 @@ Toll Mananger: Ravi Babu
 Maintenance Manager:
 
 Corridor Manager:
-
-
 
 ##### 3\. Anandapuram-Pendurthi-Anakapalle \[APA]
 
@@ -290,8 +258,6 @@ Maintenance Manager:
 
 Corridor Manager:
 
-
-
 b. Dukkavanipalem \[48.6]
 
 Toll Mananger: Tej Kumar
@@ -299,8 +265,6 @@ Toll Mananger: Tej Kumar
 Maintenance Manager:
 
 Corridor Manager:
-
-
 
 ##### 4\. Gundugolanu Devarapalli Kovvur \[GDK]
 
@@ -322,8 +286,6 @@ Maintenance Manager:
 
 Corridor Manager: Bukka Giri
 
-
-
 ##### 5\. Chittoor-Mallavaram \[CM]
 
 State: Andhra Pradesh
@@ -343,8 +305,6 @@ Toll Mananger: Senthil Kumar
 Maintenance Manager:
 
 Corridor Manager:
-
-
 
 ##### 6\. AP/TN Border to Nalagampalli, AP/Karnataka Border Section \[APTNK]
 
@@ -366,8 +326,6 @@ Maintenance Manager: Kukuniri Subhramanya Kiran Kumar
 
 Corridor Manager: Bukka Giri
 
-
-
 ##### 7\. Bareilly-Sitapur \[BS]
 
 State: Uttar Pradesh
@@ -388,8 +346,6 @@ Maintenance Manager: Satendra Singh
 
 Corridor Manager: Mohit Pandey
 
-
-
 b. Maigalganj \[157.59]
 
 Toll Mananger: Brijesh
@@ -397,8 +353,6 @@ Toll Mananger: Brijesh
 Maintenance Manager: Satendra Singh
 
 Corridor Manager: Mohit Pandey
-
-
 
 ##### 8\. Muzaffarnagar-Haridwar \[MH]
 
@@ -420,8 +374,6 @@ Maintenance Manager: Arjun Singh (Dy. Manager)
 
 Corridor Manager: PB Chamoli
 
-
-
 b. Chapar \[78.56]
 
 Toll Mananger: Azad Sharma
@@ -429,8 +381,6 @@ Toll Mananger: Azad Sharma
 Maintenance Manager: Arjun Singh (Dy. Manager)
 
 Corridor Manager: PB Chamoli
-
-
 
 ##### 9\. Raipur-Simga \[RS]
 
@@ -452,8 +402,6 @@ Maintenance Manager: Puddu Venkat Santosh Kumar
 
 Corridor Manager: Vinay Pandey / Nikhil Ranjan
 
-
-
 ##### 10\. Simga-Bilaspur \[SB]
 
 State: Chhattisgarh
@@ -474,8 +422,6 @@ Maintenance Manager: Puddu Venkat Santosh Kumar
 
 Corridor Manager: Vinay Pandey / Nikhil Ranjan
 
-
-
 b. Mudipar \[77.94]
 
 Toll Mananger: Pallav Kumar Jha
@@ -483,8 +429,6 @@ Toll Mananger: Pallav Kumar Jha
 Maintenance Manager: Puddu Venkat Santosh Kumar
 
 Corridor Manager: Vinay Pandey / Nikhil Ranjan
-
-
 
 ##### 11\. Gandhidham-Mundra Port \[GMP]
 
@@ -505,8 +449,6 @@ Toll Mananger: Rajesh Patel
 Maintenance Manager:
 
 Corridor Manager:
-
-
 
 ### NHIT Western Projects Private Limited
 
@@ -530,8 +472,6 @@ Maintenance Manager: Shreejit Nair
 
 Corridor Manager: Bipin Mevada
 
-
-
 ##### 2\. Palanpur-Abu Road \[PA]
 
 State: Rajasthan
@@ -551,8 +491,6 @@ Toll Mananger: Raghubhir Singh
 Maintenance Manager: Shreejit Nair
 
 Corridor Manager: Bipin Mevada
-
-
 
 ##### 3\. Belgaum-Karnataka Border \[BK]
 
@@ -574,8 +512,6 @@ Maintenance Manager:
 
 Corridor Manager:
 
-
-
 b. Kognoli \[78]
 
 Toll Mananger: Gauri Soma Naidu
@@ -583,8 +519,6 @@ Toll Mananger: Gauri Soma Naidu
 Maintenance Manager:
 
 Corridor Manager:
-
-
 
 ##### 4\. Chittorgarh-Kota \[CK]
 
@@ -606,8 +540,6 @@ Maintenance Manager: Yogesh Kumar
 
 Corridor Manager: Rajendra Raval
 
-
-
 b. Bassi \[160.5]
 
 Toll Mananger: Dharmendra Singh
@@ -616,8 +548,6 @@ Maintenance Manager: Yogesh Kumar
 
 Corridor Manager: Rajendra Raval
 
-
-
 c. Dhaneshwar \[160.5]
 
 Toll Mananger: Arun Sharma
@@ -625,8 +555,6 @@ Toll Mananger: Arun Sharma
 Maintenance Manager: Yogesh Kumar
 
 Corridor Manager: Rajendra Raval
-
-
 
 ##### 5\. Agra-Bypass \[AB]
 
@@ -648,8 +576,6 @@ Maintenance Manager: Rohit Kumar
 
 Corridor Manager: Deepak Sharma
 
-
-
 ##### 6\. Shivpuri-Jhansi \[SJ]
 
 State: Madhya Pradesh
@@ -669,8 +595,6 @@ Toll Mananger: Sandeep Bhadana
 Maintenance Manager: Arif Shakoor
 
 Corridor Manager: Nitish Bahuguna
-
-
 
 ##### 7\. Borkhedi-Wadner-Deodhari-Kelapur \[BW]
 
@@ -692,8 +616,6 @@ Maintenance Manager:
 
 Corridor Manager: Bhanu Pratap Singh
 
-
-
 b. Kelapur \[138.4]
 
 Toll Mananger: Neeraj Ramyani
@@ -701,8 +623,6 @@ Toll Mananger: Neeraj Ramyani
 Maintenance Manager:
 
 Corridor Manager: Bhanu Pratap Singh
-
-
 
 ##### 8\. Kothkota Kurnool \[KK]
 
@@ -724,8 +644,6 @@ Maintenance Manager: Unam Rajesh
 
 Corridor Manager: M D Samiulla
 
-
-
 ##### 9\. Amravati-Chikhali-Tarsod \[ACT]
 
 State: Maharashtra
@@ -746,8 +664,6 @@ Maintenance Manager:
 
 Corridor Manager:
 
-
-
 b. Dasarkhed \[45]
 
 Toll Mananger: Sachin Choudhary
@@ -755,8 +671,6 @@ Toll Mananger: Sachin Choudhary
 Maintenance Manager:
 
 Corridor Manager:
-
-
 
 c. Kurankhed \[76]
 
@@ -766,8 +680,6 @@ Maintenance Manager:
 
 Corridor Manager:
 
-
-
 d. Nashirabad \[62.7]
 
 Toll Mananger: Omvir Singh
@@ -775,8 +687,6 @@ Toll Mananger: Omvir Singh
 Maintenance Manager:
 
 Corridor Manager:
-
-
 
 ##### 10\. Gundugolanu-Chinna Avutapalli \[GCA]
 
@@ -800,30 +710,30 @@ Corridor Manager: Teja Swaroop
 
 ## Head Office Departments
 
-| # | Department | Code |
-|---|---|---|
-| 1 | Admin | ADMIN |
-| 4 | BMS | BMS |
-| 5 | EHS | EHS |
-| 6 | Finance & Accounts | FIN |
-| 7 | HR - Learning & Development | HR-LD |
-| 8 | HR-Compliance | HR-COMP |
-| 9 | HR-Recruitment & Payroll | HR-RP |
-| 10 | Initial Improvement/MMR | MMR |
-| 11 | Internal Audit | IA |
-| 12 | Investment & Acquisitions | INV |
-| 13 | IT | IT |
-| 14 | ITS | ITS |
-| 15 | Legal | LEGAL |
-| 16 | Maintenance | MAINT |
-| 17 | Operations | OPS |
-| 18 | Procurement | PROC |
-| 19 | Secretarial | SEC |
-| 20 | Treasury | TREAS |
+| #   | Department                  | Code    |
+| --- | --------------------------- | ------- |
+| 1   | Admin                       | ADMIN   |
+| 4   | BMS                         | BMS     |
+| 5   | EHS                         | EHS     |
+| 6   | Finance & Accounts          | FIN     |
+| 7   | HR - Learning & Development | HR-LD   |
+| 8   | HR-Compliance               | HR-COMP |
+| 9   | HR-Recruitment & Payroll    | HR-RP   |
+| 10  | Initial Improvement/MMR     | MMR     |
+| 11  | Internal Audit              | IA      |
+| 12  | Investment & Acquisitions   | INV     |
+| 13  | IT                          | IT      |
+| 14  | ITS                         | ITS     |
+| 15  | Legal                       | LEGAL   |
+| 16  | Maintenance                 | MAINT   |
+| 17  | Operations                  | OPS     |
+| 18  | Procurement                 | PROC    |
+| 19  | Secretarial                 | SEC     |
+| 20  | Treasury                    | TREAS   |
 
 ## Head Office Offices
 
-| # | Office | City |
-|---|---|---|
-| 1 | Delhi | Delhi |
-| 2 | Mumbai | Mumbai |
+| #   | Office | City   |
+| --- | ------ | ------ |
+| 1   | Delhi  | Delhi  |
+| 2   | Mumbai | Mumbai |
