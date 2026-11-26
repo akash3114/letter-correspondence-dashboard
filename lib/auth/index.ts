@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { Action, RoleKey } from "@/generated/prisma/client";
-import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import {
   clearSessionCookie,
@@ -63,6 +62,7 @@ export async function login(
   const username = usernameInput.trim();
   const now = new Date();
   const policy = await getAuthPolicy();
+  const { db } = await import("@/lib/db");
 
   const result = await db.$transaction(
     async (tx): Promise<LoginTransactionResult> => {
@@ -178,6 +178,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
   const now = new Date();
   const policy = await getAuthPolicy();
+  const { db } = await import("@/lib/db");
   const timeoutMs = policy.sessionIdleTimeoutSeconds * 1000;
   const session = await db.session.findUnique({
     where: { id: sessionId },
@@ -274,6 +275,7 @@ export async function changePassword(
   const newPasswordHash = await hashPassword(newPassword);
   const now = new Date();
   const policy = await getAuthPolicy();
+  const { db } = await import("@/lib/db");
   const changed = await db.$transaction(async (tx) => {
     const [record] = await tx.$queryRaw<
       { id: string; passwordHash: string; isActive: boolean }[]
@@ -332,6 +334,7 @@ export async function logout() {
   await clearSessionCookie();
   if (!sessionId) return;
 
+  const { db } = await import("@/lib/db");
   await db.$transaction(async (tx) => {
     const session = await tx.session.findUnique({
       where: { id: sessionId },

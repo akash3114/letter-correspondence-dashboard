@@ -2,7 +2,6 @@
 
 import { refresh } from "next/cache";
 import type { Action } from "@/generated/prisma/client";
-import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import { hashPassword, validatePasswordPolicy } from "@/lib/auth/password";
@@ -73,6 +72,7 @@ export async function createUserAction(
   formData: FormData,
 ): Promise<FormState> {
   const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
   const username = field(formData, "username").toLowerCase();
   const displayName = field(formData, "displayName");
   const email = field(formData, "email") || null;
@@ -125,6 +125,7 @@ export async function updateUserAction(
   formData: FormData,
 ): Promise<FormState> {
   const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
   const userId = field(formData, "userId");
   const roleId = field(formData, "roleId");
   const isActive = formData.get("isActive") === "on";
@@ -196,6 +197,7 @@ export async function resetUserPasswordAction(
   formData: FormData,
 ): Promise<FormState> {
   const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
   const userId = field(formData, "userId");
   const password = rawField(formData, "password");
 
@@ -233,6 +235,7 @@ export async function updateRolePermissionsAction(
   formData: FormData,
 ): Promise<FormState> {
   const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
   const roleId = field(formData, "roleId");
 
   return submit(async () => {
@@ -266,6 +269,7 @@ export async function createScopeGrantAction(
   formData: FormData,
 ): Promise<FormState> {
   const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
   const userId = field(formData, "userId");
   const effect = field(formData, "effect");
   const entityId = field(formData, "entityId") || null;
@@ -328,6 +332,7 @@ export async function deleteScopeGrantAction(
   formData: FormData,
 ): Promise<FormState> {
   const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
   const grantId = field(formData, "grantId");
 
   return submit(() =>

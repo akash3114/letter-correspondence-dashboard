@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import type { RoleKey } from "@/generated/prisma/client";
-import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ACTIONS, canManageUsers } from "@/lib/authz";
 import { AccessPreview } from "./access-preview";
@@ -59,6 +58,7 @@ export default async function UsersPage() {
   const actor = await requireUser();
   if (!canManageUsers(actor)) notFound();
 
+  const { db } = await import("@/lib/db");
   const [users, roles, entities, projects, claimTypes] = await Promise.all([
     db.user.findMany({
       orderBy: { username: "asc" },
