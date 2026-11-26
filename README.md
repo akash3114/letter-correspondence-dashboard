@@ -72,6 +72,13 @@ users are never modified, so later permission edits are preserved.
 `SEED_ADMIN_PASSWORD` is required only when the admin user does not yet exist.
 No reference masters, statuses, or demo data are seeded.
 
+The Phase 1 sign-in flow is available at `/login`. Accounts use Argon2id
+passwords, database-backed sessions, a 30-minute idle timeout, and a 5-attempt
+lockout lasting 15 minutes. Seeded and reset accounts must change their
+temporary password after signing in. Super Admins can manage accounts, role
+permissions, and allow/deny scope grants at `/admin/users`; all of these
+changes are audited.
+
 ## Local database
 
 Compose binds PostgreSQL 16 to `127.0.0.1:5432`, with a health check and a
@@ -172,14 +179,20 @@ in the Edge runtime. Browser-safe generated enums and types are available from
 - Outstanding amount remains computed as `approvedAmount - settledAmount`.
   Workflow events store `fromStatusName` and `toStatusName` snapshots.
 
-Authentication, authorization/scope filtering, numbering, optimistic-lock
-checks/increments, initial-amount immutability, amount/date validation,
-same-matter workflow-document/correction checks, reference chronology,
-workflow execution, and storage/scan services are **not implemented** here.
+Database sessions, login/logout, password lockout and change, role permissions,
+scope grants, and the authorization helper are implemented. Authorization is
+not yet wired into matter queries because those feature paths have not been
+implemented. Matter numbering, scope-filtered business queries,
+optimistic-lock checks/increments, initial-amount immutability, amount/date
+validation, same-matter workflow-document/correction checks, reference
+chronology, workflow execution, and storage/scan services are **not implemented**
+here.
 History tables are defined but **not yet append-only**: restricted application
 roles and grants belong to the later audit slice. PostgreSQL's local development
-user is an owner, not a production application role. Login, sessions, and the
-storage mount health check are deferred to later slices.
+user is an owner, not a production application role. Reference masters,
+statuses, transitions, ageing buckets, settings, and workbook-derived project
+data still need their agreed seed source. The storage mount health check is
+deferred to a later slice.
 
 ## Checks
 
