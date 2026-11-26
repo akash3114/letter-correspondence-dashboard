@@ -1,6 +1,5 @@
 import "server-only";
 
-import { db } from "@/lib/db";
 import { scopeWhere } from "@/lib/authz";
 import type { CurrentUser } from "@/lib/auth";
 
@@ -21,6 +20,7 @@ export function isUuid(value: string): boolean {
 }
 
 export async function getMatterFormOptions(): Promise<MatterFormOptions> {
+  const { db } = await import("@/lib/db");
   const [projects, claimTypes, parties, letterTypes] = await Promise.all([
     db.project.findMany({
       where: { isActive: true, entity: { isActive: true } },
@@ -64,6 +64,7 @@ export async function getMatterFormOptions(): Promise<MatterFormOptions> {
 }
 
 export async function listMatters(user: CurrentUser) {
+  const { db } = await import("@/lib/db");
   return db.matter.findMany({
     where: scopeWhere(user, "view"),
     orderBy: { updatedAt: "desc" },
@@ -89,6 +90,7 @@ export async function getMatterDetail(user: CurrentUser, matterId: string) {
     return null;
   }
 
+  const { db } = await import("@/lib/db");
   return db.matter.findFirst({
     where: { AND: [{ id: matterId }, scopeWhere(user, "view")] },
     select: {
@@ -135,6 +137,7 @@ export async function getMatterDetail(user: CurrentUser, matterId: string) {
               id: true,
               originalName: true,
               sizeBytes: true,
+              scanStatus: true,
               documentType: { select: { name: true } },
             },
           },

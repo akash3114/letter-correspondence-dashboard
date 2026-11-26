@@ -1,23 +1,29 @@
 import "server-only";
 
-/* eslint-disable @typescript-eslint/no-unused-vars -- stub keeps the real signature */
+import type { Prisma } from "@/generated/prisma/client";
 
-/*
- * TEMPORARY STUB (PLAN.md §12.1) — owned by Person A.
- * No-op until the real audit log lands. Callers pass the transaction client so the real
- * implementation can write the audit row atomically with the change.
- */
-export type AuditEventInput = {
-  userId: string;
+export type AuditInput = {
+  userId?: string | null;
   action: string;
   entityType: string;
-  entityId?: string;
-  before?: unknown;
-  after?: unknown;
-  meta?: unknown;
+  entityId?: string | null;
+  before?: Prisma.InputJsonValue;
+  after?: Prisma.InputJsonValue;
+  ip?: string | null;
+  meta?: Prisma.InputJsonValue;
 };
 
-export async function logAudit(
-  _tx: unknown,
-  _event: AuditEventInput,
-): Promise<void> {}
+export function logAudit(tx: Prisma.TransactionClient, event: AuditInput) {
+  return tx.auditEvent.create({
+    data: {
+      userId: event.userId ?? null,
+      action: event.action,
+      entityType: event.entityType,
+      entityId: event.entityId ?? null,
+      before: event.before,
+      after: event.after,
+      ip: event.ip ?? null,
+      meta: event.meta,
+    },
+  });
+}

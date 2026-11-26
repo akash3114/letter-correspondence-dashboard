@@ -1,10 +1,23 @@
 import type { ReactNode } from "react";
+import { Suspense } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
+import { requireUser } from "@/lib/auth";
+import { canManageUsers } from "@/lib/authz";
+import { logoutAction } from "@/lib/auth/actions";
 
 export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   return (
+    <Suspense fallback={<div role="status">Loading workspace...</div>}>
+      <Workspace>{children}</Workspace>
+    </Suspense>
+  );
+}
+
+async function Workspace({ children }: { children: ReactNode }) {
+  const user = await requireUser();
+  return (
     <div className="min-h-screen bg-[#f6f8fa] xl:flex">
-      <AppSidebar />
+      <AppSidebar canManageUsers={canManageUsers(user)} />
       <div className="min-w-0 flex-1">
         <header className="border-b border-slate-200/80 bg-white">
           <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between px-5 sm:px-8">
@@ -18,15 +31,17 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
               </span>
             </div>
             <div className="flex items-center gap-3">
-              <span className="hidden rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 sm:inline-flex">
-                Admin preview
+              <span className="hidden text-sm font-medium text-slate-700 sm:inline">
+                {user.displayName}
               </span>
-              <div
-                aria-label="Super Admin preview profile"
-                className="flex size-9 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white"
-              >
-                SA
-              </div>
+              <form action={logoutAction}>
+                <button
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                  type="submit"
+                >
+                  Sign out
+                </button>
+              </form>
             </div>
           </div>
         </header>

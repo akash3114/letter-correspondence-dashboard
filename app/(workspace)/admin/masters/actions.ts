@@ -6,7 +6,6 @@ import { Prisma } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/authz";
-import { db } from "@/lib/db";
 import {
   isMasterKind,
   masterSchema,
@@ -21,7 +20,7 @@ export async function saveMaster(
   formData: FormData,
 ): Promise<MasterFormState> {
   const user = await requireUser();
-  if (user.roleKey !== "SUPER_ADMIN" || !(await can(user, "configure"))) {
+  if (user.role.key !== "SUPER_ADMIN" || !can(user, "configure")) {
     throw new Error("You do not have permission to manage master data.");
   }
 
@@ -66,6 +65,7 @@ export async function saveMaster(
     };
   }
 
+  const { db } = await import("@/lib/db");
   try {
     const input = parsed.data;
     await db.$transaction(async (tx) => {
@@ -150,7 +150,7 @@ export async function saveMaster(
         action: id ? "master.updated" : "master.created",
         entityType: input.kind,
         entityId: after.id,
-        before: JSON.parse(JSON.stringify(before)),
+        before: before ? JSON.parse(JSON.stringify(before)) : undefined,
         after: JSON.parse(JSON.stringify(after)),
       });
     });
@@ -172,6 +172,16 @@ export async function saveMaster(
       return {
         message:
           "This record no longer exists. Return to the list and refresh.",
+      };
+    }
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2003"
+    ) {
+      return {
+        message:
+          "This change conflicts with existing records. Check the selected entity and try again.",
+        values,
       };
     }
     if (error instanceof InvalidEntityError) {

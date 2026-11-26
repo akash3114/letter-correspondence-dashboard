@@ -6,14 +6,17 @@ import { Prisma } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/authz";
-import { db } from "@/lib/db";
 import {
   formatMatterNumber,
   matterNumberPrefix,
   nextMatterSequence,
 } from "@/lib/matter-number";
 import { isUuid } from "@/lib/matters";
-import { discardUpload, saveUpload } from "@/lib/storage";
+import {
+  discardUpload,
+  isUploadScanningAvailable,
+  saveUpload,
+} from "@/lib/storage";
 import { correspondenceSchema } from "@/lib/validation/correspondence";
 import { validateUploadFiles } from "@/lib/validation/files";
 import { matterCreateSchema } from "@/lib/validation/matter";
@@ -260,9 +263,15 @@ export async function createClaimWithLetters(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser();
+  if (!isUploadScanningAvailable()) {
+    return {
+      message: "Claims cannot be created until document scanning is available.",
+    };
+  }
   if (!(await can(user, "create"))) {
     return { message: "You do not have permission to create claims." };
   }
+  const { db } = await import("@/lib/db");
 
   const matterRaw: Record<string, string> = Object.fromEntries(
     MATTER_FIELDS.map((field) => [field, readText(formData, field)]),
@@ -328,9 +337,7 @@ export async function createClaimWithLetters(
     db.documentType.findMany({
       where: {
         id: {
-          in: parsedLetters
-            .map((letter) => letter.letterTypeId)
-            .filter(isUuid),
+          in: parsedLetters.map((letter) => letter.letterTypeId).filter(isUuid),
         },
         isActive: true,
       },
@@ -465,10 +472,16 @@ export async function addLetterToMatter(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser();
+  if (!isUploadScanningAvailable()) {
+    return {
+      message: "Letters cannot be added until document scanning is available.",
+    };
+  }
   if (!isUuid(matterId)) {
     return { message: "This claim does not exist." };
   }
 
+  const { db } = await import("@/lib/db");
   const matter = await db.matter.findUnique({
     where: { id: matterId },
     select: {

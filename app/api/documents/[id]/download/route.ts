@@ -1,6 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
 import { can, scopeWhere } from "@/lib/authz";
-import { db } from "@/lib/db";
 import { isUuid } from "@/lib/matters";
 import { streamDocument } from "@/lib/storage";
 
@@ -11,17 +10,19 @@ export async function GET(
   const { id } = await params;
   const user = await getCurrentUser();
 
-  if (!user) {
+  if (!user || user.mustChangePassword) {
     return new Response("Not signed in.", { status: 401 });
   }
   if (!isUuid(id)) {
     return new Response("Not found.", { status: 404 });
   }
 
+  const { db } = await import("@/lib/db");
   // Only serve files from matters this user may see; hide the rest as 404.
   const document = await db.document.findFirst({
     where: {
       id,
+      scanStatus: "CLEAN",
       correspondence: { matter: scopeWhere(user, "download") },
     },
     select: {

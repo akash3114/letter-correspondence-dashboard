@@ -24,9 +24,9 @@ describe("master data actions", () => {
     vi.resetAllMocks();
     mocks.requireUser.mockResolvedValue({
       id: "admin",
-      roleKey: "SUPER_ADMIN",
+      role: { key: "SUPER_ADMIN" },
     });
-    mocks.can.mockResolvedValue(true);
+    mocks.can.mockReturnValue(true);
     mocks.transaction.mockImplementation((fn) =>
       fn({ entity: { create: mocks.create } }),
     );
@@ -69,7 +69,7 @@ describe("master data actions", () => {
   });
 
   it("rejects a user without configuration access before writing", async () => {
-    mocks.can.mockResolvedValue(false);
+    mocks.can.mockReturnValue(false);
     await expect(saveMaster({}, new FormData())).rejects.toThrow("permission");
     expect(mocks.transaction).not.toHaveBeenCalled();
   });

@@ -1,7 +1,4 @@
-import { Suspense } from "react";
-import { NewMatterForm } from "@/components/matters/new-matter-form";
-import { PageHeader, PageLoading } from "@/components/page-header";
-import { getMatterFormOptions } from "@/lib/matters";
+import { PageHeader } from "@/components/page-header";
 
 export default function NewClaimPage() {
   return (
@@ -11,25 +8,13 @@ export default function NewClaimPage() {
         eyebrow="Claims"
         title="New claim"
       />
-      <Suspense fallback={<PageLoading />}>
-        <NewMatterFormLoader />
-      </Suspense>
+      <div
+        role="status"
+        className="rounded-xl border border-amber-200 bg-amber-50 px-6 py-5 text-sm text-amber-900"
+      >
+        Claim creation is temporarily unavailable because attachments require
+        malware scanning, which is not yet connected.
+      </div>
     </div>
   );
-}
-
-async function NewMatterFormLoader() {
-  const options = await getMatterFormOptions();
-
-  if (options.projects.length === 0 || options.letterTypes.length === 0) {
-    return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 px-6 py-5 text-sm text-amber-900">
-        Projects and letter types must be set up before claims can be created.
-        Run <code className="font-mono">npm run dev:fixtures</code> locally, or
-        add them under Master data.
-      </div>
-    );
-  }
-
-  return <NewMatterForm options={options} />;
 }

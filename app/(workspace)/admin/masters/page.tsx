@@ -16,7 +16,7 @@ export default function MasterDataPage() {
 
 async function MasterData() {
   const user = await requireUser();
-  if (user.roleKey !== "SUPER_ADMIN" || !(await can(user, "configure"))) {
+  if (user.role.key !== "SUPER_ADMIN" || !can(user, "configure")) {
     throw new Error("You do not have permission to manage master data.");
   }
   return (
@@ -25,10 +25,6 @@ async function MasterData() {
         title="Master data"
         description="Maintain the reference values used in claims and correspondence."
       />
-      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        Development preview: sign-in, permissions and audit logging are not yet
-        connected.
-      </div>
       <section
         aria-labelledby="reference-data"
         className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"

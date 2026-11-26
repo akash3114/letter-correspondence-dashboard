@@ -220,16 +220,24 @@ function LetterChain({ matter }: { matter: MatterDetail }) {
                 <ul className="mt-3 flex flex-wrap gap-2">
                   {letter.documents.map((document) => (
                     <li key={document.id}>
-                      <a
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 hover:border-teal-300 hover:bg-teal-50"
-                        href={`/api/documents/${document.id}/download`}
-                      >
-                        <FileText aria-hidden="true" size={14} />
-                        {document.originalName}
-                        <span className="text-slate-400">
-                          {formatFileSize(document.sizeBytes)}
+                      {document.scanStatus === "CLEAN" ? (
+                        <a
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 hover:border-teal-300 hover:bg-teal-50"
+                          href={`/api/documents/${document.id}/download`}
+                        >
+                          <FileText aria-hidden="true" size={14} />
+                          {document.originalName}
+                          <span className="text-slate-400">
+                            {formatFileSize(document.sizeBytes)}
+                          </span>
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700">
+                          <FileText aria-hidden="true" size={14} />
+                          {document.originalName} — unavailable (
+                          {document.scanStatus.toLowerCase()})
                         </span>
-                      </a>
+                      )}
                     </li>
                   ))}
                 </ul>

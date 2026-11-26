@@ -25,10 +25,10 @@ npm run dev:fixtures
 npm run dev
 ```
 
-`dev:fixtures` loads local master data (claim types, parties, statuses, letter types, a
-test project) and the dev Super Admin that the temporary auth stub signs everyone in as.
-It is safe to re-run. Uploaded letters are saved under `DOCUMENTS_ROOT`
-(`./storage/documents` by default, gitignored) until the OneDrive store is connected.
+`dev:fixtures` loads local reference data and a test project; it is safe to re-run.
+Sign in with the seeded administrator account. Claim and letter creation are temporarily
+unavailable because their required uploads cannot be accepted until malware scanning is
+connected. Only documents marked clean can be downloaded.
 If port 5432 is already in use, set `POSTGRES_PORT` and the port in `DATABASE_URL` in `.env`.
 
 In PowerShell environments that block `npm.ps1`, use `npm.cmd` instead of `npm`.
@@ -78,7 +78,49 @@ permissions only when missing, and creates the `SEED_ADMIN_USERNAME` user
 `mustChangePassword = true`, and a `user.seeded` audit event. Existing roles and
 users are never modified, so later permission edits are preserved.
 `SEED_ADMIN_PASSWORD` is required only when the admin user does not yet exist.
-No reference masters, statuses, or demo data are seeded.
+The seed creates the 28 projects and their three entities from
+`prisma/seed/master-data.md`, plus authentication settings. Entity codes
+`NHIT-EASTERN`, `NHIT-SOUTHERN`, and `NHIT-WESTERN` are internal seed
+identifiers. Project names, codes, states, and plaza names are imported;
+staff and head-office details have no matching fields in the current schema.
+The scope document's initial claim types, document types, statuses, ageing
+buckets, and illustrative transitions are also seeded. Claim codes other than
+`COS` are internal identifiers. Existing master and setting values are not
+overwritten.
+
+The transition matrix is illustrative and requires business validation before
+workflow use. Its activate/continue actions use the `edit` permission, and
+start-review/return use `verify`; closure uses `close`. The current transition
+schema can require a closure document, but cannot separately express the
+supporting-document requirement for submitting completion. Workflow enforcement
+is not implemented yet.
+
+The seed also records the 50 MiB upload limit, file-extension allowlist, and
+future-date warning policy; enforcement belongs to the later document and
+matter features. Party data still requires a validated organization list.
+
+The Phase 1 sign-in flow is available at `/login`. Accounts use Argon2id
+passwords, database-backed sessions, a 30-minute idle timeout, and a 5-attempt
+lockout lasting 15 minutes. Seeded and reset accounts must change their
+temporary password after signing in. Super Admins can manage accounts, role
+permissions, and allow/deny scope grants at `/admin/users`; all of these
+changes are audited. The access preview evaluates an action for a selected
+project and claim type using the same rules as authorization.
+
+Authentication reads the following numeric `Setting` values on each request:
+`sessionIdleTimeoutSeconds` (default 1800, range 60–604800),
+`loginFailureThreshold` (default 5, range 1–100), and
+`loginLockoutSeconds` (default 900, range 60–604800). Invalid values fail
+explicitly. A timeout change applies to existing, unexpired sessions on their
+next authenticated request; already expired sessions cannot be revived.
+The browser cookie can persist for up to seven days, but the server enforces
+the configured idle timeout. The settings editor is part of the master screens.
+
+Allow grants establish a user's entity/project/claim-type scope. Role
+permissions apply within any assigned scope; the grant's listed actions can
+also add permissions. To grant global access, explicitly create an allow grant
+covering all scopes. Matching deny grants override both sources. Super Admin
+access is global unless explicitly denied.
 
 ## Local database
 
@@ -180,14 +222,19 @@ in the Edge runtime. Browser-safe generated enums and types are available from
 - Outstanding amount remains computed as `approvedAmount - settledAmount`.
   Workflow events store `fromStatusName` and `toStatusName` snapshots.
 
-Authentication, authorization/scope filtering, numbering, optimistic-lock
-checks/increments, initial-amount immutability, amount/date validation,
-same-matter workflow-document/correction checks, reference chronology,
-workflow execution, and storage/scan services are **not implemented** here.
+Database sessions, login/logout, password lockout and change, role permissions,
+scope grants, and the authorization helper are implemented. Authorization is
+not yet wired into matter queries because those feature paths have not been
+implemented. Matter numbering, scope-filtered business queries,
+optimistic-lock checks/increments, initial-amount immutability, amount/date
+validation, same-matter workflow-document/correction checks, reference
+chronology, workflow execution, and storage/scan services are **not implemented**
+here.
 History tables are defined but **not yet append-only**: restricted application
 roles and grants belong to the later audit slice. PostgreSQL's local development
-user is an owner, not a production application role. Login, sessions, and the
-storage mount health check are deferred to later slices.
+user is an owner, not a production application role. The initial workflow and
+party data still require business validation. The storage mount health check is
+deferred to a later slice.
 
 ## Checks
 

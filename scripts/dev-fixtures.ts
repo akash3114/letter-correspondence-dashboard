@@ -1,7 +1,7 @@
 /*
  * Local development fixtures only — NOT the production seed (Person A owns `prisma/seed`).
  * Creates the dropdown masters the matter/letter forms need, one clearly-labelled test
- * entity/project, and the dev Super Admin used by the `lib/auth` stub.
+ * entity/project.
  * Safe to run repeatedly: every row is upserted by a natural key.
  *
  *   npm run dev:fixtures
@@ -11,7 +11,6 @@ import "dotenv/config";
 import type { PartyKind } from "../generated/prisma/client";
 
 const { db } = await import("../lib/db");
-const { DEV_SUPER_ADMIN_USERNAME } = await import("../lib/auth");
 
 // Dropdown values from Data/claims sheet.xlsx (Sheet1/Sheet2 validations).
 const claimTypes = [
@@ -99,23 +98,6 @@ async function main() {
       code: "DEVP1",
       name: "Dev test project (fixture)",
       entityId: entity.id,
-    },
-  });
-
-  const role = await db.role.upsert({
-    where: { key: "SUPER_ADMIN" },
-    update: {},
-    create: { key: "SUPER_ADMIN", name: "Super Admin" },
-  });
-  await db.user.upsert({
-    where: { username: DEV_SUPER_ADMIN_USERNAME },
-    update: {},
-    create: {
-      username: DEV_SUPER_ADMIN_USERNAME,
-      displayName: "Super Admin (dev)",
-      // Not a real hash: this account cannot log in once real auth lands.
-      passwordHash: "!dev-fixture-no-login",
-      roleId: role.id,
     },
   });
 

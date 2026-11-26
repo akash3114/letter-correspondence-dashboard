@@ -1,10 +1,8 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { AddLetterForm } from "@/components/matters/add-letter-form";
 import { PageHeader, PageLoading } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
-import { formatDate } from "@/lib/format";
-import { getMatterDetail, getMatterFormOptions } from "@/lib/matters";
+import { getMatterDetail } from "@/lib/matters";
 
 export default function AddLetterPage({
   params,
@@ -21,25 +19,11 @@ export default function AddLetterPage({
 async function AddLetterView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requireUser();
-  const [matter, options] = await Promise.all([
-    getMatterDetail(user, id),
-    getMatterFormOptions(),
-  ]);
+  const matter = await getMatterDetail(user, id);
 
   if (!matter) {
     notFound();
   }
-
-  const earlierLetters = matter.correspondence.map((letter) => ({
-    id: letter.id,
-    referenceNo: letter.referenceNo,
-    letterDate: formatDate(letter.letterDate),
-    subject: letter.subject,
-    letterType:
-      [...new Set(letter.documents.map((d) => d.documentType.name))].join(
-        ", ",
-      ) || "Letter",
-  }));
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -48,12 +32,13 @@ async function AddLetterView({ params }: { params: Promise<{ id: string }> }) {
         eyebrow={matter.number}
         title="Add letter"
       />
-      <AddLetterForm
-        earlierLetters={earlierLetters}
-        letterTypes={options.letterTypes}
-        matterId={matter.id}
-        parties={options.parties}
-      />
+      <div
+        role="status"
+        className="rounded-xl border border-amber-200 bg-amber-50 px-6 py-5 text-sm text-amber-900"
+      >
+        Adding letters is temporarily unavailable because attachments require
+        malware scanning, which is not yet connected.
+      </div>
     </div>
   );
 }

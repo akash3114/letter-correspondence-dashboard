@@ -29,7 +29,7 @@ const navigationGroups: { label: string; items: NavigationItem[] }[] = [
   {
     label: "Workspace",
     items: [
-      { href: "/", label: "Overview", icon: Gauge },
+      { href: "/dashboard", label: "Overview", icon: Gauge },
       { href: "/claims", label: "Claims", icon: BriefcaseBusiness },
       { href: "/correspondence", label: "Correspondence", icon: FileText },
       { href: "/register", label: "Claims register", icon: ClipboardList },
@@ -46,7 +46,7 @@ const navigationGroups: { label: string; items: NavigationItem[] }[] = [
   },
 ];
 
-export function AppSidebar() {
+export function AppSidebar({ canManageUsers }: { canManageUsers: boolean }) {
   return (
     <aside className="border-b border-slate-200 bg-white xl:sticky xl:top-0 xl:flex xl:h-screen xl:w-[264px] xl:shrink-0 xl:flex-col xl:border-r xl:border-b-0">
       <Link
@@ -72,7 +72,7 @@ export function AppSidebar() {
         className="flex gap-1 overflow-x-auto px-3 pb-3 xl:flex-1 xl:flex-col xl:gap-4 xl:overflow-y-auto xl:px-4 xl:py-3"
       >
         <Suspense fallback={<NavigationSkeleton />}>
-          <ActiveNavigation />
+          <ActiveNavigation canManageUsers={canManageUsers} />
         </Suspense>
       </nav>
 
@@ -106,7 +106,7 @@ export function AppSidebar() {
   );
 }
 
-function ActiveNavigation() {
+function ActiveNavigation({ canManageUsers }: { canManageUsers: boolean }) {
   const pathname = usePathname();
 
   return navigationGroups.map((group) => (
@@ -114,37 +114,39 @@ function ActiveNavigation() {
       <p className="hidden px-3 pb-2 text-[10px] font-bold tracking-[0.16em] text-slate-400 uppercase xl:block">
         {group.label}
       </p>
-      {group.items.map(({ href, icon: Icon, label }) => {
-        const isActive =
-          href === "/"
-            ? pathname === "/"
-            : pathname === href || pathname.startsWith(`${href}/`);
+      {group.items
+        .filter(({ href }) => canManageUsers || !href.startsWith("/admin/"))
+        .map(({ href, icon: Icon, label }) => {
+          const isActive =
+            href === "/"
+              ? pathname === "/"
+              : pathname === href || pathname.startsWith(`${href}/`);
 
-        return (
-          <Link
-            aria-current={isActive ? "page" : undefined}
-            className={`group flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${
-              isActive
-                ? "bg-teal-50 text-teal-800"
-                : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
-            }`}
-            href={href}
-            key={href}
-          >
-            <Icon
-              aria-hidden="true"
-              className={
+          return (
+            <Link
+              aria-current={isActive ? "page" : undefined}
+              className={`group flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${
                 isActive
-                  ? "text-teal-700"
-                  : "text-slate-400 group-hover:text-slate-600"
-              }
-              size={18}
-              strokeWidth={1.8}
-            />
-            <span className="whitespace-nowrap">{label}</span>
-          </Link>
-        );
-      })}
+                  ? "bg-teal-50 text-teal-800"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+              }`}
+              href={href}
+              key={href}
+            >
+              <Icon
+                aria-hidden="true"
+                className={
+                  isActive
+                    ? "text-teal-700"
+                    : "text-slate-400 group-hover:text-slate-600"
+                }
+                size={18}
+                strokeWidth={1.8}
+              />
+              <span className="whitespace-nowrap">{label}</span>
+            </Link>
+          );
+        })}
     </div>
   ));
 }

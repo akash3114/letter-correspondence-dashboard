@@ -10,7 +10,6 @@ import {
 } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/authz";
-import { db } from "@/lib/db";
 import {
   isMasterKind,
   masters,
@@ -32,6 +31,7 @@ export default function MasterCategoryPage(props: Props) {
 }
 
 async function loadRows(kind: MasterKind): Promise<MasterRow[]> {
+  const { db } = await import("@/lib/db");
   switch (kind) {
     case "entities":
       return db.entity.findMany({ orderBy: { name: "asc" } });
@@ -70,9 +70,10 @@ async function MasterCategory({ params, searchParams }: Props) {
   const [{ kind }, query] = await Promise.all([params, searchParams]);
   if (!isMasterKind(kind)) notFound();
   const user = await requireUser();
-  if (user.roleKey !== "SUPER_ADMIN" || !(await can(user, "configure"))) {
+  if (user.role.key !== "SUPER_ADMIN" || !can(user, "configure")) {
     throw new Error("You do not have permission to manage master data.");
   }
+  const { db } = await import("@/lib/db");
   const [rows, entityRows] = await Promise.all([
     loadRows(kind),
     kind === "projects"
@@ -110,10 +111,6 @@ async function MasterCategory({ params, searchParams }: Props) {
           )
         }
       />
-      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        Development preview: sign-in, permissions and audit logging are not yet
-        connected.
-      </div>
       {query.saved === "1" && (
         <p
           role="status"

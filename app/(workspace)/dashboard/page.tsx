@@ -77,7 +77,7 @@ export default function DashboardPage() {
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold tracking-[0.14em] text-teal-700 uppercase">
-            Super Admin workspace
+            Workspace
           </p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">
             Claims overview

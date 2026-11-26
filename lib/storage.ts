@@ -5,7 +5,6 @@ import { createReadStream } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { db } from "@/lib/db";
 import { sanitizePathSegment } from "@/lib/storage-paths";
 
 /*
@@ -37,6 +36,10 @@ export type DocumentStream = {
   sizeBytes: number;
 };
 
+export function isUploadScanningAvailable(): boolean {
+  return false;
+}
+
 function getDocumentsRoot(): string {
   return path.resolve(
     /*turbopackIgnore: true*/ process.env.DOCUMENTS_ROOT?.trim() ||
@@ -59,6 +62,11 @@ export async function saveUpload(
   file: File,
   meta: UploadMeta,
 ): Promise<SavedUpload> {
+  if (!isUploadScanningAvailable()) {
+    throw new Error(
+      "Uploads are unavailable until malware scanning is enabled.",
+    );
+  }
   const bytes = Buffer.from(await file.arrayBuffer());
   const storagePath = [
     meta.entityCode,
@@ -92,6 +100,7 @@ export async function discardUpload(storagePath: string): Promise<void> {
 export async function streamDocument(
   documentId: string,
 ): Promise<DocumentStream | null> {
+  const { db } = await import("@/lib/db");
   const document = await db.document.findUnique({
     where: { id: documentId },
     select: { storagePath: true, originalName: true, mimeType: true },

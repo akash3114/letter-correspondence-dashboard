@@ -44,6 +44,7 @@ COPY --from=build /app/generated ./generated
 COPY package.json prisma.config.ts tsconfig.json ./
 COPY prisma ./prisma
 COPY lib/auth/password.ts ./lib/auth/password.ts
+COPY lib/auth/policy.ts ./lib/auth/policy.ts
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/entrypoint
 
 USER node
