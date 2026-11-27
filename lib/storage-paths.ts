@@ -4,6 +4,7 @@ export function sanitizePathSegment(value: string): string {
     .normalize("NFKC")
     .replace(/[^A-Za-z0-9._-]+/g, "_")
     .replace(/^[._]+/, "")
+    .replace(/\.{2,}/g, "_")
     .slice(0, 150);
 
   return cleaned || "file";

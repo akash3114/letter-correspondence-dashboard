@@ -9,7 +9,11 @@ export type CheckResult = {
 
 export type HealthReport = {
   status: "ok" | "degraded" | "error";
-  checks: { database: CheckResult; clamav: CheckResult };
+  checks: {
+    database: CheckResult;
+    clamav: CheckResult;
+    documents: CheckResult;
+  };
   version: string;
   time: string;
 };
@@ -18,6 +22,8 @@ export type HealthDependencies = {
   checkDatabase: () => Promise<void>;
   /** Returns `null` when the check is not configured. */
   checkClamav: (() => Promise<void>) | null;
+  /** Document-store mount (sentinel file); `null` when not configured. */
+  checkDocuments?: (() => Promise<void>) | null;
   version?: string;
   now?: () => Date;
   timeoutMs?: number;
@@ -66,21 +72,23 @@ async function runCheck(
 
 /**
  * The database is required: its failure makes the app unhealthy (HTTP 503).
- * ClamAV only degrades the app because uploads can be blocked independently.
+ * ClamAV and the document-store mount only degrade the app because uploads
+ * and downloads can be blocked independently without losing records.
  */
 export async function runHealthChecks(
   deps: HealthDependencies,
 ): Promise<{ httpStatus: 200 | 503; report: HealthReport }> {
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const [database, clamav] = await Promise.all([
+  const [database, clamav, documents] = await Promise.all([
     runCheck("database", deps.checkDatabase, timeoutMs, deps.onError),
     runCheck("clamav", deps.checkClamav, timeoutMs, deps.onError),
+    runCheck("documents", deps.checkDocuments ?? null, timeoutMs, deps.onError),
   ]);
 
   const status =
     database.status === "error"
       ? "error"
-      : clamav.status === "error"
+      : clamav.status === "error" || documents.status === "error"
         ? "degraded"
         : "ok";
 
@@ -88,7 +96,7 @@ export async function runHealthChecks(
     httpStatus: status === "error" ? 503 : 200,
     report: {
       status,
-      checks: { database, clamav },
+      checks: { database, clamav, documents },
       version: deps.version ?? "dev",
       time: (deps.now?.() ?? new Date()).toISOString(),
     },

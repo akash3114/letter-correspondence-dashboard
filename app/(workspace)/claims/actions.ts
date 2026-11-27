@@ -1,22 +1,24 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, type Action } from "@/generated/prisma/client";
+import { reviseAmount, type AmountField } from "@/lib/amount-revisions";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
-import { can } from "@/lib/authz";
+import { ACTIONS, can, scopeWhere } from "@/lib/authz";
 import {
   formatMatterNumber,
   matterNumberPrefix,
   nextMatterSequence,
 } from "@/lib/matter-number";
-import { isUuid } from "@/lib/matters";
 import {
-  discardUpload,
-  isUploadScanningAvailable,
-  saveUpload,
-} from "@/lib/storage";
+  CLOSED_MATTER_MESSAGE,
+  getEditableMatterState,
+  isUuid,
+} from "@/lib/matters";
+import { discardUpload, saveUpload } from "@/lib/storage";
 import { correspondenceSchema } from "@/lib/validation/correspondence";
 import { validateUploadFiles } from "@/lib/validation/files";
 import { matterCreateSchema } from "@/lib/validation/matter";
@@ -27,6 +29,8 @@ export type FormState = {
   fieldErrors?: Record<string, string>;
   values?: Record<string, string | string[]>;
 };
+
+export type AmountFormState = { message?: string; saved?: boolean };
 
 type Tx = Prisma.TransactionClient;
 
@@ -167,6 +171,7 @@ async function insertLetter(
     files: File[];
     paths: StoragePathMeta;
     written: string[];
+    scanModes?: string[];
   },
 ): Promise<string> {
   const { letter } = args;
@@ -206,6 +211,16 @@ async function insertLetter(
       documentId,
     });
     args.written.push(saved.storagePath);
+    // The storage contract adds `scanStatus` once scanning is wired up; until
+    // then a newly written document is PENDING and cannot be downloaded.
+    const scanStatus =
+      (
+        saved as typeof saved & {
+          scanStatus?: "PENDING" | "CLEAN" | "INFECTED" | "FAILED";
+        }
+      ).scanStatus ?? "PENDING";
+    const scanMode = (saved as typeof saved & { scanMode?: string }).scanMode;
+    if (scanMode) args.scanModes?.push(`${saved.originalName}: ${scanMode}`);
     await tx.document.create({
       data: {
         id: documentId,
@@ -217,6 +232,7 @@ async function insertLetter(
         sizeBytes: saved.sizeBytes,
         mimeType: saved.mimeType,
         sha256: saved.sha256,
+        scanStatus,
         uploadedBy: args.userId,
       },
     });
@@ -263,11 +279,6 @@ export async function createClaimWithLetters(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser();
-  if (!isUploadScanningAvailable()) {
-    return {
-      message: "Claims cannot be created until document scanning is available.",
-    };
-  }
   if (!(await can(user, "create"))) {
     return { message: "You do not have permission to create claims." };
   }
@@ -417,6 +428,7 @@ export async function createClaimWithLetters(
           });
 
           for (let index = 0; index < parsedLetters.length; index += 1) {
+            const scanModes: string[] = [];
             const correspondenceId = await insertLetter(tx, {
               matterId: created.id,
               userId: user.id,
@@ -428,6 +440,7 @@ export async function createClaimWithLetters(
                 matterNumber: number,
               },
               written,
+              scanModes,
             });
 
             await logAudit(tx, {
@@ -435,7 +448,10 @@ export async function createClaimWithLetters(
               action: "correspondence.create",
               entityType: "Correspondence",
               entityId: correspondenceId,
-              meta: { matterId: created.id },
+              meta: {
+                matterId: created.id,
+                ...(scanModes.length > 0 ? { scanModes } : {}),
+              },
             });
           }
 
@@ -472,18 +488,23 @@ export async function addLetterToMatter(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser();
-  if (!isUploadScanningAvailable()) {
-    return {
-      message: "Letters cannot be added until document scanning is available.",
-    };
-  }
   if (!isUuid(matterId)) {
     return { message: "This claim does not exist." };
   }
 
+  // Closed matters are read-only; workflow transitions are exempt and are
+  // handled by the workflow action module.
+  const editable = await getEditableMatterState(user, matterId);
+  if (!editable) {
+    return { message: "This claim does not exist." };
+  }
+  if (editable.status.category === "CLOSED" || editable.closedAt) {
+    return { message: CLOSED_MATTER_MESSAGE };
+  }
+
   const { db } = await import("@/lib/db");
-  const matter = await db.matter.findUnique({
-    where: { id: matterId },
+  const matter = await db.matter.findFirst({
+    where: { AND: [{ id: matterId }, scopeWhere(user, "create")] },
     select: {
       id: true,
       number: true,
@@ -544,6 +565,7 @@ export async function addLetterToMatter(
   try {
     await db.$transaction(
       async (tx) => {
+        const scanModes: string[] = [];
         const correspondenceId = await insertLetter(tx, {
           matterId: matter.id,
           userId: user.id,
@@ -555,6 +577,7 @@ export async function addLetterToMatter(
             matterNumber: matter.number,
           },
           written,
+          scanModes,
         });
         await refreshLatestLetter(tx, matter.id, user.id);
         await logAudit(tx, {
@@ -562,7 +585,10 @@ export async function addLetterToMatter(
           action: "correspondence.create",
           entityType: "Correspondence",
           entityId: correspondenceId,
-          meta: { matterId: matter.id },
+          meta: {
+            matterId: matter.id,
+            ...(scanModes.length > 0 ? { scanModes } : {}),
+          },
         });
       },
       { timeout: 60_000 },
@@ -573,4 +599,111 @@ export async function addLetterToMatter(
   }
 
   redirect(`/claims/${matter.id}`);
+}
+
+export async function reviseMatterAmount(
+  _previous: AmountFormState,
+  formData: FormData,
+): Promise<AmountFormState> {
+  const user = await requireUser();
+  const matterId = readText(formData, "matterId");
+  const result = await reviseAmount(user, matterId, {
+    field: readText(formData, "field"),
+    valueCrore: readText(formData, "valueCrore"),
+    reason: readText(formData, "reason"),
+  });
+
+  if (!result.ok) {
+    return { message: result.message };
+  }
+
+  revalidatePath(`/claims/${matterId}`);
+  revalidatePath("/claims");
+  revalidatePath("/register");
+  return { saved: true };
+}
+
+/** Server-action signature used by the amount-edit dialog. */
+export async function updateMatterAmounts(
+  matterId: string,
+  _previous: AmountFormState,
+  formData: FormData,
+): Promise<AmountFormState> {
+  const user = await requireUser();
+  if (!isUuid(matterId)) {
+    return { message: "This claim does not exist." };
+  }
+
+  const result = await reviseAmount(user, matterId, {
+    field: readText(formData, "field") as AmountField,
+    valueCrore: readText(formData, "valueCrore"),
+    reason: readText(formData, "reason"),
+  });
+  if (!result.ok) {
+    return { message: result.message };
+  }
+
+  revalidatePath(`/claims/${matterId}`);
+  revalidatePath("/claims");
+  return { saved: true };
+}
+
+export type WorkflowFormState = { message?: string };
+
+/**
+ * Server-action signature used by transition dialogs. The workflow engine owns
+ * the transaction, permission checks and audit event; this entry point re-reads
+ * the matter under the caller's scope and validates any closure document first.
+ */
+export async function executeWorkflowAction(
+  matterId: string,
+  actionKey: string,
+  _previous: WorkflowFormState,
+  formData: FormData,
+): Promise<WorkflowFormState> {
+  const user = await requireUser();
+  if (
+    !isUuid(matterId) ||
+    !(ACTIONS as readonly string[]).includes(actionKey)
+  ) {
+    return { message: "Unknown workflow action." };
+  }
+
+  const { db } = await import("@/lib/db");
+  const matter = await db.matter.findFirst({
+    where: { AND: [{ id: matterId }, scopeWhere(user, "view")] },
+    select: { id: true },
+  });
+  if (!matter) {
+    return { message: "This claim does not exist." };
+  }
+
+  const documentId = readText(formData, "documentId").trim();
+  if (documentId) {
+    const document = await db.document.findFirst({
+      where: {
+        id: documentId,
+        correspondence: { matterId, matter: scopeWhere(user, "view") },
+      },
+      select: { id: true },
+    });
+    if (!document) {
+      return {
+        message: "The selected document does not belong to this claim.",
+      };
+    }
+  }
+
+  const { executeTransition } = await import("@/lib/workflow");
+  const result = await executeTransition(user, matterId, actionKey as Action, {
+    remarks: readText(formData, "remarks").trim(),
+    ...(documentId ? { documentId } : {}),
+  });
+  if (!result.ok) {
+    return { message: result.message };
+  }
+
+  revalidatePath(`/claims/${matterId}`);
+  revalidatePath("/claims");
+  return {};
 }

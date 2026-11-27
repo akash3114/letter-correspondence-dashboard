@@ -1,8 +1,18 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import {
+  AddLetterForm,
+  type EarlierLetter,
+} from "@/components/matters/add-letter-form";
 import { PageHeader, PageLoading } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
-import { getMatterDetail } from "@/lib/matters";
+import {
+  CLOSED_MATTER_MESSAGE,
+  getMatterFormOptions,
+  getMatterDetail,
+  type MatterDetail,
+  type Option,
+} from "@/lib/matters";
 
 export default function AddLetterPage({
   params,
@@ -25,6 +35,9 @@ async function AddLetterView({ params }: { params: Promise<{ id: string }> }) {
     notFound();
   }
 
+  const closed =
+    matter.status.category === "CLOSED" || Boolean(matter.closedAt);
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
@@ -32,13 +45,43 @@ async function AddLetterView({ params }: { params: Promise<{ id: string }> }) {
         eyebrow={matter.number}
         title="Add letter"
       />
-      <div
-        role="status"
-        className="rounded-xl border border-amber-200 bg-amber-50 px-6 py-5 text-sm text-amber-900"
-      >
-        Adding letters is temporarily unavailable because attachments require
-        malware scanning, which is not yet connected.
-      </div>
+      {closed ? (
+        <div
+          className="rounded-xl border border-slate-200 bg-slate-50 px-6 py-5 text-sm text-slate-700"
+          role="status"
+        >
+          {CLOSED_MATTER_MESSAGE}
+        </div>
+      ) : (
+        <Suspense fallback={<PageLoading />}>
+          <AddLetterFields matter={matter} />
+        </Suspense>
+      )}
     </div>
+  );
+}
+
+async function AddLetterFields({ matter }: { matter: MatterDetail }) {
+  const options = await getMatterFormOptions();
+
+  const earlierLetters: EarlierLetter[] = matter.correspondence.map(
+    (letter) => ({
+      id: letter.id,
+      referenceNo: letter.referenceNo,
+      letterDate: letter.letterDate.toISOString().slice(0, 10),
+      subject: letter.subject,
+      letterType: letter.documents[0]?.documentType.name ?? "Letter",
+    }),
+  );
+  const parties: Option[] = options.parties;
+  const letterTypes: Option[] = options.letterTypes;
+
+  return (
+    <AddLetterForm
+      earlierLetters={earlierLetters}
+      letterTypes={letterTypes}
+      matterId={matter.id}
+      parties={parties}
+    />
   );
 }
