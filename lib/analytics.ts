@@ -2,7 +2,11 @@ import "server-only";
 
 import type { CurrentUser } from "@/lib/auth";
 import { scopeWhere } from "@/lib/authz";
-import { db } from "@/lib/db";
+
+async function getDb() {
+  const { db } = await import("@/lib/db");
+  return db;
+}
 
 const DAY_MS = 86_400_000;
 
@@ -163,6 +167,7 @@ function lastTwelveMonths(now: Date): { key: string; label: string }[] {
 export async function getDashboardSummary(
   user: CurrentUser,
 ): Promise<DashboardSummary> {
+  const db = await getDb();
   const where = scopeWhere(user, "view");
   const [totals, statuses, byStatus] = await Promise.all([
     db.matter.aggregate({
@@ -234,6 +239,7 @@ export async function getAgeingDistribution(
   user: CurrentUser,
   now: Date = new Date(),
 ): Promise<AgeingDistributionRow[]> {
+  const db = await getDb();
   const where = scopeWhere(user, "view");
   const [buckets, statuses] = await Promise.all([
     db.ageingBucket.findMany({
@@ -287,6 +293,7 @@ async function groupScalar(
     | "ownerUserId"
     | "hoHandlerUserId",
 ): Promise<{ id: string | null; count: number; amount: string }[]> {
+  const db = await getDb();
   const where = scopeWhere(user, "view");
   const grouped = await db.matter.groupBy({
     by: [field],
@@ -305,6 +312,7 @@ async function groupLabels(
   dimension: Exclude<GroupDimension, "party">,
   ids: string[],
 ): Promise<Map<string, string>> {
+  const db = await getDb();
   if (ids.length === 0) return new Map();
   if (dimension === "owner" || dimension === "hoHandler") {
     const users = await db.user.findMany({
@@ -345,6 +353,7 @@ export async function getGroupedCounts(
   user: CurrentUser,
   dimension: GroupDimension,
 ): Promise<GroupedCount[]> {
+  const db = await getDb();
   const where = scopeWhere(user, "view");
 
   if (dimension === "party") {
@@ -417,6 +426,7 @@ export async function getMonthlyTrends(
   user: CurrentUser,
   now: Date = new Date(),
 ): Promise<MonthlyTrendRow[]> {
+  const db = await getDb();
   const where = scopeWhere(user, "view");
   const months = lastTwelveMonths(now);
   const rows = await db.matter.findMany({
@@ -446,6 +456,7 @@ export async function getMonthlyTrends(
 export async function getFinancialYearBuckets(
   user: CurrentUser,
 ): Promise<FinancialYearRow[]> {
+  const db = await getDb();
   const where = scopeWhere(user, "view");
   const rows = await db.matter.findMany({
     where,
@@ -541,6 +552,7 @@ function byCountDesc(
 export async function getDashboardData(
   user: CurrentUser,
 ): Promise<DashboardData> {
+  const db = await getDb();
   const where = scopeWhere(user, "view");
   const now = new Date();
 

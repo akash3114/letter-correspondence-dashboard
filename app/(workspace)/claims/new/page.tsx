@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { NewMatterForm } from "@/components/matters/new-matter-form";
 import { PageHeader, PageLoading } from "@/components/page-header";
 import { getMatterFormOptions } from "@/lib/matters";
@@ -19,6 +20,7 @@ export default function NewClaimPage() {
 }
 
 async function NewClaimFields() {
+  await connection();
   const options = await getMatterFormOptions();
   return <NewMatterForm options={options} />;
 }

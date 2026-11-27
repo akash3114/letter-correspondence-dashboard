@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { connection } from "next/server";
 import {
   ArrowRight,
   BriefcaseBusiness,
@@ -65,6 +66,7 @@ export default async function DashboardPage() {
 }
 
 async function DashboardContent() {
+  await connection();
   const user = await requireUser();
   const data = await getDashboardData(user);
 
