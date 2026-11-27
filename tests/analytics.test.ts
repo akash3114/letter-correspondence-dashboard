@@ -1,0 +1,277 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const SENTINEL = { id: { in: ["scope-sentinel"] } };
+
+const mocks = vi.hoisted(() => ({
+  scopeWhere: vi.fn(),
+  aggregate: vi.fn(),
+  groupBy: vi.fn(),
+  matterFindMany: vi.fn(),
+  ageingBucketFindMany: vi.fn(),
+  statusFindMany: vi.fn(),
+  entityFindMany: vi.fn(),
+  projectFindMany: vi.fn(),
+  claimTypeFindMany: vi.fn(),
+  partyFindMany: vi.fn(),
+  userFindMany: vi.fn(),
+}));
+
+vi.mock("@/lib/authz", () => ({ scopeWhere: mocks.scopeWhere }));
+vi.mock("@/lib/db", () => ({
+  db: {
+    matter: {
+      aggregate: mocks.aggregate,
+      groupBy: mocks.groupBy,
+      findMany: mocks.matterFindMany,
+    },
+    ageingBucket: { findMany: mocks.ageingBucketFindMany },
+    status: { findMany: mocks.statusFindMany },
+    entity: { findMany: mocks.entityFindMany },
+    project: { findMany: mocks.projectFindMany },
+    claimType: { findMany: mocks.claimTypeFindMany },
+    party: { findMany: mocks.partyFindMany },
+    user: { findMany: mocks.userFindMany },
+  },
+}));
+
+import {
+  financialYearLabel,
+  getAgeingBucket,
+  getDashboardData,
+} from "@/lib/analytics";
+
+type TestBucket = { label: string; minDays: number; maxDays: number | null };
+
+const buckets: TestBucket[] = [
+  { label: "0-7", minDays: 0, maxDays: 7 },
+  { label: "8-30", minDays: 8, maxDays: 30 },
+  { label: "31-90", minDays: 31, maxDays: 90 },
+  { label: "91+", minDays: 91, maxDays: null },
+];
+
+describe("getAgeingBucket", () => {
+  it("uses inclusive lower and upper bounds", () => {
+    expect(getAgeingBucket(0, buckets)?.label).toBe("0-7");
+    expect(getAgeingBucket(7, buckets)?.label).toBe("0-7");
+    expect(getAgeingBucket(8, buckets)?.label).toBe("8-30");
+    expect(getAgeingBucket(30, buckets)?.label).toBe("8-30");
+    expect(getAgeingBucket(31, buckets)?.label).toBe("31-90");
+    expect(getAgeingBucket(90, buckets)?.label).toBe("31-90");
+  });
+
+  it("treats maxDays: null as unbounded", () => {
+    expect(getAgeingBucket(91, buckets)?.label).toBe("91+");
+    expect(getAgeingBucket(10_000, buckets)?.label).toBe("91+");
+  });
+
+  it("returns null before the first bucket and for invalid ages", () => {
+    expect(getAgeingBucket(-1, buckets)).toBeNull();
+    expect(getAgeingBucket(Number.NaN, buckets)).toBeNull();
+    expect(
+      getAgeingBucket(5, [{ label: "91+", minDays: 91, maxDays: null }]),
+    ).toBeNull();
+  });
+});
+
+describe("financialYearLabel", () => {
+  it("starts the financial year in April", () => {
+    expect(financialYearLabel(new Date("2026-04-01T00:00:00Z"))).toBe(
+      "FY2026-27",
+    );
+    expect(financialYearLabel(new Date("2026-08-15T00:00:00Z"))).toBe(
+      "FY2026-27",
+    );
+  });
+
+  it("ends the financial year on 31 March", () => {
+    expect(financialYearLabel(new Date("2027-03-31T00:00:00Z"))).toBe(
+      "FY2026-27",
+    );
+    expect(financialYearLabel(new Date("2027-04-01T00:00:00Z"))).toBe(
+      "FY2027-28",
+    );
+  });
+
+  it("rolls over the calendar year", () => {
+    expect(financialYearLabel(new Date("2025-12-15T00:00:00Z"))).toBe(
+      "FY2025-26",
+    );
+    expect(financialYearLabel(new Date("2026-01-01T00:00:00Z"))).toBe(
+      "FY2025-26",
+    );
+  });
+});
+
+describe("getDashboardData", () => {
+  const user = {
+    id: "user-1",
+    role: { key: "SUPER_ADMIN", permissions: [], name: "Admin", id: "role-1" },
+    scopeGrants: [],
+  } as never;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-27T12:00:00Z"));
+
+    mocks.scopeWhere.mockReturnValue(SENTINEL);
+    mocks.aggregate.mockResolvedValue({
+      _count: { _all: 3 },
+      _sum: {
+        // 2^53 + 1: loses precision if converted through Number.
+        currentClaimedAmount: 9_007_199_254_740_993n,
+        approvedAmount: 60n,
+        rejectedAmount: 10n,
+        settledAmount: 20n,
+      },
+    });
+    mocks.groupBy.mockImplementation(async ({ by }: { by: string[] }) => {
+      const key = by[0] as string;
+      const grouped: Record<string, unknown[]> = {
+        statusId: [
+          { statusId: "s1", _count: { _all: 2 } },
+          { statusId: "s2", _count: { _all: 1 } },
+        ],
+        entityId: [{ entityId: "e1", _count: { _all: 3 } }],
+        projectId: [{ projectId: "p1", _count: { _all: 3 } }],
+        claimTypeId: [{ claimTypeId: "c1", _count: { _all: 3 } }],
+        raisedById: [{ raisedById: "party1", _count: { _all: 3 } }],
+        ownerUserId: [
+          { ownerUserId: null, _count: { _all: 2 } },
+          { ownerUserId: "u1", _count: { _all: 1 } },
+        ],
+        hoHandlerUserId: [{ hoHandlerUserId: "u2", _count: { _all: 3 } }],
+      };
+      return grouped[key] ?? [];
+    });
+    mocks.matterFindMany.mockImplementation(
+      async ({ select }: { select: Record<string, boolean> }) => {
+        if ("ageingStartDate" in select) {
+          return [
+            {
+              ageingStartDate: new Date("2026-11-20T00:00:00Z"),
+              currentClaimedAmount: 100n,
+            },
+            {
+              ageingStartDate: new Date("2026-09-01T00:00:00Z"),
+              currentClaimedAmount: 50n,
+            },
+          ];
+        }
+        return [
+          {
+            createdAt: new Date("2026-11-10T10:00:00Z"),
+            closedAt: new Date("2026-11-20T10:00:00Z"),
+          },
+          {
+            createdAt: new Date("2026-04-05T10:00:00Z"),
+            closedAt: null,
+          },
+          {
+            createdAt: new Date("2025-12-01T10:00:00Z"),
+            closedAt: new Date("2025-12-15T10:00:00Z"),
+          },
+        ];
+      },
+    );
+    mocks.ageingBucketFindMany.mockResolvedValue(buckets);
+    mocks.statusFindMany.mockResolvedValue([
+      { id: "s1", name: "Under review", category: "OPEN", sortOrder: 1 },
+      { id: "s2", name: "Settled & closed", category: "CLOSED", sortOrder: 2 },
+    ]);
+    mocks.entityFindMany.mockResolvedValue([{ id: "e1", name: "NHAI" }]);
+    mocks.projectFindMany.mockResolvedValue([
+      { id: "p1", code: "NH48", name: "Delhi – Mumbai" },
+    ]);
+    mocks.claimTypeFindMany.mockResolvedValue([
+      { id: "c1", name: "Toll claim" },
+    ]);
+    mocks.partyFindMany.mockResolvedValue([
+      { id: "party1", name: "Contractor A" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([
+      { id: "u1", displayName: "Owner One", username: "owner1" },
+      { id: "u2", displayName: "Handler Two", username: "handler2" },
+    ]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("routes every matter query through scopeWhere(user, view)", async () => {
+    await getDashboardData(user);
+
+    expect(mocks.scopeWhere).toHaveBeenCalledWith(user, "view");
+    const calls = [
+      ...mocks.aggregate.mock.calls,
+      ...mocks.groupBy.mock.calls,
+      ...mocks.matterFindMany.mock.calls,
+    ];
+    expect(calls.length).toBeGreaterThanOrEqual(10);
+    for (const [args] of calls) {
+      // Both the plain where clauses and the open-only AND clause carry it.
+      expect(JSON.stringify(args.where)).toContain("scope-sentinel");
+    }
+    expect(mocks.matterFindMany.mock.calls[0][0].where).toEqual({
+      AND: [SENTINEL, { status: { category: "OPEN" } }],
+    });
+  });
+
+  it("keeps money as bigint until serialization", async () => {
+    const data = await getDashboardData(user);
+
+    expect(data.financials).toEqual({
+      claimed: "9007199254740993",
+      approved: "60",
+      rejected: "10",
+      settled: "20",
+      outstanding: "40",
+    });
+    expect(typeof data.financials.claimed).toBe("string");
+    expect(typeof data.ageingBuckets[0]?.amount).toBe("string");
+  });
+
+  it("reconciles status counts, ageing, distributions, workload and trends", async () => {
+    const data = await getDashboardData(user);
+
+    expect(data.total).toBe(3);
+    expect(data.openCount).toBe(2);
+    expect(data.closedCount).toBe(1);
+    expect(data.countsByStatus.map((status) => status.name)).toEqual([
+      "Under review",
+      "Settled & closed",
+    ]);
+    expect(
+      data.ageingBuckets.map(({ label, count }) => ({ label, count })),
+    ).toEqual([
+      { label: "0-7", count: 1 },
+      { label: "8-30", count: 0 },
+      { label: "31-90", count: 1 },
+      { label: "91+", count: 0 },
+    ]);
+    expect(data.ageingBuckets[0]?.amount).toBe("100");
+    expect(data.distributions.financialYear).toEqual([
+      { id: "FY2026-27", label: "FY2026-27", count: 2 },
+      { id: "FY2025-26", label: "FY2025-26", count: 1 },
+    ]);
+    expect(data.distributions.project[0]?.label).toBe("NH48 — Delhi – Mumbai");
+    expect(data.distributions.party[0]?.label).toBe("Contractor A");
+    expect(data.workload.owner.map((item) => item.label)).toEqual([
+      "Unassigned",
+      "Owner One",
+    ]);
+    expect(data.workload.hoHandler[0]?.label).toBe("Handler Two");
+    expect(data.monthlyTrends).toHaveLength(12);
+    expect(data.monthlyTrends[0]).toEqual({
+      month: "2025-12",
+      created: 1,
+      closed: 1,
+    });
+    expect(data.monthlyTrends.at(-1)).toEqual({
+      month: "2026-11",
+      created: 1,
+      closed: 1,
+    });
+  });
+});

@@ -1,0 +1,813 @@
+import "server-only";
+
+import type { CurrentUser } from "@/lib/auth";
+import { scopeWhere } from "@/lib/authz";
+import { db } from "@/lib/db";
+
+const DAY_MS = 86_400_000;
+
+export type StatusCategoryFilter = "OPEN" | "CLOSED";
+
+export type AgeingBucketInput = {
+  minDays: number;
+  maxDays: number | null;
+};
+
+export type GroupDimension =
+  | "entity"
+  | "project"
+  | "claimType"
+  | "status"
+  | "party"
+  | "owner"
+  | "hoHandler";
+
+export type GroupedCount = {
+  id: string | null;
+  label: string;
+  count: number;
+  amount: string;
+  role?: "raisedBy" | "raisedAgainst";
+};
+
+export type AgeingDistributionRow = AgeingBucketInput & {
+  id: string;
+  label: string;
+  count: number;
+  amount: string;
+};
+
+export type MonthlyTrendRow = {
+  month: string;
+  label: string;
+  created: number;
+  closed: number;
+};
+
+export type FinancialYearRow = {
+  label: string;
+  count: number;
+  amount: string;
+  outstanding: string;
+};
+
+export type DashboardSummary = {
+  total: number;
+  open: number;
+  closed: number;
+  statuses: {
+    id: string;
+    name: string;
+    category: StatusCategoryFilter;
+    count: number;
+    amount: string;
+  }[];
+  financial: {
+    initialClaimedAmount: string;
+    currentClaimedAmount: string;
+    approvedAmount: string;
+    rejectedAmount: string;
+    settledAmount: string;
+    outstandingAmount: string;
+  };
+};
+
+/** First bucket whose inclusive [minDays, maxDays] range contains `days`. */
+export function ageingBucketForDays<T extends AgeingBucketInput>(
+  days: number,
+  buckets: readonly T[],
+): T | null {
+  if (!Number.isFinite(days)) return null;
+  return (
+    [...buckets]
+      .sort((a, b) => a.minDays - b.minDays)
+      .find(
+        (bucket) =>
+          days >= bucket.minDays &&
+          (bucket.maxDays === null || days <= bucket.maxDays),
+      ) ?? null
+  );
+}
+
+/** Indian financial year (April–March), e.g. 2027-01-31 -> "FY2026-27". */
+export function financialYearForDate(date: Date | string | number): string {
+  const value = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(value.getTime())) {
+    throw new RangeError(
+      "A valid date is required for financial year bucketing.",
+    );
+  }
+  const startYear =
+    value.getUTCMonth() >= 3
+      ? value.getUTCFullYear()
+      : value.getUTCFullYear() - 1;
+  return `FY${startYear}-${String(startYear + 1).slice(-2)}`;
+}
+
+/** Inclusive UTC date bounds for an "FY2026-27" style label. */
+export function financialYearDateRange(label: string): {
+  from: string;
+  to: string;
+} {
+  const match = /^FY(\d{4})-(\d{2})$/.exec(label);
+  if (!match) throw new RangeError("Invalid financial year label.");
+  const startYear = Number(match[1]);
+  const endYear = 2000 + Number(match[2]);
+  if (endYear !== startYear + 1) {
+    throw new RangeError("Invalid financial year label.");
+  }
+  return {
+    from: new Date(Date.UTC(startYear, 3, 1)).toISOString().slice(0, 10),
+    to: new Date(Date.UTC(endYear, 2, 31)).toISOString().slice(0, 10),
+  };
+}
+
+function decimal(value: bigint | null | undefined): string {
+  return (value ?? 0n).toString();
+}
+
+function utcMidnight(date: Date): Date {
+  return new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  );
+}
+
+function utcDaysAgo(days: number, now: Date): Date {
+  return new Date(utcMidnight(now).getTime() - days * DAY_MS);
+}
+
+function sortGrouped(rows: GroupedCount[]): GroupedCount[] {
+  return rows.sort(
+    (a, b) => b.count - a.count || a.label.localeCompare(b.label),
+  );
+}
+
+function monthKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function lastTwelveMonths(now: Date): { key: string; label: string }[] {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return Array.from({ length: 12 }, (_, index) => {
+    const date = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (11 - index), 1),
+    );
+    return { key: monthKey(date), label: formatter.format(date) };
+  });
+}
+
+export async function getDashboardSummary(
+  user: CurrentUser,
+): Promise<DashboardSummary> {
+  const where = scopeWhere(user, "view");
+  const [totals, statuses, byStatus] = await Promise.all([
+    db.matter.aggregate({
+      where,
+      _count: { _all: true },
+      _sum: {
+        initialClaimedAmount: true,
+        currentClaimedAmount: true,
+        approvedAmount: true,
+        rejectedAmount: true,
+        settledAmount: true,
+      },
+    }),
+    db.status.findMany({
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, category: true },
+    }),
+    db.matter.groupBy({
+      by: ["statusId"],
+      where,
+      _count: { _all: true },
+      _sum: { currentClaimedAmount: true },
+    }),
+  ]);
+
+  const counts = new Map(
+    byStatus.map((row) => [
+      row.statusId,
+      { count: row._count._all, amount: row._sum.currentClaimedAmount },
+    ]),
+  );
+  const summaryStatuses = statuses.map((status) => {
+    const entry = counts.get(status.id);
+    return {
+      id: status.id,
+      name: status.name,
+      category:
+        status.category === "OPEN" ? ("OPEN" as const) : ("CLOSED" as const),
+      count: entry?.count ?? 0,
+      amount: decimal(entry?.amount),
+    };
+  });
+
+  const sums = totals._sum;
+  const approved = sums.approvedAmount ?? 0n;
+  const settled = sums.settledAmount ?? 0n;
+
+  return {
+    total: totals._count._all,
+    open: summaryStatuses
+      .filter((status) => status.category === "OPEN")
+      .reduce((sum, status) => sum + status.count, 0),
+    closed: summaryStatuses
+      .filter((status) => status.category === "CLOSED")
+      .reduce((sum, status) => sum + status.count, 0),
+    statuses: summaryStatuses,
+    financial: {
+      initialClaimedAmount: decimal(sums.initialClaimedAmount),
+      currentClaimedAmount: decimal(sums.currentClaimedAmount),
+      approvedAmount: decimal(sums.approvedAmount),
+      rejectedAmount: decimal(sums.rejectedAmount),
+      settledAmount: decimal(sums.settledAmount),
+      outstandingAmount: (approved - settled).toString(),
+    },
+  };
+}
+
+export async function getAgeingDistribution(
+  user: CurrentUser,
+  now: Date = new Date(),
+): Promise<AgeingDistributionRow[]> {
+  const where = scopeWhere(user, "view");
+  const [buckets, statuses] = await Promise.all([
+    db.ageingBucket.findMany({
+      orderBy: [{ sortOrder: "asc" }, { minDays: "asc" }],
+      select: { id: true, label: true, minDays: true, maxDays: true },
+    }),
+    db.status.findMany({
+      where: { category: "OPEN" },
+      select: { id: true },
+    }),
+  ]);
+
+  const openStatusIds = statuses.map((status) => status.id);
+  const rows = await Promise.all(
+    buckets.map(async (bucket) => {
+      if (openStatusIds.length === 0) {
+        return { ...bucket, count: 0, amount: "0" };
+      }
+      const totals = await db.matter.aggregate({
+        where: {
+          ...where,
+          statusId: { in: openStatusIds },
+          ageingStartDate: {
+            ...(bucket.maxDays === null
+              ? {}
+              : { gte: utcDaysAgo(bucket.maxDays, now) }),
+            lte: utcDaysAgo(bucket.minDays, now),
+          },
+        },
+        _count: { _all: true },
+        _sum: { currentClaimedAmount: true },
+      });
+      return {
+        ...bucket,
+        count: totals._count._all,
+        amount: decimal(totals._sum.currentClaimedAmount),
+      };
+    }),
+  );
+
+  return rows;
+}
+
+async function groupScalar(
+  user: CurrentUser,
+  field:
+    | "entityId"
+    | "projectId"
+    | "claimTypeId"
+    | "statusId"
+    | "ownerUserId"
+    | "hoHandlerUserId",
+): Promise<{ id: string | null; count: number; amount: string }[]> {
+  const where = scopeWhere(user, "view");
+  const grouped = await db.matter.groupBy({
+    by: [field],
+    where,
+    _count: { _all: true },
+    _sum: { currentClaimedAmount: true },
+  });
+  return grouped.map((row) => ({
+    id: row[field],
+    count: row._count._all,
+    amount: decimal(row._sum.currentClaimedAmount),
+  }));
+}
+
+async function groupLabels(
+  dimension: Exclude<GroupDimension, "party">,
+  ids: string[],
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  if (dimension === "owner" || dimension === "hoHandler") {
+    const users = await db.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, displayName: true },
+    });
+    return new Map(users.map((item) => [item.id, item.displayName]));
+  }
+  if (dimension === "status") {
+    const statuses = await db.status.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    return new Map(statuses.map((item) => [item.id, item.name]));
+  }
+  if (dimension === "entity") {
+    const entities = await db.entity.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    return new Map(entities.map((item) => [item.id, item.name]));
+  }
+  if (dimension === "project") {
+    const projects = await db.project.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    return new Map(projects.map((item) => [item.id, item.name]));
+  }
+  const claimTypes = await db.claimType.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, name: true },
+  });
+  return new Map(claimTypes.map((item) => [item.id, item.name]));
+}
+
+export async function getGroupedCounts(
+  user: CurrentUser,
+  dimension: GroupDimension,
+): Promise<GroupedCount[]> {
+  const where = scopeWhere(user, "view");
+
+  if (dimension === "party") {
+    const rows = await db.matter.findMany({
+      where,
+      select: {
+        raisedBy: { select: { id: true, name: true } },
+        raisedAgainst: { select: { id: true, name: true } },
+        currentClaimedAmount: true,
+      },
+    });
+    const grouped = new Map<string, GroupedCount & { amountBigInt: bigint }>();
+    for (const row of rows) {
+      for (const role of ["raisedBy", "raisedAgainst"] as const) {
+        const party = row[role];
+        const key = `${role}:${party.id}`;
+        const existing = grouped.get(key);
+        if (existing) {
+          existing.count += 1;
+          existing.amountBigInt += row.currentClaimedAmount ?? 0n;
+        } else {
+          grouped.set(key, {
+            id: party.id,
+            label: `${role === "raisedBy" ? "Raised by" : "Raised against"}: ${party.name}`,
+            count: 1,
+            amount: "0",
+            amountBigInt: row.currentClaimedAmount ?? 0n,
+            role,
+          });
+        }
+      }
+    }
+    return sortGrouped(
+      [...grouped.values()].map(({ amountBigInt, ...row }) => ({
+        ...row,
+        amount: amountBigInt.toString(),
+      })),
+    );
+  }
+
+  const field = {
+    entity: "entityId",
+    project: "projectId",
+    claimType: "claimTypeId",
+    status: "statusId",
+    owner: "ownerUserId",
+    hoHandler: "hoHandlerUserId",
+  }[dimension] as
+    | "entityId"
+    | "projectId"
+    | "claimTypeId"
+    | "statusId"
+    | "ownerUserId"
+    | "hoHandlerUserId";
+
+  const grouped = await groupScalar(user, field);
+  const labels = await groupLabels(
+    dimension,
+    grouped.flatMap((row) => (row.id ? [row.id] : [])),
+  );
+  return sortGrouped(
+    grouped.map((row) => ({
+      ...row,
+      label: row.id ? (labels.get(row.id) ?? "Unknown") : "Unassigned",
+    })),
+  );
+}
+
+export async function getMonthlyTrends(
+  user: CurrentUser,
+  now: Date = new Date(),
+): Promise<MonthlyTrendRow[]> {
+  const where = scopeWhere(user, "view");
+  const months = lastTwelveMonths(now);
+  const rows = await db.matter.findMany({
+    where,
+    select: { createdAt: true, closedAt: true },
+  });
+
+  const totals = new Map(
+    months.map((month) => [month.key, { created: 0, closed: 0 }]),
+  );
+  for (const row of rows) {
+    const created = totals.get(monthKey(row.createdAt));
+    if (created) created.created += 1;
+    if (row.closedAt) {
+      const closed = totals.get(monthKey(row.closedAt));
+      if (closed) closed.closed += 1;
+    }
+  }
+
+  return months.map((month) => ({
+    month: month.key,
+    label: month.label,
+    ...(totals.get(month.key) ?? { created: 0, closed: 0 }),
+  }));
+}
+
+export async function getFinancialYearBuckets(
+  user: CurrentUser,
+): Promise<FinancialYearRow[]> {
+  const where = scopeWhere(user, "view");
+  const rows = await db.matter.findMany({
+    where,
+    select: {
+      ageingStartDate: true,
+      createdAt: true,
+      currentClaimedAmount: true,
+      approvedAmount: true,
+      settledAmount: true,
+    },
+  });
+
+  const grouped = new Map<
+    string,
+    { count: number; amount: bigint; outstanding: bigint }
+  >();
+  for (const row of rows) {
+    const label = financialYearForDate(row.ageingStartDate ?? row.createdAt);
+    const entry = grouped.get(label) ?? {
+      count: 0,
+      amount: 0n,
+      outstanding: 0n,
+    };
+    entry.count += 1;
+    entry.amount += row.currentClaimedAmount ?? 0n;
+    entry.outstanding += (row.approvedAmount ?? 0n) - (row.settledAmount ?? 0n);
+    grouped.set(label, entry);
+  }
+
+  return [...grouped.entries()]
+    .map(([label, entry]) => ({
+      label,
+      count: entry.count,
+      amount: entry.amount.toString(),
+      outstanding: entry.outstanding.toString(),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/* Compatibility aliases for callers that used the earlier analytics API. */
+export const getAgeingBucket = ageingBucketForDays;
+export const financialYearLabel = (date: Date): string =>
+  financialYearForDate(date);
+
+type StatusCount = {
+  id: string;
+  name: string;
+  category: "OPEN" | "CLOSED";
+  count: number;
+};
+type Financials = {
+  claimed: string;
+  approved: string;
+  rejected: string;
+  settled: string;
+  outstanding: string;
+};
+type AgeingBucketCount = { label: string; count: number; amount: string };
+export type DistributionItem = { id: string; label: string; count: number };
+export type WorkloadItem = {
+  userId: string | null;
+  label: string;
+  count: number;
+};
+type MonthlyTrend = { month: string; created: number; closed: number };
+export type DashboardData = {
+  total: number;
+  openCount: number;
+  closedCount: number;
+  countsByStatus: StatusCount[];
+  financials: Financials;
+  ageingBuckets: AgeingBucketCount[];
+  distributions: {
+    entity: DistributionItem[];
+    project: DistributionItem[];
+    claimType: DistributionItem[];
+    status: DistributionItem[];
+    party: DistributionItem[];
+    financialYear: DistributionItem[];
+  };
+  workload: { owner: WorkloadItem[]; hoHandler: WorkloadItem[] };
+  monthlyTrends: MonthlyTrend[];
+};
+
+function byCountDesc(
+  a: { count: number; label: string },
+  b: { count: number; label: string },
+) {
+  return b.count - a.count || a.label.localeCompare(b.label);
+}
+
+/** Single-query dashboard aggregation; every matter query carries scopeWhere. */
+export async function getDashboardData(
+  user: CurrentUser,
+): Promise<DashboardData> {
+  const where = scopeWhere(user, "view");
+  const now = new Date();
+
+  const [
+    totals,
+    statusGroups,
+    openMatters,
+    datedMatters,
+    entityGroups,
+    projectGroups,
+    claimTypeGroups,
+    partyGroups,
+    ownerGroups,
+    hoHandlerGroups,
+    buckets,
+  ] = await Promise.all([
+    db.matter.aggregate({
+      where,
+      _count: { _all: true },
+      _sum: {
+        currentClaimedAmount: true,
+        approvedAmount: true,
+        rejectedAmount: true,
+        settledAmount: true,
+      },
+    }),
+    db.matter.groupBy({ by: ["statusId"], where, _count: { _all: true } }),
+    db.matter.findMany({
+      where: { AND: [where, { status: { category: "OPEN" } }] },
+      select: { ageingStartDate: true, currentClaimedAmount: true },
+    }),
+    db.matter.findMany({
+      where,
+      select: { createdAt: true, closedAt: true },
+    }),
+    db.matter.groupBy({ by: ["entityId"], where, _count: { _all: true } }),
+    db.matter.groupBy({ by: ["projectId"], where, _count: { _all: true } }),
+    db.matter.groupBy({ by: ["claimTypeId"], where, _count: { _all: true } }),
+    db.matter.groupBy({ by: ["raisedById"], where, _count: { _all: true } }),
+    db.matter.groupBy({ by: ["ownerUserId"], where, _count: { _all: true } }),
+    db.matter.groupBy({
+      by: ["hoHandlerUserId"],
+      where,
+      _count: { _all: true },
+    }),
+    db.ageingBucket.findMany({
+      orderBy: [{ sortOrder: "asc" }, { minDays: "asc" }],
+      select: { label: true, minDays: true, maxDays: true },
+    }),
+  ]);
+
+  const statusIds = statusGroups.map((group) => group.statusId);
+  const entityIds = entityGroups.map((group) => group.entityId);
+  const projectIds = projectGroups.map((group) => group.projectId);
+  const claimTypeIds = claimTypeGroups.map((group) => group.claimTypeId);
+  const partyIds = partyGroups.map((group) => group.raisedById);
+  const userIds = [
+    ...ownerGroups.map((group) => group.ownerUserId),
+    ...hoHandlerGroups.map((group) => group.hoHandlerUserId),
+  ].filter((id): id is string => id !== null);
+
+  const [statuses, entities, projects, claimTypes, parties, users] =
+    await Promise.all([
+      db.status.findMany({
+        where: { id: { in: statusIds } },
+        select: { id: true, name: true, category: true, sortOrder: true },
+      }),
+      db.entity.findMany({
+        where: { id: { in: entityIds } },
+        select: { id: true, name: true },
+      }),
+      db.project.findMany({
+        where: { id: { in: projectIds } },
+        select: { id: true, code: true, name: true },
+      }),
+      db.claimType.findMany({
+        where: { id: { in: claimTypeIds } },
+        select: { id: true, name: true },
+      }),
+      db.party.findMany({
+        where: { id: { in: partyIds } },
+        select: { id: true, name: true },
+      }),
+      db.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, displayName: true, username: true },
+      }),
+    ]);
+
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
+  const countsByStatus: StatusCount[] = statusGroups
+    .map((group) => {
+      const status = statusById.get(group.statusId);
+      return {
+        id: group.statusId,
+        name: status?.name ?? group.statusId,
+        category:
+          status?.category === "CLOSED"
+            ? ("CLOSED" as const)
+            : ("OPEN" as const),
+        count: group._count._all,
+      };
+    })
+    .sort(
+      (a, b) =>
+        (statusById.get(a.id)?.sortOrder ?? 0) -
+          (statusById.get(b.id)?.sortOrder ?? 0) ||
+        a.name.localeCompare(b.name),
+    );
+
+  const claimed = totals._sum?.currentClaimedAmount ?? 0n;
+  const approved = totals._sum?.approvedAmount ?? 0n;
+  const rejected = totals._sum?.rejectedAmount ?? 0n;
+  const settled = totals._sum?.settledAmount ?? 0n;
+  const outstanding = approved - settled;
+
+  const bucketTotals = new Map<string, { count: number; amount: bigint }>();
+  for (const bucket of buckets) {
+    bucketTotals.set(bucket.label, { count: 0, amount: 0n });
+  }
+  const unbucketed = { count: 0, amount: 0n };
+  for (const matter of openMatters) {
+    const days = Math.floor(
+      (now.getTime() - matter.ageingStartDate.getTime()) / DAY_MS,
+    );
+    const bucket = ageingBucketForDays(days, buckets);
+    const target = bucket
+      ? (bucketTotals.get(bucket.label) ?? unbucketed)
+      : unbucketed;
+    target.count += 1;
+    target.amount += matter.currentClaimedAmount;
+  }
+  const ageingBuckets: AgeingBucketCount[] = buckets.map((bucket) => {
+    const total = bucketTotals.get(bucket.label) ?? { count: 0, amount: 0n };
+    return {
+      label: bucket.label,
+      count: total.count,
+      amount: total.amount.toString(),
+    };
+  });
+  if (unbucketed.count > 0) {
+    ageingBuckets.push({
+      label: "Unbucketed",
+      count: unbucketed.count,
+      amount: unbucketed.amount.toString(),
+    });
+  }
+
+  const entityName = new Map(
+    entities.map((entity) => [entity.id, entity.name]),
+  );
+  const projectInfo = new Map(projects.map((project) => [project.id, project]));
+  const claimTypeName = new Map(
+    claimTypes.map((claimType) => [claimType.id, claimType.name]),
+  );
+  const partyName = new Map(parties.map((party) => [party.id, party.name]));
+  const userName = new Map(
+    users.map((item) => [item.id, item.displayName || item.username]),
+  );
+
+  const distributions: DashboardData["distributions"] = {
+    entity: entityGroups
+      .map((group) => ({
+        id: group.entityId,
+        label: entityName.get(group.entityId) ?? group.entityId,
+        count: group._count._all,
+      }))
+      .sort(byCountDesc),
+    project: projectGroups
+      .map((group) => {
+        const project = projectInfo.get(group.projectId);
+        return {
+          id: group.projectId,
+          label: project
+            ? `${project.code} — ${project.name}`
+            : group.projectId,
+          count: group._count._all,
+        };
+      })
+      .sort(byCountDesc),
+    claimType: claimTypeGroups
+      .map((group) => ({
+        id: group.claimTypeId,
+        label: claimTypeName.get(group.claimTypeId) ?? group.claimTypeId,
+        count: group._count._all,
+      }))
+      .sort(byCountDesc),
+    status: countsByStatus.map((status) => ({
+      id: status.id,
+      label: status.name,
+      count: status.count,
+    })),
+    party: partyGroups
+      .map((group) => ({
+        id: group.raisedById,
+        label: partyName.get(group.raisedById) ?? group.raisedById,
+        count: group._count._all,
+      }))
+      .sort(byCountDesc),
+    financialYear: [],
+  };
+
+  const fyCounts = new Map<string, number>();
+  const createdByMonth = new Map<string, number>();
+  const closedByMonth = new Map<string, number>();
+  for (const matter of datedMatters) {
+    const fy = financialYearForDate(matter.createdAt);
+    fyCounts.set(fy, (fyCounts.get(fy) ?? 0) + 1);
+    const created = monthKey(matter.createdAt);
+    createdByMonth.set(created, (createdByMonth.get(created) ?? 0) + 1);
+    if (matter.closedAt) {
+      const closed = monthKey(matter.closedAt);
+      closedByMonth.set(closed, (closedByMonth.get(closed) ?? 0) + 1);
+    }
+  }
+  distributions.financialYear = [...fyCounts]
+    .map(([label, count]) => ({ id: label, label, count }))
+    .sort((a, b) => b.label.localeCompare(a.label));
+
+  const monthlyTrends: MonthlyTrend[] = [];
+  for (let offset = 11; offset >= 0; offset -= 1) {
+    const month = monthKey(
+      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)),
+    );
+    monthlyTrends.push({
+      month,
+      created: createdByMonth.get(month) ?? 0,
+      closed: closedByMonth.get(month) ?? 0,
+    });
+  }
+
+  const workloadItem = (
+    userId: string | null,
+    count: number,
+  ): WorkloadItem => ({
+    userId,
+    label: userId ? (userName.get(userId) ?? userId) : "Unassigned",
+    count,
+  });
+  const workload: DashboardData["workload"] = {
+    owner: ownerGroups
+      .map((group) => workloadItem(group.ownerUserId, group._count._all))
+      .sort(byCountDesc),
+    hoHandler: hoHandlerGroups
+      .map((group) => workloadItem(group.hoHandlerUserId, group._count._all))
+      .sort(byCountDesc),
+  };
+
+  return {
+    total: totals._count._all,
+    openCount: countsByStatus
+      .filter((status) => status.category === "OPEN")
+      .reduce((sum, status) => sum + status.count, 0),
+    closedCount: countsByStatus
+      .filter((status) => status.category === "CLOSED")
+      .reduce((sum, status) => sum + status.count, 0),
+    countsByStatus,
+    financials: {
+      claimed: claimed.toString(),
+      approved: approved.toString(),
+      rejected: rejected.toString(),
+      settled: settled.toString(),
+      outstanding: outstanding.toString(),
+    },
+    ageingBuckets,
+    distributions,
+    workload,
+    monthlyTrends,
+  };
+}

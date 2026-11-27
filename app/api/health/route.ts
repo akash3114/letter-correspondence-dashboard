@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 
 import { pingClamd, runHealthChecks } from "@/lib/health";
+import { isDocumentStoreAvailable } from "@/lib/storage";
 
 export async function GET() {
   await connection();
@@ -15,6 +16,11 @@ export async function GET() {
       await db.$queryRaw`SELECT 1`;
     },
     checkClamav: clamavHost ? () => pingClamd(clamavHost, clamavPort) : null,
+    checkDocuments: async () => {
+      if (!isDocumentStoreAvailable()) {
+        throw new Error("Document store sentinel (.healthcheck) is missing.");
+      }
+    },
     version: process.env.APP_VERSION,
     onError: (check, error) =>
       console.error(`Health check "${check}" failed:`, error),

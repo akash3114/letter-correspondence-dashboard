@@ -1,4 +1,7 @@
-import { PageHeader } from "@/components/page-header";
+import { Suspense } from "react";
+import { NewMatterForm } from "@/components/matters/new-matter-form";
+import { PageHeader, PageLoading } from "@/components/page-header";
+import { getMatterFormOptions } from "@/lib/matters";
 
 export default function NewClaimPage() {
   return (
@@ -8,13 +11,14 @@ export default function NewClaimPage() {
         eyebrow="Claims"
         title="New claim"
       />
-      <div
-        role="status"
-        className="rounded-xl border border-amber-200 bg-amber-50 px-6 py-5 text-sm text-amber-900"
-      >
-        Claim creation is temporarily unavailable because attachments require
-        malware scanning, which is not yet connected.
-      </div>
+      <Suspense fallback={<PageLoading />}>
+        <NewClaimFields />
+      </Suspense>
     </div>
   );
+}
+
+async function NewClaimFields() {
+  const options = await getMatterFormOptions();
+  return <NewMatterForm options={options} />;
 }

@@ -1,0 +1,172 @@
+# Operator runbook
+
+Target: a Linux VM running the production image with Docker Compose. Commands
+below use a shell on that VM. Local Windows development steps are in `README.md`.
+
+## 1. Deploy on a Linux VM
+
+1. Install Docker Engine and the Compose plugin; create a dedicated service user
+   and a directory for the deployment that holds `.env` (mode `600`).
+2. Copy `.env.example` to `.env` and set real values for `POSTGRES_USER`,
+   `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SEED_ADMIN_*`, `APP_TIMEZONE`, and the
+   document paths. Never commit `.env`; the example contains no real secrets.
+3. Set `APP_VERSION` to the deployed commit/tag so `/api/health` reports it.
+4. Put a TLS-terminating reverse proxy (Caddy or Nginx) in front of the app. The
+   app container publishes only to `127.0.0.1:${APP_PORT:-3000}` by default.
+   Keep `db`, `clamav` and `rclone` off the public network.
+5. Build and start:
+
+   ```bash
+   docker compose up -d --build --wait
+   docker compose ps
+   docker compose logs -f app
+   ```
+
+   On start the app runs `prisma migrate deploy`, then seeds only when
+   `RUN_SEED=true`, then starts the server. Leave `RUN_SEED=false` for upgrades.
+
+6. Verify `curl -fsS https://<host>/api/health` returns HTTP 200 and that
+   security headers are present (`curl -I https://<host>/login`).
+
+Check the services present in your build with `docker compose config --services`.
+The committed compose file currently defines `db`, `clamav` and `app`; the rclone
+mount and TLS proxy described in `PLAN.md` §10 are added at the host/deployment
+level. ClamAV downloads signatures on first start and can take several minutes.
+
+## 2. rclone / SharePoint (OneDrive) mount
+
+Use an organisation-controlled account or app registration, not a personal
+password. Store the rclone config as a secret (mode `600`), never in the repo.
+
+1. On the host (or in the `rclone` sidecar), configure the remote:
+   `rclone config` → new remote `remote` (Microsoft OneDrive / SharePoint doc
+   library), then verify with `rclone lsd remote:`.
+2. Mount with FUSE:
+
+   ```bash
+   rclone mount remote:LettersDashboard /mnt/documents \
+     --vfs-cache-mode writes --dir-cache-time 30s --allow-other
+   ```
+
+   The sidecar needs `/dev/fuse`, `SYS_ADMIN`, and a shared (`rshared`) bind
+   propagation mount into the app container. Keep `STAGING_ROOT` on local disk,
+   not on this mount.
+
+3. Create a sentinel file for health checks: `touch /mnt/documents/.healthcheck`.
+   Set `DOCUMENTS_ROOT=/mnt/documents` in `.env`. The current implementation
+   checks `.healthcheck` inside `DOCUMENTS_ROOT`; `DOCUMENTS_HEALTHCHECK_FILE`
+   is an optional override reserved for future use.
+4. Validate: `ls -l /mnt/documents/.healthcheck`, then check the `documents`
+   entry in `/api/health`. If the mount drops, remount rather than deleting
+   records (see §7).
+
+Folder layout written by the app:
+`/<SPV>/<ProjectCode>/<MatterNumber>/<CorrespondenceId>/<documentId>_<filename>`.
+
+## 3. Health endpoints
+
+`GET /api/health` is uncached (`Cache-Control: no-store`) and returns JSON with
+per-check status/latency and the `APP_VERSION`. Error details are never exposed.
+
+| Check          | Key in report                                                    | Meaning / failure effect                                                                                                                             |
+| -------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL     | `checks.database`                                                | Required. Failure → HTTP 503, `status: "error"`.                                                                                                     |
+| ClamAV         | `checks.clamav`                                                  | Optional. Unreachable → HTTP 200 `status: "degraded"`; unset `CLAMAV_HOST` → `skipped`.                                                              |
+| Document mount | `checks.documents` (sentinel `.healthcheck` in `DOCUMENTS_ROOT`) | Unavailable → HTTP 200 `status: "degraded"`; uploads blocked with a clear error, downloads report "temporarily unavailable"; records left untouched. |
+
+A container `HEALTHCHECK` and compose `depends_on` use this endpoint. Error
+details are logged server-side, never returned in the JSON body.
+
+## 4. Backup and restore
+
+Document files are backed up by SharePoint/OneDrive retention; back up the
+database nightly with 30-day retention.
+
+Backup (custom-format dump):
+
+```bash
+docker compose exec -T db pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  --format=custom --file=/tmp/letters.dump
+docker compose cp db:/tmp/letters.dump ./backups/letters-$(date +%F).dump
+```
+
+Restore — **stop the app first**, keep the pre-restore dump, and confirm the
+target database matches the migration version:
+
+```bash
+docker compose stop app
+docker compose cp ./backups/letters-YYYY-MM-DD.dump db:/tmp/letters.dump
+docker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  --clean --if-exists /tmp/letters.dump
+docker compose start app
+curl -fsS http://127.0.0.1:${APP_PORT:-3000}/api/health
+```
+
+`--clean` drops existing objects; never run it against a live, in-use database.
+Do not use `docker compose down --volumes` on a database you want to keep.
+
+## 5. User unlock and password reset
+
+Super Admin UI: `/admin/users`.
+
+1. **Unlock:** open the user, clear the locked state (and failed-login count),
+   save. The unlock and the actor are written to the audit log. Policy defaults
+   are 5 failures / 15 minutes, adjustable in master settings.
+2. **Reset password:** use "Reset password" and hand the temporary password to
+   the user through an approved channel. The account gets
+   `mustChangePassword = true`; the user must set a new password at
+   `/change-password` before accessing the workspace.
+3. Deactivate rather than delete users; deactivation preserves history and
+   audit attribution.
+4. If no admin can sign in, create a new admin only via `npm run db:seed` on a
+   database where the seeded admin does not exist, then change its password
+   immediately. The seed never overwrites existing users.
+
+## 6. Master-data maintenance
+
+Super Admin UI: `/admin/masters` (entities, projects, parties, claim types,
+document types, statuses, transitions, ageing buckets) and `/admin/settings`.
+
+- Deactivate obsolete values instead of deleting them: historical matters and
+  letters must continue to render their original names. Inactive values are
+  hidden from new selections but shown on history.
+- After changing statuses or transitions, verify every non-closed status still
+  has an outgoing transition and at least one initial status exists. Deactivating
+  a status still in use generates a warning.
+- Auth settings (`sessionIdleTimeoutSeconds`, `loginFailureThreshold`,
+  `loginLockoutSeconds`) are read on each request; out-of-range values fail
+  explicitly. A timeout change applies to existing sessions on their next
+  request; expired sessions cannot be revived.
+- Keep the upload Setting aligned with the enforced limits (20 MB/file,
+  25 MB/letter, 10 files; Server Action body 26 MB).
+- Seed reference data (`prisma/seed/master-data.md`) is a baseline; party data
+  and the transition matrix require business validation before go-live.
+
+## 7. Incident notes
+
+**Infected file (`INFECTED` scan result)**
+
+- The file is moved to `QUARANTINE_ROOT` and is never eligible for download;
+  downloads require `scanStatus = CLEAN`. Do not copy it back to the document
+  root or the mount.
+- Identify the matter/document from the audit log, notify the uploader, and keep
+  the file for forensics or delete it per policy. An EICAR test file is the safe
+  way to exercise this path.
+- If clamd is down, the local signature fallback is used. If neither is
+  available, uploads are blocked — restore scanning rather than bypassing it.
+
+**Unavailable document mount**
+
+- `/api/health` shows the document check as failed; uploads are refused and
+  downloads return "temporarily unavailable". Records are **not** marked
+  deleted, so no data repair is needed after the mount returns.
+- Check `rclone mount` process/logs, the `rclone` container health, and the
+  sentinel file. Remount and re-check `/api/health`; restart only the `app`
+  container if cached availability state needs refreshing.
+- If files are missing after a mount recovery, compare DB `storagePath` values
+  with the mount tree; restore from SharePoint/OneDrive retention if needed.
+
+**Database unhealthy (HTTP 503)**
+
+- Check `docker compose logs db` and disk space. Restore from the latest dump
+  only after confirming the failure is data loss rather than connectivity.
