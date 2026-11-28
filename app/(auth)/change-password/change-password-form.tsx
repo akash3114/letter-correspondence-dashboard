@@ -5,7 +5,7 @@ import { changePasswordAction, type AuthActionState } from "@/lib/auth/actions";
 
 const initialState: AuthActionState = {};
 
-export function ChangePasswordForm() {
+export function ChangePasswordForm({ username }: { username: string }) {
   const [state, action, pending] = useActionState(
     changePasswordAction,
     initialState,
@@ -13,6 +13,14 @@ export function ChangePasswordForm() {
 
   return (
     <form action={action} className="space-y-5">
+      {/* Password managers need a username in the form to offer password
+          save/update; hidden fields satisfy the browser accessibility hint. */}
+      <input
+        autoComplete="username"
+        name="username"
+        type="hidden"
+        value={username}
+      />
       <div className="space-y-2">
         <label className="text-sm font-medium" htmlFor="currentPassword">
           Current password

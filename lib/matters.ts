@@ -1,7 +1,12 @@
 import "server-only";
 
-import type { Prisma } from "@/generated/prisma/client";
-import { scopeWhere } from "@/lib/authz";
+import type { Action, Prisma } from "@/generated/prisma/client";
+import {
+  canAny,
+  claimTypeScopeWhere,
+  projectScopeWhere,
+  scopeWhere,
+} from "@/lib/authz";
 import type { CurrentUser } from "@/lib/auth";
 
 export type Option = { value: string; label: string };
@@ -399,7 +404,8 @@ function queryDate(
 
 /**
  * Scoped, paginated, filterable register query shared by `/claims`, dashboards
- * and `/api/export`. Every query includes `scopeWhere(user, "view")`.
+ * and `/api/export`. Every query includes `scopeWhere(user, action)`, which
+ * defaults to `"view"` for the register and is `"export"` for the export route.
  */
 function isLegacyRegisterFilters(
   value: RegisterQuery | RegisterFilters,
@@ -445,6 +451,7 @@ function querySortKey(sort: string | undefined): RegisterSortKey {
 export async function listRegisterMatters(
   user: CurrentUser,
   query: RegisterQuery | RegisterFilters,
+  action: Action = "view",
 ): Promise<RegisterResult> {
   const { db } = await import("@/lib/db");
   const legacy = isLegacyRegisterFilters(query);
@@ -483,7 +490,7 @@ export async function listRegisterMatters(
         take: clampQueryInt(filters.pageSize, 25, 1, 1000),
       };
   const { page, pageSize } = pagination;
-  const conditions: Prisma.MatterWhereInput[] = [scopeWhere(user, "view")];
+  const conditions: Prisma.MatterWhereInput[] = [scopeWhere(user, action)];
 
   if (legacy) {
     // Text filters (number/project/type/status/parties/dates) keep their
@@ -619,11 +626,26 @@ export async function listRegisterMatters(
 /* Matter reads                                                               */
 /* -------------------------------------------------------------------------- */
 
-export async function getMatterFormOptions(): Promise<MatterFormOptions> {
+/**
+ * Form options for the claim-create screen. Pass the current user so the
+ * project and claim-type pickers are scoped in the data layer; the no-user
+ * form is retained only for screens that need letters/parties, not a create
+ * picker. The Server Action independently re-checks the submitted scope.
+ */
+export async function getMatterFormOptions(
+  user?: CurrentUser,
+): Promise<MatterFormOptions> {
   const { db } = await import("@/lib/db");
   const [projects, claimTypes, parties, letterTypes] = await Promise.all([
     db.project.findMany({
-      where: { isActive: true, entity: { isActive: true } },
+      where: user
+        ? {
+            AND: [
+              { isActive: true, entity: { isActive: true } },
+              projectScopeWhere(user, "create"),
+            ],
+          }
+        : { isActive: true, entity: { isActive: true } },
       orderBy: { code: "asc" },
       select: {
         id: true,
@@ -633,7 +655,11 @@ export async function getMatterFormOptions(): Promise<MatterFormOptions> {
       },
     }),
     db.claimType.findMany({
-      where: { isActive: true },
+      where: user
+        ? {
+            AND: [{ isActive: true }, claimTypeScopeWhere(user, "create")],
+          }
+        : { isActive: true },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),
@@ -850,10 +876,19 @@ export async function listMatterAudit(
   matterId: string,
 ): Promise<MatterAuditRow[]> {
   if (!isUuid(matterId)) return [];
+  if (!canAny(user, "view_audit")) return [];
 
   const { db } = await import("@/lib/db");
+  // Both the view scope and the audit scope must match the matter: an audit
+  // grant never makes an out-of-scope matter's history readable.
   const scopedMatter = await db.matter.findFirst({
-    where: { AND: [{ id: matterId }, scopeWhere(user, "view")] },
+    where: {
+      AND: [
+        { id: matterId },
+        scopeWhere(user, "view"),
+        scopeWhere(user, "view_audit"),
+      ],
+    },
     select: { id: true },
   });
 

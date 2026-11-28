@@ -3,6 +3,7 @@ import { afterAll, expect, test } from "vitest";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { verifyPassword } from "@/lib/auth/password";
+import { CLAIM_TYPES, DOCUMENT_TYPES, STATUSES } from "@/prisma/seed/masters";
 import { seedWith } from "@/prisma/seed/seed";
 import { db } from "./support/test-db";
 
@@ -156,7 +157,15 @@ test("seeds the supplied projects and preserves existing master and policy edits
         })
       ).value,
     ).toBe(50 * 1024 * 1024);
-    expect(await tx.project.count()).toBe(28);
+    expect(
+      await tx.project.count({
+        where: {
+          entity: {
+            code: { in: ["NHIT-EASTERN", "NHIT-SOUTHERN", "NHIT-WESTERN"] },
+          },
+        },
+      }),
+    ).toBe(28);
   });
 });
 
@@ -164,9 +173,21 @@ test("seeds scope masters and illustrative transitions without overwriting edits
   await inRolledBackTransaction(async (tx) => {
     const username = `admin-${randomUUID()}`;
     await seedWith(tx, { adminUsername: username, adminPassword: password });
-    expect(await tx.claimType.count()).toBe(9);
-    expect(await tx.documentType.count()).toBe(11);
-    expect(await tx.status.count()).toBe(12);
+    expect(
+      await tx.claimType.count({
+        where: { code: { in: CLAIM_TYPES.map((claimType) => claimType.code) } },
+      }),
+    ).toBe(9);
+    expect(
+      await tx.documentType.count({
+        where: { name: { in: [...DOCUMENT_TYPES] } },
+      }),
+    ).toBe(11);
+    expect(
+      await tx.status.count({
+        where: { name: { in: STATUSES.map((status) => status.name) } },
+      }),
+    ).toBe(12);
     expect(await tx.ageingBucket.count()).toBe(6);
     expect(await tx.statusTransition.count()).toBe(16);
     expect(

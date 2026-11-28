@@ -2,7 +2,10 @@ import { describe, expect, test } from "vitest";
 import type { Action } from "@/generated/prisma/client";
 import {
   can,
+  canAny,
   canManageUsers,
+  claimTypeScopeWhere,
+  projectScopeWhere,
   scopeWhere,
   type AuthorizationUser,
 } from "@/lib/authz";
@@ -206,5 +209,340 @@ describe("scopeWhere", () => {
     ).toEqual({
       AND: [{}, { NOT: { OR: [{ projectId: "project-a" }] } }],
     });
+  });
+});
+
+describe("canAny", () => {
+  test("needs an applicable ALLOW grant, even when the role names the action", () => {
+    expect(canAny(user(), "create")).toBe(false);
+    expect(canAny(user({ permissions: ["create"] }), "create")).toBe(false);
+    expect(
+      canAny(
+        user({
+          grants: [
+            {
+              effect: "ALLOW",
+              entityId: null,
+              projectId: "project-a",
+              claimTypeId: null,
+              actions: ["view"],
+            },
+          ],
+        }),
+        "create",
+      ),
+    ).toBe(false);
+  });
+
+  test("accepts a grant that lists the action or any grant when the role allows it", () => {
+    const grant = {
+      effect: "ALLOW" as const,
+      entityId: null,
+      projectId: "project-a",
+      claimTypeId: null,
+      actions: ["view"] as Action[],
+    };
+    expect(
+      canAny(user({ grants: [{ ...grant, actions: ["create"] }] }), "create"),
+    ).toBe(true);
+    expect(
+      canAny(user({ permissions: ["create"], grants: [grant] }), "create"),
+    ).toBe(true);
+  });
+
+  test("Super Admins and role-level configurers are allowed without grants", () => {
+    expect(canAny(user({ role: "SUPER_ADMIN" }), "export")).toBe(true);
+    expect(canAny(user({ permissions: ["configure"] }), "configure")).toBe(
+      true,
+    );
+    expect(canAny(user(), "configure")).toBe(false);
+  });
+
+  test("a global deny blocks everything, while a scoped deny does not", () => {
+    const scopedDeny = {
+      effect: "DENY" as const,
+      entityId: null,
+      projectId: "project-b",
+      claimTypeId: null,
+      actions: ["create"] as Action[],
+    };
+    const admin = user({ role: "SUPER_ADMIN", grants: [scopedDeny] });
+    expect(canAny(admin, "create")).toBe(true);
+    expect(projectScopeWhere(admin, "create")).toEqual({
+      AND: [{}, { NOT: { OR: [{ id: "project-b" }] } }],
+    });
+
+    const globallyDenied = user({
+      role: "SUPER_ADMIN",
+      grants: [
+        {
+          effect: "DENY",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["create"],
+        },
+      ],
+    });
+    expect(canAny(globallyDenied, "create")).toBe(false);
+    expect(projectScopeWhere(globallyDenied, "create")).toEqual({
+      id: { in: [] },
+    });
+  });
+});
+
+describe("projectScopeWhere", () => {
+  test("a scoped create grant allows its project and no others", () => {
+    const scoped = user({
+      grants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: "project-a",
+          claimTypeId: null,
+          actions: ["create"],
+        },
+      ],
+    });
+
+    expect(canAny(scoped, "create")).toBe(true);
+    expect(projectScopeWhere(scoped, "create")).toEqual({
+      OR: [{ id: "project-a" }],
+    });
+    // The grant does not enable unrelated actions.
+    expect(projectScopeWhere(scoped, "view")).toEqual({ id: { in: [] } });
+  });
+
+  test("maps entity-scoped grants onto entityId and projectId", () => {
+    expect(
+      projectScopeWhere(
+        user({
+          grants: [
+            {
+              effect: "ALLOW",
+              entityId: "entity-a",
+              projectId: "project-a",
+              claimTypeId: null,
+              actions: ["create"],
+            },
+          ],
+        }),
+        "create",
+      ),
+    ).toEqual({ OR: [{ entityId: "entity-a", id: "project-a" }] });
+  });
+
+  test("a scoped DENY removes only that project, even for global creators", () => {
+    const deny = {
+      effect: "DENY" as const,
+      entityId: null,
+      projectId: "project-b",
+      claimTypeId: null,
+      actions: ["create"] as Action[],
+    };
+    const globalCreator = user({
+      permissions: ["create"],
+      grants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["create"],
+        },
+        deny,
+      ],
+    });
+    const expected = {
+      AND: [{}, { NOT: { OR: [{ id: "project-b" }] } }],
+    };
+
+    expect(projectScopeWhere(globalCreator, "create")).toEqual(expected);
+    expect(canAny(globalCreator, "create")).toBe(true);
+    const admin = user({ role: "SUPER_ADMIN", grants: [deny] });
+    expect(projectScopeWhere(admin, "create")).toEqual(expected);
+    expect(canAny(admin, "create")).toBe(true);
+    const serialized = JSON.stringify(projectScopeWhere(admin, "create"));
+    expect(serialized).toContain("project-b");
+    expect(serialized).not.toContain("project-a");
+  });
+
+  test("a claim-type-only ALLOW grant imposes no project constraint", () => {
+    const where = projectScopeWhere(
+      user({
+        grants: [
+          {
+            effect: "ALLOW",
+            entityId: null,
+            projectId: null,
+            claimTypeId: "type-a",
+            actions: ["create"],
+          },
+        ],
+      }),
+      "create",
+    );
+
+    expect(where).not.toEqual({ id: { in: [] } });
+    expect(JSON.stringify(where)).not.toContain('"id"');
+    expect(JSON.stringify(where)).not.toContain('"entityId"');
+  });
+
+  test("a claim-type-only DENY is enforced on the matter, not the picker", () => {
+    const userWithClaimDeny = user({
+      permissions: ["create"],
+      grants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["create"],
+        },
+        {
+          effect: "DENY",
+          entityId: null,
+          projectId: null,
+          claimTypeId: "type-a",
+          actions: ["create"],
+        },
+      ],
+    });
+
+    const picker = projectScopeWhere(userWithClaimDeny, "create");
+    expect(picker).not.toEqual({ id: { in: [] } });
+    expect(JSON.stringify(picker)).not.toContain('"NOT"');
+    expect(can(userWithClaimDeny, "create", { claimTypeId: "type-a" })).toBe(
+      false,
+    );
+  });
+
+  test("a role without grants, or a global DENY, yields an impossible filter", () => {
+    expect(
+      projectScopeWhere(user({ permissions: ["create"] }), "create"),
+    ).toEqual({
+      id: { in: [] },
+    });
+    const denied = user({
+      role: "SUPER_ADMIN",
+      grants: [
+        {
+          effect: "DENY",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["create"],
+        },
+      ],
+    });
+    expect(projectScopeWhere(denied, "create")).toEqual({ id: { in: [] } });
+    expect(canAny(denied, "create")).toBe(false);
+  });
+});
+
+describe("claimTypeScopeWhere", () => {
+  test("limits the picker to claim types named by scoped create grants", () => {
+    const scoped = user({
+      grants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: "project-a",
+          claimTypeId: "type-a",
+          actions: ["create"],
+        },
+      ],
+    });
+    expect(claimTypeScopeWhere(scoped, "create")).toEqual({
+      OR: [{ id: "type-a" }],
+    });
+  });
+
+  test("allows every claim type when a grant has no claim-type constraint", () => {
+    const byProject = user({
+      grants: [
+        {
+          effect: "ALLOW",
+          entityId: "entity-a",
+          projectId: null,
+          claimTypeId: null,
+          actions: ["create"],
+        },
+      ],
+    });
+    expect(claimTypeScopeWhere(byProject, "create")).toEqual({});
+    expect(
+      can(byProject, "create", {
+        entityId: "entity-a",
+        projectId: "project-a",
+        claimTypeId: "any-type",
+      }),
+    ).toBe(true);
+  });
+
+  test("excludes a globally denied claim type but keeps scoped project denies for the caller", () => {
+    const deniedType = user({
+      grants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["create"],
+        },
+        {
+          effect: "DENY",
+          entityId: null,
+          projectId: null,
+          claimTypeId: "type-b",
+          actions: ["create"],
+        },
+        {
+          effect: "DENY",
+          entityId: "entity-a",
+          projectId: null,
+          claimTypeId: "type-c",
+          actions: ["create"],
+        },
+      ],
+    });
+    expect(claimTypeScopeWhere(deniedType, "create")).toEqual({
+      AND: [{}, { NOT: { OR: [{ id: "type-b" }] } }],
+    });
+    // The entity-scoped deny is applied when the full triple is known.
+    expect(
+      can(deniedType, "create", {
+        entityId: "entity-a",
+        projectId: "project-a",
+        claimTypeId: "type-c",
+      }),
+    ).toBe(false);
+    expect(
+      can(deniedType, "create", {
+        entityId: "entity-b",
+        projectId: "project-b",
+        claimTypeId: "type-c",
+      }),
+    ).toBe(true);
+  });
+
+  test("returns no options when create is globally denied or ungranted", () => {
+    const denied = user({
+      role: "SUPER_ADMIN",
+      grants: [
+        {
+          effect: "DENY",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["create"],
+        },
+      ],
+    });
+    expect(claimTypeScopeWhere(denied, "create")).toEqual({ id: { in: [] } });
+    expect(claimTypeScopeWhere(user(), "create")).toEqual({ id: { in: [] } });
+    expect(
+      claimTypeScopeWhere(user({ role: "SUPER_ADMIN" }), "create"),
+    ).toEqual({});
   });
 });

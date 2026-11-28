@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/auth";
-import { can, scopeWhere } from "@/lib/authz";
+import { can, canAny, scopeWhere } from "@/lib/authz";
 
 export type AuditInput = {
   userId?: string | null;
@@ -133,14 +133,17 @@ function serializeAuditPayload(value: unknown): AuditJson | null {
 }
 
 /**
- * Read audit history without leaking out-of-scope matter events. System and
- * other non-matter events are visible to Super Admins only.
+ * Read audit history without leaking out-of-scope matter events. Matter rows
+ * require both `view` and `view_audit` scope. Events without a matter (auth,
+ * user management, system) have no dimensions to scope, so they are visible
+ * only to users holding an unscoped `view_audit` grant — never by hard-coded
+ * role key.
  */
 export async function listAuditEvents(
   user: CurrentUser,
   query: AuditQuery = {},
 ): Promise<AuditListResult> {
-  if (!can(user, "view_audit")) {
+  if (!canAny(user, "view_audit")) {
     throw new Error("You do not have permission to view the audit log.");
   }
 
@@ -156,20 +159,21 @@ export async function listAuditEvents(
 
   const { db } = await import("@/lib/db");
   const scopedMatters = await db.matter.findMany({
-    where: scopeWhere(user, "view"),
+    where: {
+      AND: [scopeWhere(user, "view"), scopeWhere(user, "view_audit")],
+    },
     select: { id: true },
   });
   const visibleMatterIds = scopedMatters.map((matter) => matter.id);
 
-  const scopeFilter: Prisma.AuditEventWhereInput =
-    user.role.key === "SUPER_ADMIN"
-      ? {
-          OR: [
-            { entityType: "Matter", entityId: { in: visibleMatterIds } },
-            { entityType: { not: "Matter" } },
-          ],
-        }
-      : { entityType: "Matter", entityId: { in: visibleMatterIds } };
+  const scopeFilter: Prisma.AuditEventWhereInput = can(user, "view_audit")
+    ? {
+        OR: [
+          { entityType: "Matter", entityId: { in: visibleMatterIds } },
+          { entityType: { not: "Matter" } },
+        ],
+      }
+    : { entityType: "Matter", entityId: { in: visibleMatterIds } };
 
   const filters: Prisma.AuditEventWhereInput[] = [];
   if (query.action) filters.push({ action: query.action });

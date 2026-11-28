@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => {
     matter: { findFirst: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
     statusTransition: { findFirst: vi.fn(), findMany: vi.fn() },
     document: { findFirst: vi.fn() },
-    workflowEvent: { create: vi.fn() },
+    workflowEvent: { create: vi.fn(), findFirst: vi.fn() },
     auditEvent: { create: vi.fn(), findMany: vi.fn(), count: vi.fn() },
   };
   return {
@@ -69,6 +69,8 @@ function matterRow(
     statusId: string;
     status: { name: string; category: StatusCategory };
     version: number;
+    createdBy: string;
+    workflowEvents: { userId: string }[];
   }> = {},
 ) {
   return {
@@ -77,6 +79,10 @@ function matterRow(
     ageingStartDate: new Date("2026-01-01T00:00:00.000Z"),
     closedAt: null,
     status: { name: "Active/Open", category: "OPEN" as StatusCategory },
+    // The submitter guard reads these inside the scoped matter lookup. No
+    // submit events by default, so existing transition tests stay valid.
+    createdBy: "creator-user",
+    workflowEvents: [] as { userId: string }[],
     ...overrides,
   };
 }
@@ -125,6 +131,7 @@ beforeEach(() => {
   mocks.tx.document.findFirst.mockResolvedValue({ id: "doc-1" });
   mocks.tx.matter.updateMany.mockResolvedValue({ count: 1 });
   mocks.tx.workflowEvent.create.mockResolvedValue({});
+  mocks.tx.workflowEvent.findFirst.mockResolvedValue(null);
   mocks.tx.auditEvent.create.mockResolvedValue({});
 });
 
@@ -192,6 +199,56 @@ describe("getAvailableActions", () => {
       "reopen",
       "reopen_request",
     ]);
+  });
+
+  it("hides verify and close controls from the completion submitter", async () => {
+    mocks.tx.statusTransition.findMany.mockResolvedValue(
+      ["submit", "verify", "close"].map((actionKey) => ({
+        actionKey,
+        label: actionKey,
+        requiresRemarks: false,
+        requiresClosureDocument: false,
+        allowedRoles: [{ key: "PROJECT_MANAGER" }],
+      })),
+    );
+    mocks.tx.workflowEvent.findFirst.mockResolvedValue({ userId: user.id });
+
+    const actions = await getAvailableActions(user, subject);
+
+    expect(actions.map((action) => action.actionKey)).toEqual(["submit"]);
+    expect(mocks.tx.workflowEvent.findFirst).toHaveBeenCalledWith({
+      where: { matterId: "matter-1", actionKey: "submit" },
+      orderBy: [{ at: "desc" }, { id: "desc" }],
+      select: { userId: true },
+    });
+  });
+
+  it("keeps verify and close visible to a different actor or without a submission", async () => {
+    mocks.tx.statusTransition.findMany.mockResolvedValue(
+      ["verify", "close"].map((actionKey) => ({
+        actionKey,
+        label: actionKey,
+        requiresRemarks: false,
+        requiresClosureDocument: false,
+        allowedRoles: [{ key: "PROJECT_MANAGER" }],
+      })),
+    );
+
+    mocks.tx.workflowEvent.findFirst.mockResolvedValue({
+      userId: "different-user",
+    });
+    expect(
+      (await getAvailableActions(user, subject)).map(
+        (action) => action.actionKey,
+      ),
+    ).toEqual(["verify", "close"]);
+
+    mocks.tx.workflowEvent.findFirst.mockResolvedValue(null);
+    expect(
+      (await getAvailableActions(user, subject)).map(
+        (action) => action.actionKey,
+      ),
+    ).toEqual(["verify", "close"]);
   });
 });
 
@@ -419,6 +476,139 @@ describe("executeTransition", () => {
     expect(result).toEqual({
       ok: false,
       message: expect.stringMatching(/could not be saved/i),
+    });
+  });
+
+  describe("submitter / verifier separation", () => {
+    it("refuses verify by the last submitter without any write", async () => {
+      mocks.tx.matter.findFirst.mockResolvedValue(
+        matterRow({ workflowEvents: [{ userId: "pm-user" }] }),
+      );
+      mocks.tx.statusTransition.findFirst.mockResolvedValue(
+        transition({
+          actionKey: "verify",
+          requiresClosureDocument: false,
+          toStatus: {
+            id: "status-review",
+            name: "Under review",
+            category: "OPEN",
+          },
+        }),
+      );
+
+      const result = await executeTransition(user, "matter-1", "verify", {
+        remarks: "all clear",
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        message: expect.stringMatching(/submitter/i),
+      });
+      expect(mocks.tx.matter.findFirst).toHaveBeenCalledTimes(1);
+      expect(mocks.tx.matter.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            status: { select: { name: true, category: true } },
+            workflowEvents: expect.objectContaining({
+              where: { actionKey: "submit" },
+              orderBy: [{ at: "desc" }, { id: "desc" }],
+              take: 1,
+              select: { userId: true },
+            }),
+          }),
+        }),
+      );
+      expect(mocks.tx.statusTransition.findFirst).not.toHaveBeenCalled();
+      expect(mocks.tx.matter.updateMany).not.toHaveBeenCalled();
+      expect(mocks.tx.workflowEvent.create).not.toHaveBeenCalled();
+      expect(mocks.tx.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it("refuses close by the last submitter without any write", async () => {
+      mocks.tx.matter.findFirst.mockResolvedValue(
+        matterRow({ workflowEvents: [{ userId: "pm-user" }] }),
+      );
+
+      const result = await executeTransition(user, "matter-1", "close", {
+        remarks: "done",
+        documentId: "doc-1",
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        message: expect.stringMatching(/submitter/i),
+      });
+      expect(mocks.tx.matter.findFirst).toHaveBeenCalledTimes(1);
+      expect(mocks.tx.matter.updateMany).not.toHaveBeenCalled();
+      expect(mocks.tx.workflowEvent.create).not.toHaveBeenCalled();
+      expect(mocks.tx.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it("lets a different actor verify the same transition", async () => {
+      mocks.tx.matter.findFirst.mockResolvedValue(
+        matterRow({ workflowEvents: [{ userId: "another-user" }] }),
+      );
+      mocks.tx.statusTransition.findFirst.mockResolvedValue(
+        transition({
+          actionKey: "verify",
+          requiresClosureDocument: false,
+          toStatus: {
+            id: "status-review",
+            name: "Under review",
+            category: "OPEN",
+          },
+        }),
+      );
+
+      const result = await executeTransition(user, "matter-1", "verify", {
+        remarks: "reviewed by someone else",
+      });
+
+      expect(result).toEqual({
+        ok: true,
+        toStatusId: "status-review",
+        toStatusName: "Under review",
+      });
+      expect(mocks.tx.matter.updateMany).toHaveBeenCalledTimes(1);
+      expect(mocks.tx.workflowEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actionKey: "verify",
+          userId: "pm-user",
+        }),
+      });
+      expect(mocks.tx.auditEvent.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not block a non-verify/close action done by the submitter", async () => {
+      mocks.tx.matter.findFirst.mockResolvedValue(
+        matterRow({ workflowEvents: [{ userId: "pm-user" }] }),
+      );
+      mocks.tx.statusTransition.findFirst.mockResolvedValue(
+        transition({
+          actionKey: "submit",
+          requiresClosureDocument: false,
+          toStatus: {
+            id: "status-submitted",
+            name: "Submitted",
+            category: "OPEN",
+          },
+        }),
+      );
+
+      const result = await executeTransition(user, "matter-1", "submit", {
+        remarks: "submitted again",
+      });
+
+      expect(result).toEqual({
+        ok: true,
+        toStatusId: "status-submitted",
+        toStatusName: "Submitted",
+      });
+      expect(mocks.tx.matter.updateMany).toHaveBeenCalledTimes(1);
+      expect(mocks.tx.workflowEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ actionKey: "submit" }),
+      });
+      expect(mocks.tx.auditEvent.create).toHaveBeenCalledTimes(1);
     });
   });
 });

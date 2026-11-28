@@ -15,7 +15,9 @@ const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   getCurrentUser: vi.fn(),
   can: vi.fn(),
+  canAny: vi.fn(),
   scopeWhere: vi.fn(),
+  projectScopeWhere: vi.fn(),
   logAudit: vi.fn(),
   revalidatePath: vi.fn(),
   redirect: vi.fn(),
@@ -45,7 +47,9 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/lib/authz", () => ({
   can: mocks.can,
+  canAny: mocks.canAny,
   scopeWhere: mocks.scopeWhere,
+  projectScopeWhere: mocks.projectScopeWhere,
 }));
 vi.mock("@/lib/audit", () => ({ logAudit: mocks.logAudit }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -164,7 +168,7 @@ function openMatter() {
 }
 
 describe("document availability", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetAllMocks();
     const user = {
       id: "user",
@@ -172,10 +176,16 @@ describe("document availability", () => {
       role: { key: "SUPER_ADMIN", permissions: [] },
       scopeGrants: [],
     };
+    // Use the real permission helpers so the create action's new gates are
+    // exercised with the same SUPER_ADMIN persona as before.
+    const authz =
+      await vi.importActual<typeof import("@/lib/authz")>("@/lib/authz");
     mocks.requireUser.mockResolvedValue(user);
     mocks.getCurrentUser.mockResolvedValue(user);
     mocks.can.mockReturnValue(true);
+    mocks.canAny.mockImplementation(authz.canAny);
     mocks.scopeWhere.mockReturnValue({});
+    mocks.projectScopeWhere.mockImplementation(authz.projectScopeWhere);
     // The old stub reported false. Actions must not consult it at all.
     mocks.scanningAvailable.mockReturnValue(false);
     mocks.transaction.mockImplementation((fn) => fn(transactionClient()));

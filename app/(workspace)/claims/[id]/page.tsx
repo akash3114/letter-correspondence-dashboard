@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { ArrowDownLeft, ArrowUpRight, FileText, Plus } from "lucide-react";
 import { listAmountRevisions } from "@/lib/amount-revisions";
 import { requireUser } from "@/lib/auth";
+import { can } from "@/lib/authz";
 import { formatDate, formatFileSize } from "@/lib/format";
 import {
   CLOSED_MATTER_MESSAGE,
@@ -66,8 +67,17 @@ async function MatterView({
     notFound();
   }
 
+  const canViewAudit = can(user, "view_audit", {
+    entityId: matter.entityId,
+    projectId: matter.projectId,
+    claimTypeId: matter.claimTypeId,
+  });
+  const tabs = TABS.filter((tab) => tab.key !== "audit" || canViewAudit);
   const rawTab = Array.isArray(query.tab) ? query.tab[0] : query.tab;
-  const activeTab: TabKey = rawTab && isTabKey(rawTab) ? rawTab : "timeline";
+  const activeTab: TabKey =
+    rawTab && isTabKey(rawTab) && (rawTab !== "audit" || canViewAudit)
+      ? rawTab
+      : "timeline";
   const closed =
     matter.status.category === "CLOSED" || Boolean(matter.closedAt);
 
@@ -120,7 +130,7 @@ async function MatterView({
 
       <nav aria-label="Matter sections" className="border-b border-slate-200">
         <ul className="flex flex-wrap gap-1">
-          {TABS.map((tab) => (
+          {tabs.map((tab) => (
             <li key={tab.key}>
               <Link
                 aria-current={activeTab === tab.key ? "page" : undefined}
@@ -161,7 +171,7 @@ async function MatterView({
           </section>
         </Suspense>
       )}
-      {activeTab === "audit" && (
+      {activeTab === "audit" && canViewAudit && (
         <Suspense fallback={<PageLoading />}>
           <AuditHistory matterId={matter.id} />
         </Suspense>

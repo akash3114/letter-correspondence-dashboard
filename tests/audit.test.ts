@@ -4,6 +4,7 @@ import type { CurrentUser } from "@/lib/auth";
 
 const mocks = vi.hoisted(() => ({
   can: vi.fn(),
+  canAny: vi.fn(),
   scopeWhere: vi.fn(),
   matterFindMany: vi.fn(),
   auditFindMany: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/authz", () => ({
   can: mocks.can,
+  canAny: mocks.canAny,
   scopeWhere: mocks.scopeWhere,
 }));
 
@@ -67,7 +69,12 @@ function auditRow(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.can.mockReturnValue(true);
-  mocks.scopeWhere.mockReturnValue({ projectId: "project-1" });
+  mocks.canAny.mockReturnValue(true);
+  mocks.scopeWhere.mockImplementation((_user: CurrentUser, action: string) =>
+    action === "view_audit"
+      ? { claimTypeId: "type-1" }
+      : { projectId: "project-1" },
+  );
   mocks.matterFindMany.mockResolvedValue([{ id: "matter-1" }]);
   mocks.auditFindMany.mockResolvedValue([auditRow()]);
   mocks.auditCount.mockResolvedValue(1);
@@ -75,21 +82,30 @@ beforeEach(() => {
 
 describe("listAuditEvents", () => {
   it("refuses users without view_audit before touching the database", async () => {
-    mocks.can.mockReturnValue(false);
+    mocks.canAny.mockReturnValue(false);
 
     await expect(listAuditEvents(viewer())).rejects.toThrow(/permission/i);
+    expect(mocks.canAny).toHaveBeenCalledWith(expect.anything(), "view_audit");
     expect(mocks.matterFindMany).not.toHaveBeenCalled();
     expect(mocks.auditFindMany).not.toHaveBeenCalled();
   });
 
-  it("scopes matter events to matters the user may view", async () => {
+  it("scopes matter events to matters the user may view and audit", async () => {
+    // Scoped auditor: no unscoped view_audit grant, so no global events.
+    mocks.can.mockReturnValue(false);
     const result = await listAuditEvents(viewer(), {
       action: "workflow.transition",
     });
 
     expect(result.total).toBe(1);
+    expect(mocks.scopeWhere).toHaveBeenCalledWith(
+      expect.anything(),
+      "view_audit",
+    );
     expect(mocks.matterFindMany).toHaveBeenCalledWith({
-      where: { projectId: "project-1" },
+      where: {
+        AND: [{ projectId: "project-1" }, { claimTypeId: "type-1" }],
+      },
       select: { id: true },
     });
     const where = mocks.auditFindMany.mock.calls[0][0].where;
@@ -101,11 +117,13 @@ describe("listAuditEvents", () => {
     expect(JSON.stringify(where)).not.toContain("not");
   });
 
-  it("hides global events from non-super-admins even with an empty scope", async () => {
+  it("hides global events from users without an unscoped audit grant", async () => {
+    mocks.can.mockReturnValue(false);
     mocks.matterFindMany.mockResolvedValue([]);
 
     await listAuditEvents(viewer());
 
+    expect(mocks.can).toHaveBeenCalledWith(expect.anything(), "view_audit");
     const where = mocks.auditFindMany.mock.calls[0][0].where;
     expect(where.AND[0]).toEqual({
       entityType: "Matter",
@@ -113,7 +131,7 @@ describe("listAuditEvents", () => {
     });
   });
 
-  it("allows super admins to see global events", async () => {
+  it("allows unscoped audit holders (including Super Admins) to see global events", async () => {
     await listAuditEvents(viewer("SUPER_ADMIN"));
 
     const where = mocks.auditFindMany.mock.calls[0][0].where;

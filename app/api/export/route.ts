@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
-import { can } from "@/lib/authz";
+import { canAny } from "@/lib/authz";
 import { buildRegisterCsv } from "@/lib/export/csv";
 import { buildRegisterXlsx, type XlsxColumn } from "@/lib/export/xlsx";
 import type { RegisterQuery, RegisterRow } from "@/lib/matters";
@@ -201,7 +201,7 @@ export async function GET(request: NextRequest) {
   // Outside the try block: requireUser() signals unauthenticated users via a
   // framework redirect, which must not be swallowed as a 500.
   const user = await requireUser();
-  if (!can(user, "export")) {
+  if (!canAny(user, "export")) {
     return Response.json(
       { error: "You do not have permission to export the register." },
       { status: 403, headers: { "Cache-Control": "no-store" } },
@@ -254,11 +254,15 @@ export async function GET(request: NextRequest) {
         : {}),
     };
 
-    const first = await listRegisterMatters(user, {
-      ...extendedQuery,
-      page: 1,
-      pageSize: 10000,
-    });
+    const first = await listRegisterMatters(
+      user,
+      {
+        ...extendedQuery,
+        page: 1,
+        pageSize: 10000,
+      },
+      "export",
+    );
     const rows = [...first.rows];
     const pageSize = first.pageSize > 0 ? first.pageSize : 200;
     const totalPages =
@@ -268,11 +272,15 @@ export async function GET(request: NextRequest) {
       page <= totalPages && page <= MAX_EXPORT_PAGES;
       page += 1
     ) {
-      const next = await listRegisterMatters(user, {
-        ...extendedQuery,
-        page,
-        pageSize,
-      });
+      const next = await listRegisterMatters(
+        user,
+        {
+          ...extendedQuery,
+          page,
+          pageSize,
+        },
+        "export",
+      );
       rows.push(...next.rows);
     }
 

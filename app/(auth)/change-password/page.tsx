@@ -23,7 +23,7 @@ export default async function ChangePasswordPage() {
             : "Your new password must be at least 12 characters."}
         </p>
       </div>
-      <ChangePasswordForm />
+      <ChangePasswordForm username={user.username} />
     </main>
   );
 }

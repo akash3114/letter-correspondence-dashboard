@@ -5,6 +5,13 @@ import { requireUser } from "@/lib/auth";
 import { canManageUsers } from "@/lib/authz";
 import { logoutAction } from "@/lib/auth/actions";
 
+// requireUser() reads the session and redirects mustChangePassword users to
+// /change-password. That request-time guard cannot produce an instant UI for
+// navigations arriving from the auth routes, so this layout is allowed to
+// block (see node_modules/next/dist/docs/.../route-segment-config/instant.md).
+// Password-change enforcement itself is unchanged.
+export const instant = false;
+
 export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<div role="status">Loading workspace...</div>}>

@@ -7,7 +7,13 @@ import { Prisma, type Action } from "@/generated/prisma/client";
 import { reviseAmount, type AmountField } from "@/lib/amount-revisions";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
-import { ACTIONS, can, scopeWhere } from "@/lib/authz";
+import {
+  ACTIONS,
+  can,
+  canAny,
+  projectScopeWhere,
+  scopeWhere,
+} from "@/lib/authz";
 import {
   formatMatterNumber,
   matterNumberPrefix,
@@ -279,7 +285,7 @@ export async function createClaimWithLetters(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser();
-  if (!(await can(user, "create"))) {
+  if (!(await canAny(user, "create"))) {
     return { message: "You do not have permission to create claims." };
   }
   const { db } = await import("@/lib/db");
@@ -331,7 +337,12 @@ export async function createClaimWithLetters(
   const [project, initialStatus, letterTypes] = await Promise.all([
     isUuid(matter.data.projectId)
       ? db.project.findFirst({
-          where: { id: matter.data.projectId, isActive: true },
+          where: {
+            AND: [
+              { id: matter.data.projectId, isActive: true },
+              projectScopeWhere(user, "create"),
+            ],
+          },
           select: {
             id: true,
             code: true,
@@ -358,6 +369,17 @@ export async function createClaimWithLetters(
 
   if (!project) {
     return invalid(values, { projectId: "Select an active project." });
+  }
+  if (
+    !(await can(user, "create", {
+      entityId: project.entityId,
+      projectId: project.id,
+      claimTypeId: matter.data.claimTypeId,
+    }))
+  ) {
+    return invalid(values, {
+      projectId: "You do not have permission to create claims in this project.",
+    });
   }
   if (!initialStatus) {
     return {
