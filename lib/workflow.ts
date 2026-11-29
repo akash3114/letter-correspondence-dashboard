@@ -20,6 +20,12 @@ const CLOSED_MATTER_BLOCKED_ACTIONS: ReadonlySet<Action> = new Set([
   "upload",
 ]);
 
+/** The last submitter cannot also verify or close the same matter. */
+const SELF_VERIFY_BLOCKED_ACTIONS: ReadonlySet<Action> = new Set([
+  "verify",
+  "close",
+]);
+
 export type WorkflowAction = {
   actionKey: Action;
   label: string;
@@ -73,6 +79,16 @@ export async function getAvailableActions(
     orderBy: { label: "asc" },
   });
 
+  // UI mirror of the server-side submitter guard. The latest completion
+  // submission, not the matter creator, decides which identity must not see
+  // the verify/close controls; role changes do not change that identity. The
+  // id tie-breaker matches the in-transaction lookup for same-instant events.
+  const lastSubmit = await db.workflowEvent.findFirst({
+    where: { matterId: matter.id, actionKey: "submit" },
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+    select: { userId: true },
+  });
+
   const scope = scopeOf(matter);
   const closed = isClosed(matter);
   return transitions
@@ -80,6 +96,13 @@ export async function getAvailableActions(
       transition.allowedRoles.some((role) => role.key === user.role.key),
     )
     .filter((transition) => !closed || REOPEN_ACTIONS.has(transition.actionKey))
+    .filter(
+      (transition) =>
+        !(
+          SELF_VERIFY_BLOCKED_ACTIONS.has(transition.actionKey) &&
+          lastSubmit?.userId === user.id
+        ),
+    )
     .filter((transition) => can(user, transition.actionKey, scope))
     .map((transition) => ({
       actionKey: transition.actionKey,
@@ -100,13 +123,33 @@ async function performTransition(
   // matters are invisible to the mutation, not merely rejected afterwards.
   const matter = await tx.matter.findFirst({
     where: { AND: [{ id: matterId }, scopeWhere(user, actionKey)] },
-    include: { status: { select: { name: true, category: true } } },
+    include: {
+      status: { select: { name: true, category: true } },
+      workflowEvents: {
+        where: { actionKey: "submit" },
+        orderBy: [{ at: "desc" }, { id: "desc" }],
+        take: 1,
+        select: { userId: true },
+      },
+    },
   });
   if (!matter) {
     return {
       ok: false,
       message: "Matter not found or outside your assigned scope.",
     };
+  }
+
+  // Submitter/verifier separation takes precedence over the other transition
+  // checks, but only after the scoped matter look-up has succeeded.
+  if (SELF_VERIFY_BLOCKED_ACTIONS.has(actionKey)) {
+    const lastSubmitUserId = matter.workflowEvents?.[0]?.userId;
+    if (lastSubmitUserId && lastSubmitUserId === user.id) {
+      return {
+        ok: false,
+        message: "The submitter cannot verify or close this claim.",
+      };
+    }
   }
 
   const scope = scopeOf(matter);

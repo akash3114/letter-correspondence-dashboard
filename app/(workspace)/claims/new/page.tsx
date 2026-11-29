@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { NewMatterForm } from "@/components/matters/new-matter-form";
 import { PageHeader, PageLoading } from "@/components/page-header";
+import { requireUser } from "@/lib/auth";
 import { getMatterFormOptions } from "@/lib/matters";
 
 export default function NewClaimPage() {
@@ -21,6 +22,7 @@ export default function NewClaimPage() {
 
 async function NewClaimFields() {
   await connection();
-  const options = await getMatterFormOptions();
+  const user = await requireUser();
+  const options = await getMatterFormOptions(user);
   return <NewMatterForm options={options} />;
 }

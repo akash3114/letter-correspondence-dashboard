@@ -77,6 +77,34 @@ export function can(
   );
 }
 
+/** True when the action is permitted in at least one scope. Scoped denies are
+ * applied to individual rows by `scopeWhere`, not here. */
+export function canAny(user: AuthorizationUser, action: Action): boolean {
+  if (
+    user.scopeGrants.some(
+      (grant) =>
+        grant.effect === "DENY" &&
+        grant.actions.includes(action) &&
+        !grant.entityId &&
+        !grant.projectId &&
+        !grant.claimTypeId,
+    )
+  ) {
+    return false;
+  }
+
+  if (user.role.key === "SUPER_ADMIN") return true;
+  const isRoleAllowed = user.role.permissions.some(
+    (permission) => permission.action === action,
+  );
+  if (action === "configure" && isRoleAllowed) return true;
+  return user.scopeGrants.some(
+    (grant) =>
+      grant.effect === "ALLOW" &&
+      (isRoleAllowed || grant.actions.includes(action)),
+  );
+}
+
 export function canManageUsers(user: AuthorizationUser): boolean {
   return user.role.key === "SUPER_ADMIN" && can(user, "configure");
 }
@@ -129,5 +157,139 @@ export function scopeWhere(
   if (denies.length === 0) return allowed;
   return {
     AND: [allowed, { NOT: { OR: denies.map(grantWhere) } }],
+  };
+}
+
+function projectGrantWhere(
+  grant: AuthorizationUser["scopeGrants"][number],
+): Prisma.ProjectWhereInput {
+  // A claim-type-only grant imposes no project constraint; the claim type is
+  // checked against the matter itself once a project has been selected.
+  return {
+    ...(grant.entityId ? { entityId: grant.entityId } : {}),
+    ...(grant.projectId ? { id: grant.projectId } : {}),
+  };
+}
+
+/** Project-level equivalent of `scopeWhere` for create pickers. */
+export function projectScopeWhere(
+  user: AuthorizationUser,
+  action: Action,
+): Prisma.ProjectWhereInput {
+  if (
+    user.scopeGrants.some(
+      (grant) =>
+        grant.effect === "DENY" &&
+        grant.actions.includes(action) &&
+        !grant.entityId &&
+        !grant.projectId &&
+        !grant.claimTypeId,
+    )
+  ) {
+    return { id: { in: [] } };
+  }
+
+  // Claim-type-only DENYs cannot constrain a project picker: they are enforced
+  // on the matter after the project and claim type are known.
+  const denies = user.scopeGrants.filter(
+    (grant) =>
+      grant.effect === "DENY" &&
+      grant.actions.includes(action) &&
+      (Boolean(grant.entityId) || Boolean(grant.projectId)),
+  );
+  const isRoleAllowed = user.role.permissions.some(
+    (permission) => permission.action === action,
+  );
+  const allows = user.scopeGrants.filter(
+    (grant) =>
+      grant.effect === "ALLOW" &&
+      (isRoleAllowed || grant.actions.includes(action)),
+  );
+  const globalAllow = allows.some(
+    (grant) => !grant.entityId && !grant.projectId && !grant.claimTypeId,
+  );
+
+  const allowed: Prisma.ProjectWhereInput =
+    user.role.key === "SUPER_ADMIN" ||
+    (action === "configure" && isRoleAllowed) ||
+    globalAllow
+      ? {}
+      : allows.length > 0
+        ? { OR: allows.map(projectGrantWhere) }
+        : { id: { in: [] } };
+
+  if (denies.length === 0) return allowed;
+  return {
+    AND: [allowed, { NOT: { OR: denies.map(projectGrantWhere) } }],
+  };
+}
+
+/**
+ * Claim-type equivalent of `projectScopeWhere` for create pickers. Claim types
+ * are global reference data (they have no entity/project relation), so an
+ * ALLOW grant without a claimTypeId permits every claim type and a scoped
+ * entity/project DENY is enforced by the project picker and the Server Action
+ * once a project is selected. Only claim-type-specific grants constrain this
+ * picker; the Server Action re-checks the full triple with `can()`.
+ */
+export function claimTypeScopeWhere(
+  user: AuthorizationUser,
+  action: Action,
+): Prisma.ClaimTypeWhereInput {
+  if (
+    user.scopeGrants.some(
+      (grant) =>
+        grant.effect === "DENY" &&
+        grant.actions.includes(action) &&
+        !grant.entityId &&
+        !grant.projectId &&
+        !grant.claimTypeId,
+    )
+  ) {
+    return { id: { in: [] } };
+  }
+
+  const denies = user.scopeGrants.filter(
+    (grant) =>
+      grant.effect === "DENY" &&
+      grant.actions.includes(action) &&
+      Boolean(grant.claimTypeId) &&
+      !grant.entityId &&
+      !grant.projectId,
+  );
+  const isRoleAllowed = user.role.permissions.some(
+    (permission) => permission.action === action,
+  );
+  const allows = user.scopeGrants.filter(
+    (grant) =>
+      grant.effect === "ALLOW" &&
+      (isRoleAllowed || grant.actions.includes(action)),
+  );
+  const globalAllow =
+    user.role.key === "SUPER_ADMIN" ||
+    (action === "configure" && isRoleAllowed) ||
+    allows.some((grant) => !grant.claimTypeId);
+  const specificAllows = allows.flatMap((grant) =>
+    grant.claimTypeId ? [{ id: grant.claimTypeId }] : [],
+  );
+
+  const allowed: Prisma.ClaimTypeWhereInput = globalAllow
+    ? {}
+    : specificAllows.length > 0
+      ? { OR: specificAllows }
+      : { id: { in: [] } };
+
+  if (denies.length === 0) return allowed;
+  return {
+    AND: [
+      allowed,
+      {
+        NOT: {
+          OR: denies.flatMap((grant) =>
+            grant.claimTypeId ? [{ id: grant.claimTypeId }] : [],
+          ),
+        },
+      },
+    ],
   };
 }

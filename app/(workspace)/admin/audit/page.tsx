@@ -7,7 +7,7 @@ import {
   secondaryButtonClasses,
 } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
-import { can } from "@/lib/authz";
+import { canAny } from "@/lib/authz";
 import { auditJsonToText, queryAuditEvents } from "@/lib/audit";
 
 type RawSearchParams = Record<string, string | string[] | undefined>;
@@ -54,9 +54,7 @@ async function AuditLog({
   searchParams: Promise<RawSearchParams>;
 }) {
   const user = await requireUser();
-  if (user.role.key !== "SUPER_ADMIN" || !can(user, "view_audit")) {
-    notFound();
-  }
+  if (!canAny(user, "view_audit")) notFound();
 
   const params = await searchParams;
   const filter = {

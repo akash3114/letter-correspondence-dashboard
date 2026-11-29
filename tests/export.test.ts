@@ -133,13 +133,14 @@ describe("CSV export", () => {
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   can: vi.fn(),
+  canAny: vi.fn(),
   list: vi.fn(),
   logAudit: vi.fn(),
   transaction: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireUser: mocks.requireUser }));
-vi.mock("@/lib/authz", () => ({ can: mocks.can }));
+vi.mock("@/lib/authz", () => ({ can: mocks.can, canAny: mocks.canAny }));
 vi.mock("@/lib/matters", () => ({ listRegisterMatters: mocks.list }));
 vi.mock("@/lib/audit", () => ({ logAudit: mocks.logAudit }));
 vi.mock("@/lib/db", () => ({ db: { $transaction: mocks.transaction } }));
@@ -173,13 +174,14 @@ const row = {
   statusCategory: "OPEN",
   entityCode: "NHAI",
   createdAt: "2026-04-01T00:00:00.000Z",
-} as never;
+};
 
 describe("GET /api/export", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.requireUser.mockResolvedValue({ id: "user-1" });
     mocks.can.mockReturnValue(true);
+    mocks.canAny.mockReturnValue(true);
     mocks.list.mockResolvedValue({
       rows: [row],
       total: 1,
@@ -207,6 +209,7 @@ describe("GET /api/export", () => {
     expect([...bytes.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
     expect(centralDirectoryNames(bytes)).toContain("xl/worksheets/sheet1.xml");
 
+    expect(mocks.canAny).toHaveBeenCalledWith({ id: "user-1" }, "export");
     expect(mocks.list).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -220,6 +223,7 @@ describe("GET /api/export", () => {
         page: 1,
         pageSize: 10000,
       }),
+      "export",
     );
     expect(mocks.logAudit).toHaveBeenCalledWith(
       expect.anything(),
@@ -232,12 +236,112 @@ describe("GET /api/export", () => {
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
   });
 
-  it("returns 403 without reading matters when export is not allowed", async () => {
-    mocks.can.mockReturnValue(false);
+  it("returns 403 without reading matters when canAny denies export", async () => {
+    mocks.canAny.mockReturnValue(false);
     const response = await GET(request("http://localhost/api/export"));
     expect(response.status).toBe(403);
+    expect(mocks.canAny).toHaveBeenCalledWith({ id: "user-1" }, "export");
     expect(mocks.list).not.toHaveBeenCalled();
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("passes the export action to the first page and every pagination read", async () => {
+    mocks.list
+      .mockResolvedValueOnce({
+        rows: [row],
+        total: 3,
+        page: 1,
+        pageSize: 2,
+        totalPages: 2,
+      })
+      .mockResolvedValueOnce({
+        rows: [{ ...row, number: "PAGE-2" }],
+        total: 3,
+        page: 2,
+        pageSize: 2,
+        totalPages: 2,
+      });
+
+    const response = await GET(
+      request("http://localhost/api/export?format=csv"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+    expect(mocks.list).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.objectContaining({ page: 1 }),
+      "export",
+    );
+    expect(mocks.list).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({ page: 2 }),
+      "export",
+    );
+    expect(await response.text()).toContain("PAGE-2");
+  });
+
+  it("keeps a scoped export deny out of the gate and exports only scoped rows", async () => {
+    const scopedUser = {
+      id: "export-user",
+      role: { key: "HO_USER", permissions: [] },
+      scopeGrants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: "project-a",
+          claimTypeId: null,
+          actions: ["export"],
+        },
+        {
+          effect: "DENY",
+          entityId: null,
+          projectId: "project-b",
+          claimTypeId: null,
+          actions: ["export"],
+        },
+      ],
+    };
+    const actual =
+      await vi.importActual<typeof import("@/lib/authz")>("@/lib/authz");
+    mocks.requireUser.mockResolvedValue(scopedUser);
+    mocks.canAny.mockImplementation(actual.canAny);
+    mocks.list.mockImplementation(
+      async (_user: unknown, _query: unknown, action: string) => {
+        expect(action).toBe("export");
+        return {
+          rows: [{ ...row, number: "SCOPED-1" }],
+          total: 1,
+          page: 1,
+          pageSize: 200,
+          totalPages: 1,
+        };
+      },
+    );
+
+    const response = await GET(
+      request("http://localhost/api/export?format=csv"),
+    );
+
+    expect(actual.canAny(scopedUser as never, "export")).toBe(true);
+    expect(response.status).toBe(200);
+    expect(mocks.canAny).toHaveBeenCalledWith(scopedUser, "export");
+    expect(mocks.list).toHaveBeenCalledWith(
+      scopedUser,
+      expect.anything(),
+      "export",
+    );
+    const csv = await response.text();
+    expect(csv).toContain("SCOPED-1");
+    expect(csv).not.toContain("OTHER-1");
+    expect(mocks.logAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        meta: expect.objectContaining({ rowCount: 1 }),
+      }),
+    );
   });
 
   it("supports CSV with the same scoped rows", async () => {

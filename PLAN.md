@@ -78,7 +78,7 @@ Combined labels such as "Implemented in code / Unverified at runtime" mean both 
 ### AC-08 — PM can submit completion but cannot self-verify/close: **Partial**
 
 - **Implemented in code:** seeded PM role has `submit` and `reopen_request` but not `verify`/`close` (`prisma/seed/roles.ts:46-58`); the engine re-checks role membership and `can()` (`lib/workflow.ts:122-148`); `tests/seed.db.test.ts:45-49` asserts the role defaults.
-- **Left:** no identity guard ties the verifier to a different actor than the submitter — `lib/workflow.ts` has no comparison of the acting user with the `createdBy`/last submitter, and `app/(workspace)/claims/workflow-actions.ts:16-45` adds none.
+- **Left (assessment baseline; superseded by §6A and the Phase 1 close-out):** no identity guard tied the verifier to a different actor than the submitter. The guard now exists in `lib/workflow.ts` and is mirrored in the UI; see `docs/phase-0-phase-1-report.md`.
 - **Acceptance test:** for every persona/role configuration, a user who submitted cannot verify or close the same matter, even if their role is later expanded.
 
 ### AC-09 — Only an appropriately scoped HO User can verify and close: **Implemented in code / Unverified at runtime**
@@ -109,15 +109,15 @@ Combined labels such as "Implemented in code / Unverified at runtime" mean both 
 
 - **Implemented in code:** `logAudit` is called from auth, user/permission, master, matter, correspondence, amount, workflow, export and download paths; the viewer renders actor, IST time, action, entity and before/after (`lib/audit.ts:18-31,139-228`; `app/(workspace)/admin/audit/page.tsx:191-222`); amount history renders old/new/reason (`app/(workspace)/claims/[id]/page.tsx:514-577`).
 - **Left:** documented redaction/truncation is **not implemented** — `docs/workflow-and-audit.md:99` claims before/after JSON is "truncated, and redacts keys matching password/secret/token/hash/authorization/cookie/API-key patterns", but `auditJsonToText` is a plain `JSON.stringify` (`lib/audit.ts:74-78`) and the viewer renders it directly (`audit/page.tsx:212-220`).
-- **Left:** the per-matter Audit tab calls `listMatterAudit`, which checks only `scopeWhere(user, "view")` and never `can(user, "view_audit")` (`lib/matters.ts:848-893`; `claims/[id]/page.tsx:164-168,579-608`), unlike the main viewer (`audit/page.tsx:56-59`; `lib/audit.ts:143-145`).
+- **Left (assessment baseline; superseded by §6A and the Phase 1 close-out):** the per-matter Audit tab previously relied on `view` scope only. `listMatterAudit` now requires `canAny("view_audit")` and both `view` and `view_audit` scopes; the tab uses the matter's audit scope.
 - **Left:** append-only is not enforced by deployment — `scripts/append-only.sql:1-38` is explicitly a DBA script outside migrations, and `docker/entrypoint.sh:1-9` runs only `prisma migrate deploy` and optional seed. Retention is undefined (scope §14 decision #5).
-- **Left:** the main audit viewer hard-codes `user.role.key !== "SUPER_ADMIN"` (`app/(workspace)/admin/audit/page.tsx:56-59`) although HO_USER is seeded with `view_audit` (`prisma/seed/roles.ts:43`); reconcile this with the configurable HO audit access in scope §3.2 before acceptance.
+- **Left (assessment baseline; superseded by the Phase 1 close-out):** the main audit viewer hard-coded `SUPER_ADMIN`; it now uses `canAny(user, "view_audit")` with permission-based scoping, with no hard-coded role key.
 - **Acceptance test:** audit rows include old/new values for controlled changes; sensitive keys are masked; a scoped user without `view_audit` cannot see the matter audit tab; the `/admin/audit` role guard matches the approved permission model; under the production DB role `UPDATE`/`DELETE` on history tables fail.
 
 ### AC-14 — Unauthorized records excluded from dashboards, search, direct URLs, downloads and exports: **Partial**
 
 - **Implemented in code:** `scopeWhere` is applied in dashboards (`lib/analytics.ts`), register/search (`lib/matters.ts:445-616`), matter detail (`lib/matters.ts:730-833`), download (`app/api/documents/[id]/download/route.ts:24-49`, including `scanStatus: "CLEAN"`) and export rows (`app/api/export/route.ts:257-277` via `lib/matters.ts:486`).
-- **Left:** the export permission check is **unscoped** — `can(user, "export")` is called with no scope (`app/api/export/route.ts:203-209`) — while the rows are filtered by `scopeWhere(user, "view")` (`lib/matters.ts:486`). A DENY grant scoped to a specific project for `export` never matches the empty scope in `lib/authz.ts:56-65`, and export scope is never applied. Combine with AC-01 and AC-13 gaps above.
+- **Left (assessment baseline; superseded by the Phase 1 close-out):** the export permission check was **unscoped** and rows were read with `view` scope. The route now uses `canAny(user, "export")` and `listRegisterMatters(..., "export")` for every page.
 - **Acceptance test:** a user with an export deny for one project gets no rows from that project in either UI or file; every surface returns 404/empty for out-of-scope records.
 
 ### AC-15 — Supports ~61 users / 75 named / 25 concurrent and meets performance targets: **Unverified**
@@ -139,7 +139,7 @@ Combined labels such as "Implemented in code / Unverified at runtime" mean both 
 ### 3.1 Authorization and scope
 
 1. `can()` requires an ALLOW grant whose dimensions match the supplied scope; with `{}` only an unscoped ALLOW grant matches (`lib/authz.ts:40-49,51-78`). `scopeWhere()` correctly combines global/scoped allows and deny exclusions (`lib/authz.ts:94-133`).
-2. Create entry point uses the empty-scope check (`app/(workspace)/claims/actions.ts:281-284`) and never applies `scopeWhere(user, "create")` to the selected project; the full call path and its two failure modes are traced in AC-01. No confidentiality flag exists; scope §14 decision #8 leaves that control unresolved — if approved it becomes an additional access dimension (§6.12).
+2. Create entry point uses the empty-scope check (`app/(workspace)/claims/actions.ts:281-284`) and never applies `scopeWhere(user, "create")` to the selected project; the full call path and its two failure modes are traced in AC-01. No confidentiality flag exists, and decision §6.12 is now closed as "no flag" (§6A) — entity / project / claim-type scope remains the only access model.
 3. Export checks `export` without scope, then reads with `view` scope (`app/api/export/route.ts:203-209,257-277`; `lib/matters.ts:486`) — see AC-14.
 4. Matter audit omits `view_audit` (`lib/matters.ts:848-893`) — see AC-13.
 5. No submitter/verifier identity guard (`lib/workflow.ts` overall; `app/(workspace)/claims/workflow-actions.ts:16-45`) — see AC-08.
@@ -185,7 +185,7 @@ Combined labels such as "Implemented in code / Unverified at runtime" mean both 
 
 ## 4. Remaining work — mandatory for scope
 
-Priorities: **P0** before any go-live/security acceptance; **P1** required for full scope; **P2** required before handover. Dependencies reference §6 decisions where applicable. If decision §6.12 (confidentiality flag) is approved, an access-dimension implementation task must be added before RBAC sign-off.
+Priorities: **P0** before any go-live/security acceptance; **P1** required for full scope; **P2** required before handover. Dependencies reference §6 decisions where applicable. Decision §6.12 is closed with **no confidentiality flag** (§6A), so no access-dimension task is added.
 
 | ID | Theme | What is left | Pri | Depends on | Acceptance test |
 |---|---|---|---|---|---|
@@ -202,7 +202,7 @@ Priorities: **P0** before any go-live/security acceptance; **P1** required for f
 | R11 | Operational recovery | Add/verify backup service, restore drill, RPO/RTO, document-store recovery, health checks and runbook corrections (actual compose services, real editors) | P1 | §6.4, §6.5 | Successful restore into a clean database; results recorded |
 | R12 | User guides & training | Rewrite role guides to match implemented screens; run role-based training and administrative handover; nominate acceptance owner and capture sign-off | P2 | §6.11, R1–R8 | Guides accurate; training/handover signed by business and IT approvers |
 | R13 | Matter data completeness | Add the **required** priority, due date, owner and HO handler to the create form and persistence (scope-validated); make the per-matter correspondence table filterable | P1 | §6.9 | FR-022 inputs and the responsibility fields round-trip; AC-04 + filterable table demo |
-| R14 | Confidentiality (conditional on §6.12) | If scope §14 decision #8 is approved, add a confidentiality flag as an extra authorization dimension and apply it in `can`/`scopeWhere`, forms and exports; until decided, implement nothing | P1 (conditional) | §6.12 | Decision recorded; if approved, scoped tests prove confidential records are hidden from unauthorized users |
+| R14 | Confidentiality (closed — §6A / 6.12) | **No work.** Decision approved as "no confidentiality flag"; entity / project / claim-type scope only | Closed | §6A / 6.12 | Decision recorded in §6A; no flag or access dimension exists or is to be added |
 | R15 | Better Auth — feasibility and approval gate | Treat adoption as **user-directed** (6.13); obtain explicit approval for new packages/lockfile changes and for a read-only compatibility spike; verify official docs against Prisma 7.10.1, the `prisma-client` generator, `@prisma/adapter-pg`, Node 24 / Next 16, cookie/proxy behaviour, and whether custom password verification, custom IDs, disabled signup and required hooks are actually supported. Escalate only if the spike finds an incompatibility | P0 | §6.13, §9.2–§9.3 | Signed approval and written compatibility matrix; no code, install or lockfile change made by this planning task |
 | R16 | Better Auth — identity, password and email strategy | Document the integration option per §9.4 (canonical `User` + adapter mapping preferred; parallel identity with a stable link; coordinated table replacement only if unavoidable). Preserve UUID user IDs and every grant/audit/history FK; **default: preserve existing passwords/Argon2id hashes**, with rehash or admin-led reset only as an explicitly approved exception (6.15); resolve optional, non-unique `email` and absent `name` against Better Auth's illustrated requirements; no signup, email notifications, SSO or MFA | P0 | §6.14–§6.16, R15 | Approved design note, FK/ID inventory and hash compatibility proof; no user ID or hash changed without an approved, tested migration |
 | R17 | Better Auth — gated wiring with parity | Only after R15/R16 approval: add packages through the dependency owner; add the `/api/auth/[...all]` handler, Prisma adapter and `nextCookies()` only where the verified docs require them; adapt `requireUser`/`getCurrentUser` to server-side Better Auth session verification while retaining `CurrentUser`, lockout, idle timeout, forced change, admin reset/deactivation session revocation and audit events | P1 | R15, R16, §9.4–§9.5 | AC-16 auth and lifecycle sub-tests pass in non-prod; forged/expired/malformed tokens rejected server-side |
@@ -238,14 +238,57 @@ Priorities: **P0** before any go-live/security acceptance; **P1** required for f
 | 6.7 | Hosting/network pattern | Docker image + Compose; app bound to localhost; proxy/WAF to be supplied at host level (`docker-compose.yml`; `docs/operator-runbook.md:§1`) | IT/infra |
 | 6.8 | Allowed file types and size | Enforced 20 MiB/file, 25 MiB/letter, 10 files, incl. `.doc/.xls/.msg/.eml`; 50 MiB setting unused (`lib/validation/files.ts:3-17`; `seed.ts:70-80`) | Business + IT security |
 | 6.9 | Validated masters | 28 projects/3 entities seeded; party list and workflow catalogue still need validation; staff/HO details have no schema fields (`README.md:81-100`) | Business data owner |
-| 6.10 | Self-verification prevention rule | No identity guard exists; scope requires PM cannot self-verify/close (AC-08) | Head Office process owner |
-| 6.11 | Acceptance owner and tester personas | Not nominated (scope §12.2, §14 decision #10) | Sponsor + IT |
-| 6.12 | Confidentiality controls | Scope §14 decision #8 asks whether legal/court records need a confidentiality flag beyond entity/project/claim-type access; scope §6.1 lists it as "if adopted". No flag or access dimension exists in source; unresolved | Business + IT security / Legal |
+| 6.10 | Self-verification prevention rule | **APPROVED 2026-11-28 (§6A):** the original submitter of a completion cannot verify or close that same completion, even if their role changes later. Identity comes from the latest `submit` workflow event, not the current role. Enforced in the Server Action and mirrored in the UI. | Head Office process owner |
+| 6.11 | Acceptance owner and tester personas | **APPROVED 2026-11-28 (§6A):** formal UAT is required; acceptance owner is the Head Office process owner; required personas: Super Admin, Project Manager, HO User, scoped denied user, Auditor. UAT has not been executed. | Sponsor + IT |
+| 6.12 | Confidentiality controls | **APPROVED 2026-11-28 (§6A): no confidentiality flag.** Access remains entity / project / claim-type scope only. Conditional R14 is closed; no new access dimension is to be built. | Business + IT security / Legal |
 | 6.13 | User-directed Better Auth adoption, integration model and feasibility escalation (§9.4) | Adoption is **directed by the user**, not an open go/no-go preference; it is not adopted in code yet (no package/route/table; `techstack.md:9` says "planned later"). Open items are feasibility, integration model and approvals; only a verified incompatibility is escalated back for a decision. This plan grants no implementation approval | Sponsor + IT security + dependency owner |
 | 6.14 | Identity, user IDs, email and name representation (§9.4 A/C) | Current IDs are UUIDs referenced by 11 `RESTRICT` FKs (`migration.sql:452-557`; `User.roleId` at `:452` references `Role`, not `User`); `email` is optional and non-unique (`schema.prisma:176`), there is no `name` field (only `displayName`), and login is username-only. Synthetic/internal email, data cleanup or verified custom-field configuration are all open | IT + business data owner |
 | 6.15 | Password hash strategy (§9.4 B) | **Default: preserve existing Argon2id hashes and unchanged logins** (`lib/auth/password.ts:1-24`); no rehash path exists and Better Auth's custom-verification support is **not verified** here. Rehash-on-login or admin-led reset are explicitly approved **exceptions only**, never an automatic migration step | IT security |
 | 6.16 | Session/lockout/forced-change/cookie/proxy parity and audit vocabulary (§9.4 D–F) | Current 7-day httpOnly/SameSite=Lax cookie, UUID session ID, settings-driven idle timeout and 5/15 lockout are implemented (`lib/auth/session.ts:8-28`; `lib/auth/index.ts:100-251`); Proxy is presence-only (`proxy.ts:5-26`). Whether Better Auth supports equivalent controls is unverified; no control may be weakened | IT security + process owner |
 | 6.17 | Cutover, session invalidation, backup/rollback and deployment approval (§9.5 gates) | Not approved. Backup procedure exists (`docs/operator-runbook.md:§4`) but no restore evidence. Preserving user identities/history is separate from a deliberate, approved invalidation of pre-cutover sessions and one re-authentication; no migration, package change or deployment is authorized by this document | IT + business sponsor |
+
+---
+
+## 6A. Approved decisions — Phase 1 close-out and Phase 3 direction (2026-11-28)
+
+These decisions are **approved** and supersede the provisional positions in §6 for
+the items named below. They are recorded here so subsequent phases do not
+reopen them. They grant no implementation authority beyond the stated phase.
+
+1. **6.10 — submitter/verifier separation (approved).** The identity that submitted
+   a completion (the latest `submit` workflow event for the matter) can never
+   verify or close that same completion, even if their role or scope is later
+   expanded or changed. The Server Action remains authoritative; the UI hides
+   `verify`/`close` controls for that identity. This is identity-based, not
+   label- or role-based.
+2. **Phase 3 — dynamically defined workflows (approved, Phase 3 only).** The
+   future workflow configuration must support approval targets defined by
+   **role, department or named people**; conditions based on **project and
+   document type**; and **parallel / any / one** approval patterns. These are
+   Phase 3 capabilities: no workflow schema, seed, transition editor or
+   approval-pattern engine is added in Phase 1. Phase 3 must preserve the 6.10
+   identity guard for any verify/close-equivalent approval action, including
+   when approval targets are dynamic.
+3. **Phase 3 — dynamic roles (approved, Phase 3 only).** Super Admins will be
+   able to define roles through the UI; role definitions are **persisted in the
+   database**, carry permissions and scopes, and their **role IDs are usable as
+   workflow node targets** (decision 2). Phase 1 keeps the seeded `RoleKey`
+   baseline and makes no schema or migration change for this decision.
+4. **6.12 — confidentiality (approved).** There is **no confidentiality flag**.
+   Authorization uses only the existing **entity / project / claim-type** scope
+   dimensions. Conditional R14 is closed and must not be implemented.
+5. **6.11 — acceptance and personas (approved).** **Formal UAT is required**;
+   the acceptance owner is the **Head Office process owner**. Required tester
+   personas: **Super Admin, Project Manager, HO User, scoped denied user,
+   Auditor**. UAT evidence is still outstanding; unit/persona tests are not UAT.
+6. **Three Phase 1 low residuals (approved and completed).** The independent
+   review's three Low findings — unfiltered claim-type picker, `view_audit`
+   checked with an empty scope, and verify/close buttons still offered to the
+   submitter — were approved as Phase 1 close-out work and are implemented in
+   this working tree. Evidence is in `docs/phase-0-phase-1-report.md`.
+
+All other §6 decisions (including 6.1–6.9 and 6.13–6.17) remain open unless
+explicitly approved elsewhere.
 
 ---
 
