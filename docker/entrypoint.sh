@@ -2,11 +2,11 @@
 set -eu
 
 echo "[entrypoint] Applying database migrations..."
-prisma migrate deploy
+prisma7 migrate deploy --config /app/prisma7.config.ts
 
 if [ "${RUN_SEED:-false}" = "true" ]; then
   echo "[entrypoint] Seeding baseline data..."
-  prisma db seed
+  prisma7 db seed --config /app/prisma7.config.ts
 fi
 
 exec "$@"
