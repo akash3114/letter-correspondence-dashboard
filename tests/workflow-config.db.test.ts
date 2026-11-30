@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./support/test-db";
 
 const actor = vi.hoisted(() => ({
@@ -22,7 +23,7 @@ let statusId: string;
 const rollback = Symbol("rollback");
 
 async function withRolledBackVersion(
-  work: (id: string) => Promise<void>,
+  work: (tx: Prisma.TransactionClient, id: string) => Promise<void>,
 ): Promise<void> {
   try {
     await db.$transaction(async (tx) => {
@@ -36,7 +37,7 @@ async function withRolledBackVersion(
           publishedAt: new Date(),
         },
       });
-      await work(version.id);
+      await work(tx, version.id);
       throw rollback;
     });
   } catch (error) {
@@ -98,17 +99,17 @@ test("status edits are audited and published versions cannot be rewritten", asyn
   });
   expect(audit.after).toMatchObject({ name: statusName, category: "OPEN" });
 
-  await withRolledBackVersion(async (id) => {
+  await withRolledBackVersion(async (tx, id) => {
     await expect(
-      db.workflowConfigVersion.update({
+      tx.workflowConfigVersion.update({
         where: { id },
         data: { snapshot: { statusId: "changed" } },
       }),
     ).rejects.toThrow(/immutable/i);
   });
-  await withRolledBackVersion(async (id) => {
+  await withRolledBackVersion(async (tx, id) => {
     await expect(
-      db.workflowConfigVersion.delete({ where: { id } }),
+      tx.workflowConfigVersion.delete({ where: { id } }),
     ).rejects.toThrow(/immutable/i);
   });
 });
