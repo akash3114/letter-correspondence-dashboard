@@ -5,6 +5,7 @@
 The incremental PostgreSQL migration is **partially complete**, not fully complete.
 
 **Completed setup**
+
 - Prisma 7 is preserved as `@prisma/prisma7@7.10.1` with `prisma7.config.ts` and the `prisma7` binaries.
 - Database scripts, Docker migration/seed commands, and CI migration checks continue to use Prisma 7.
 - Prisma 8 CLI `prisma@8.0.0-rc.36` and runtime `@prisma/orm-postgres@8.0.0-rc.25` are installed side by side.
@@ -14,6 +15,7 @@ The incremental PostgreSQL migration is **partially complete**, not fully comple
 - The authenticated browser UI was checked on dashboard, claims, correspondence, master data, users, audit, settings, and new-claim routes; no Next.js error dialog appeared.
 
 **Still incomplete**
+
 - No route has been rewritten to `@prisma/orm-postgres`.
 - The application still imports `generated/prisma/client` through the Prisma 7 setup.
 - Prisma 7 still owns migrations and schema change tooling.
