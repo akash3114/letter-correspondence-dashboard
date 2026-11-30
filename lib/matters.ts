@@ -32,23 +32,29 @@ export function isUuid(value: string): boolean {
 export const REGISTER_COLUMNS = [
   { key: "number", label: "Number" },
   { key: "project", label: "Project" },
+  { key: "subject", label: "Description" },
   { key: "type", label: "Type" },
-  { key: "statedAmount", label: "Amount from description" },
+  { key: "claimed", label: "Amount" },
   { key: "remarks", label: "Remarks" },
-  { key: "subject", label: "Subject" },
+  { key: "statedAmount", label: "Amount from description" },
   { key: "upload", label: "Upload" },
   { key: "from", label: "From" },
   { key: "to", label: "To" },
   { key: "letter", label: "Letter reference" },
-  { key: "claimed", label: "Claimed Amount" },
   { key: "approved", label: "Approved Amount" },
   { key: "status", label: "Status" },
 ] as const;
 
 export type RegisterColumnKey = (typeof REGISTER_COLUMNS)[number]["key"];
 
-export const DEFAULT_REGISTER_COLUMNS: readonly RegisterColumnKey[] =
-  REGISTER_COLUMNS.map((column) => column.key);
+export const DEFAULT_REGISTER_COLUMNS: readonly RegisterColumnKey[] = [
+  "number",
+  "project",
+  "subject",
+  "type",
+  "claimed",
+  "remarks",
+];
 
 export const REGISTER_SORT_KEYS = [
   "number",

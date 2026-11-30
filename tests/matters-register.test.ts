@@ -48,8 +48,15 @@ describe("register filter helpers", () => {
     expect(filters.q).toBe("road");
   });
 
-  it("defaults to all 13 columns when no column choice is present", () => {
-    expect(parseRegisterFilters({}).columns).toHaveLength(13);
+  it("defaults to the compact matter summary columns", () => {
+    expect(parseRegisterFilters({}).columns).toEqual([
+      "number",
+      "project",
+      "subject",
+      "type",
+      "claimed",
+      "remarks",
+    ]);
   });
 
   it("builds a scoped where clause without dropping filters", () => {
