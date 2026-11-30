@@ -23,27 +23,30 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
 async function Workspace({ children }: { children: ReactNode }) {
   const user = await requireUser();
   return (
-    <div className="min-h-screen bg-[#f6f8fa] xl:flex">
+    // Compact console shell: the icon rail is persistent, and the remaining
+    // chrome is deliberately short so analytics start near the top of the
+    // viewport. Pages own their internal density.
+    <div className="min-h-screen bg-[#f4f6f9] xl:flex">
       <AppSidebar canManageUsers={canManageUsers(user)} />
       <div className="min-w-0 flex-1">
         <header className="border-b border-slate-200/80 bg-white">
-          <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between px-5 sm:px-8">
-            <div className="flex items-center gap-2 text-sm">
+          <div className="mx-auto flex h-10 max-w-[1600px] items-center justify-between gap-3 px-3 sm:px-4">
+            <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
               <span className="font-medium text-slate-500">Workspace</span>
               <span aria-hidden="true" className="text-slate-300">
                 /
               </span>
-              <span className="font-semibold text-slate-900">
+              <span className="truncate font-semibold text-slate-900">
                 Letters dashboard
               </span>
             </div>
-            <div className="flex items-center gap-3">
-              <span className="hidden text-sm font-medium text-slate-700 sm:inline">
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden text-[11px] font-medium text-slate-700 sm:inline">
                 {user.displayName}
               </span>
               <form action={logoutAction}>
                 <button
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                  className="inline-flex h-7 items-center rounded-md border border-slate-300 px-2 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
                   type="submit"
                 >
                   Sign out
@@ -52,7 +55,7 @@ async function Workspace({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[1600px] px-5 py-8 sm:px-8 sm:py-10">
+        <main className="mx-auto w-full max-w-[1600px] min-w-0 px-3 py-3 sm:px-4">
           {children}
         </main>
       </div>
