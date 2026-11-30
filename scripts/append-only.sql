@@ -12,6 +12,12 @@
 --
 -- The role also needs the normal CRUD grants on business tables; those are
 -- managed separately by the DBA and are outside this script's scope.
+--
+-- Ownership and role membership matter: a role that owns these tables, or that
+-- inherits from a role holding UPDATE/DELETE, can bypass table grants. The DBA
+-- must keep the tables owned by the migration/DBA role and must not grant
+-- letters_app a broader inherited role. Prisma migrations stay owned by the
+-- migration role; this script is never run by the app entrypoint.
 
 DO $append_only$
 BEGIN
@@ -23,14 +29,30 @@ $append_only$;
 
 GRANT USAGE ON SCHEMA public TO letters_app;
 
+-- Clear stale direct grants first so this script always leaves exactly the
+-- intended privilege set, even if a previous DBA granted ALL on these tables.
+REVOKE ALL PRIVILEGES ON TABLE
+  "AmountRevision",
+  "WorkflowEvent",
+  "AuditEvent"
+FROM letters_app;
+
+-- PUBLIC grants would be inherited by letters_app, so deny DML there too.
+-- This is idempotent and does not affect business tables.
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE
+  "AmountRevision",
+  "WorkflowEvent",
+  "AuditEvent"
+FROM PUBLIC;
+
 GRANT SELECT, INSERT ON TABLE
   "AmountRevision",
   "WorkflowEvent",
   "AuditEvent"
 TO letters_app;
 
--- REVOKE is idempotent. TRUNCATE is included for completeness even though it
--- normally requires ownership.
+-- Explicit, idempotent re-affirmation of the append-only rule. TRUNCATE is
+-- included for completeness even though it normally requires ownership.
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE
   "AmountRevision",
   "WorkflowEvent",

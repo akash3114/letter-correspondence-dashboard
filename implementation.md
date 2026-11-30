@@ -71,7 +71,7 @@ Implement the remaining scope in `PLAN.md` in independently verifiable phases. K
 ### Phase 2 - Append-only audit and production security
 
 1. Apply `scripts/append-only.sql` only through an approved environment setup and verify restricted `letters_app` privileges.
-2. Implement or remove documented audit redaction/truncation and define retention.
+2. Implement or remove documented audit redaction/truncation and document the approved indefinite/no-purge retention policy.
 3. Correct audit permission and actor-value behavior.
 4. Prepare production topology and hardening: host/TLS/WAF/proxy, restricted admin endpoints, security headers, CSRF/rate-limit checks, logging and health verification.
 

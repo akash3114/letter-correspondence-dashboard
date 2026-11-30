@@ -230,11 +230,16 @@ optimistic-lock checks/increments, initial-amount immutability, amount/date
 validation, same-matter workflow-document/correction checks, reference
 chronology, workflow execution, and storage/scan services are **not implemented**
 here.
-History tables are defined but **not yet append-only**: restricted application
-roles and grants belong to the later audit slice. PostgreSQL's local development
-user is an owner, not a production application role. The initial workflow and
-party data still require business validation. The storage mount health check is
-deferred to a later slice.
+History tables are defined; `scripts/append-only.sql` grants `SELECT`/`INSERT`
+and denies `UPDATE`/`DELETE`/`TRUNCATE` to the `letters_app` role, but it is a
+DBA-only step that is not applied by migrations or the container entrypoint.
+Append-only enforcement therefore still requires a DBA to apply it in each
+environment; check it with `npm run verify:append-only` against a disposable
+database. PostgreSQL's local development user is an owner, not a production
+application role. Audit viewer payloads are redacted/truncated at the viewer
+boundary while stored values are unchanged; retention is approved as indefinite
+with no purge/deletion behavior implemented. The initial workflow and party data still require
+business validation. The storage mount health check is deferred to a later slice.
 
 ## Checks
 

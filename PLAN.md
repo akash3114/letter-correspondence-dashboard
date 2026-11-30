@@ -28,7 +28,7 @@ Combined labels such as "Implemented in code / Unverified at runtime" mean both 
 | Amount revisions + audit | Partial | `lib/amount-revisions.ts:13-212` | Initial amount protected only in application code; formula provisional |
 | Dashboard, filters, export | Partial | `lib/analytics.ts:552-825`; `app/(workspace)/dashboard/page.tsx`; `app/api/export/route.ts` | Drill-down/filter contract mismatch; export permission scoped wrongly; export row cap; no reconciliation test |
 | Documents: allowlist, MIME, hash, ClamAV, quarantine, CLEAN-only download | Partial | `lib/validation/files.ts`; `lib/storage.ts:227-354`; `app/api/documents/[id]/download/route.ts:21-49` | Hardcoded 20 MiB/25 MiB vs configured 50 MiB; EICAR-only fallback; no Graph integration (local/rclone fallback is an unapproved deviation); append-only DBA script not applied by deployment |
-| Audit viewer and histories | Partial | `lib/audit.ts:139-228`; `app/(workspace)/admin/audit/page.tsx:51-74` | Documented redaction/truncation not implemented; matter audit lacks `view_audit`; retention undefined |
+| Audit viewer and histories | Partial | `lib/audit.ts:139-228`; `app/(workspace)/admin/audit/page.tsx:51-74` | Matter audit lacks `view_audit`; append-only DBA setup remains pending; retention is approved as indefinite/no purge |
 | Capacity, runtime performance, restores, security acceptance, UAT | Unverified | No load/perf/restore/UAT evidence in repo; `docs/operator-runbook.md:§4` documents manual restore only | All acceptance testing remains |
 
 ---
@@ -108,9 +108,9 @@ Combined labels such as "Implemented in code / Unverified at runtime" mean both 
 ### AC-13 — Audit shows actor, timestamp, action and old/new values: **Partial**
 
 - **Implemented in code:** `logAudit` is called from auth, user/permission, master, matter, correspondence, amount, workflow, export and download paths; the viewer renders actor, IST time, action, entity and before/after (`lib/audit.ts:18-31,139-228`; `app/(workspace)/admin/audit/page.tsx:191-222`); amount history renders old/new/reason (`app/(workspace)/claims/[id]/page.tsx:514-577`).
-- **Left:** documented redaction/truncation is **not implemented** — `docs/workflow-and-audit.md:99` claims before/after JSON is "truncated, and redacts keys matching password/secret/token/hash/authorization/cookie/API-key patterns", but `auditJsonToText` is a plain `JSON.stringify` (`lib/audit.ts:74-78`) and the viewer renders it directly (`audit/page.tsx:212-220`).
+- **Implemented:** viewer serialization now redacts sensitive keys and bounds oversized payloads (`lib/audit.ts`); stored AuditEvent JSON remains unchanged.
 - **Left (assessment baseline; superseded by §6A and the Phase 1 close-out):** the per-matter Audit tab previously relied on `view` scope only. `listMatterAudit` now requires `canAny("view_audit")` and both `view` and `view_audit` scopes; the tab uses the matter's audit scope.
-- **Left:** append-only is not enforced by deployment — `scripts/append-only.sql:1-38` is explicitly a DBA script outside migrations, and `docker/entrypoint.sh:1-9` runs only `prisma migrate deploy` and optional seed. Retention is undefined (scope §14 decision #5).
+- **Left:** append-only is not enforced by deployment — `scripts/append-only.sql` is a DBA script outside migrations, and `docker/entrypoint.sh` runs only Prisma migration/optional seed. Retention is approved as indefinite/no purge (scope §14 decision #5).
 - **Left (assessment baseline; superseded by the Phase 1 close-out):** the main audit viewer hard-coded `SUPER_ADMIN`; it now uses `canAny(user, "view_audit")` with permission-based scoping, with no hard-coded role key.
 - **Acceptance test:** audit rows include old/new values for controlled changes; sensitive keys are masked; a scoped user without `view_audit` cannot see the matter audit tab; the `/admin/audit` role guard matches the approved permission model; under the production DB role `UPDATE`/`DELETE` on history tables fail.
 
@@ -233,7 +233,7 @@ Priorities: **P0** before any go-live/security acceptance; **P1** required for f
 | 6.2 | Approved workflow/status catalogue and reopen-request semantics; implementation mechanism for the **required** completion-submission supporting document | Illustrative 12-status/16-transition seed; supporting document is required by scope §5.2 step 3 / FR-027 but is not captured at submission; only "Verify and close" has `requiresClosureDocument`; `Reopen Requested` is OPEN (`prisma/seed/masters.ts:27-40`; `transitions.ts:17-103`) | Head Office process owner |
 | 6.3 | Document repository and integration | Scope requires org-controlled OneDrive/SharePoint with a service identity and **Microsoft Graph**, subject to validation, and prefers a SharePoint library (scope §2.1, §9.2, §14 decision #2). Source has no Graph integration; the local/rclone fallback (`lib/storage.ts:61-70`) is an unapproved deviation — any alternative needs stakeholder approval | IT + Microsoft 365 admin + stakeholders |
 | 6.4 | Recovery targets (availability, RPO/RTO) | Scope recommends 99.5%, RPO 24 h, RTO 8 h; not approved (scope §8, §14 decision #4) | Business + IT |
-| 6.5 | Retention (application, documents, audit) | Undefined (scope §14 decision #5) | Legal + IT |
+| 6.5 | Retention (application, documents, audit) | **APPROVED:** indefinite retention; no automatic purge or deletion for application records, documents or audit history. | Legal + IT; approved in this session |
 | 6.6 | Accounts/password policy | 12-char minimum (`lib/auth/password.ts:3,8`), 5 failures/15 min, 30-min idle timeout (`lib/auth/policy.ts`; `prisma/seed/seed.ts:63-69`); scope §14 decision #3 also calls for breached-password controls and confirmation of the reset process, neither resolved | IT security |
 | 6.7 | Hosting/network pattern | Docker image + Compose; app bound to localhost; proxy/WAF to be supplied at host level (`docker-compose.yml`; `docs/operator-runbook.md:§1`) | IT/infra |
 | 6.8 | Allowed file types and size | Enforced 20 MiB/file, 25 MiB/letter, 10 files, incl. `.doc/.xls/.msg/.eml`; 50 MiB setting unused (`lib/validation/files.ts:3-17`; `seed.ts:70-80`) | Business + IT security |
@@ -286,9 +286,13 @@ reopen them. They grant no implementation authority beyond the stated phase.
    checked with an empty scope, and verify/close buttons still offered to the
    submitter — were approved as Phase 1 close-out work and are implemented in
    this working tree. Evidence is in `docs/phase-0-phase-1-report.md`.
+7. **6.5 — retention (approved).** Application records, uploaded documents and
+   audit history are retained indefinitely. No automatic purge or deletion
+   behavior is authorized. Backup copy retention and legal hold/restoration
+   procedures remain separately governed operational controls.
 
-All other §6 decisions (including 6.1–6.9 and 6.13–6.17) remain open unless
-explicitly approved elsewhere.
+All other §6 decisions (including 6.1–6.4, 6.6–6.9 and 6.13–6.17) remain open
+unless explicitly approved elsewhere.
 
 ---
 

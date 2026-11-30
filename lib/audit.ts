@@ -70,7 +70,12 @@ export async function queryAuditEvents(query: AuditPageQuery = {}) {
   return { rows, total };
 }
 
-/** Human-readable text for before/after audit payloads in the viewer. */
+/**
+ * Human-readable text for before/after audit payloads in the viewer. Callers
+ * pass values already sanitized by `serializeAuditPayload`; redaction and
+ * truncation are deliberately applied once at that boundary so every viewer
+ * field is covered without changing what `logAudit` persists.
+ */
 export function auditJsonToText(value: AuditJson | null | undefined): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "string") return value;
@@ -79,6 +84,33 @@ export function auditJsonToText(value: AuditJson | null | undefined): string {
 
 export type AuditJson =
   string | number | boolean | null | AuditJson[] | { [key: string]: AuditJson };
+
+const REDACTED_MARKER = "[REDACTED]";
+const TRUNCATED_MARKER = "[Truncated]";
+const TRUNCATED_OBJECT_KEY = "__truncated__";
+const MAX_STRING_LENGTH = 2_000;
+const MAX_KEYS = 100;
+const MAX_ITEMS = 100;
+const MAX_DEPTH = 12;
+
+/** Keys whose values must never reach the audit viewer. Case-insensitive. */
+const SENSITIVE_KEY_PATTERNS: readonly RegExp[] = [
+  /password/i,
+  /secret/i,
+  /token/i,
+  /hash/i,
+  /authorization/i,
+  /cookie/i,
+  /api[-_ ]?key/i,
+];
+
+function isSensitiveKey(key: string): boolean {
+  // NFKC folds fullwidth lookalikes (e.g. Ｐassword) before matching. Audit
+  // keys are developer-controlled; this is a safety net, not a guarantee
+  // against deliberately chosen homoglyph key names.
+  const normalized = key.normalize("NFKC");
+  return SENSITIVE_KEY_PATTERNS.some((pattern) => pattern.test(normalized));
+}
 
 export type AuditEventView = {
   id: string;
@@ -100,13 +132,29 @@ export type AuditListResult = {
   pageSize: number;
 };
 
-function toAuditJson(value: unknown, seen: WeakSet<object>): AuditJson {
+/**
+ * Single viewer-serialization boundary for `before`, `after` and `meta`.
+ * `logAudit` still writes the original JSONB unchanged; only the values handed
+ * to the audit viewer are redacted and bounded. Bigint/decimal, date and
+ * circular-reference handling is preserved while applying the limits.
+ */
+function toAuditJson(
+  value: unknown,
+  seen: WeakSet<object>,
+  depth = 0,
+): AuditJson {
+  if (depth >= MAX_DEPTH) return TRUNCATED_MARKER;
   if (value === null || value === undefined) return null;
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "number") {
     return Number.isFinite(value) ? value : String(value);
   }
-  if (typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    return value.length > MAX_STRING_LENGTH
+      ? `${value.slice(0, MAX_STRING_LENGTH)}${TRUNCATED_MARKER}`
+      : value;
+  }
   if (value instanceof Date) return value.toISOString();
   if (typeof value !== "object") return String(value);
   if (seen.has(value)) return "[Circular]";
@@ -114,11 +162,25 @@ function toAuditJson(value: unknown, seen: WeakSet<object>): AuditJson {
 
   let result: AuditJson;
   if (Array.isArray(value)) {
-    result = value.map((item) => toAuditJson(item, seen));
+    const items = value
+      .slice(0, MAX_ITEMS)
+      .map((item) => toAuditJson(item, seen, depth + 1));
+    if (value.length > MAX_ITEMS) items.push(TRUNCATED_MARKER);
+    result = items;
   } else {
-    const record: { [key: string]: AuditJson } = {};
-    for (const [key, item] of Object.entries(value)) {
-      record[key] = toAuditJson(item, seen);
+    // Null-prototype object: a JSONB key named "__proto__" must not invoke the
+    // inherited setter and pollute the returned view object.
+    const record = Object.create(null) as { [key: string]: AuditJson };
+    const entries = Object.entries(value);
+    for (const [key, item] of entries.slice(0, MAX_KEYS)) {
+      // Do not recurse into sensitive values at all: a secret object or array
+      // is replaced before its contents can be serialized or truncated.
+      record[key] = isSensitiveKey(key)
+        ? REDACTED_MARKER
+        : toAuditJson(item, seen, depth + 1);
+    }
+    if (entries.length > MAX_KEYS) {
+      record[TRUNCATED_OBJECT_KEY] = TRUNCATED_MARKER;
     }
     result = record;
   }
@@ -126,7 +188,11 @@ function toAuditJson(value: unknown, seen: WeakSet<object>): AuditJson {
   return result;
 }
 
-/** JSONB payloads may arrive with bigint values; serialize them as decimals. */
+/**
+ * Serialize a JSONB payload for the audit viewer. Bigints may arrive from
+ * money fields, so decimal strings are used; redaction and size bounds are
+ * applied here so `before`, `after` and `meta` all share one policy.
+ */
 function serializeAuditPayload(value: unknown): AuditJson | null {
   if (value === null || value === undefined) return null;
   return toAuditJson(value, new WeakSet<object>());

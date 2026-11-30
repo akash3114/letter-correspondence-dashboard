@@ -20,6 +20,7 @@
     "db:seed": "prisma7 db seed --config prisma7.config.ts",
     "db:contract": "prisma contract emit",
     "test:db": "vitest run --project db",
+    "verify:append-only": "node scripts/verify-append-only.mjs",
     "test:watch": "vitest --project unit",
     "dev:fixtures": "tsx --conditions=react-server scripts/dev-fixtures.ts",
     "postinstall": "prisma7 generate --config prisma7.config.ts"
