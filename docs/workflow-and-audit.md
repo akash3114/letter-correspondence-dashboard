@@ -15,30 +15,41 @@ returns only transitions where:
   permission or scope grant, with deny winning); and
 - the transition is active.
 
-The returned `WorkflowAction` carries the action key, label, and the two rule
-flags (`requiresRemarks`, `requiresClosureDocument`) so the UI can build the
-right dialog.
+The returned `WorkflowAction` carries the action key, label, and rule flags
+(`requiresRemarks`, `requiresClosureDocument`, optional
+`requiresSupportingDocument` and `approvalMode`) so the UI can build the right
+dialog. Dynamic targets and project/document-type conditions are also evaluated
+for the current user before an action is offered.
 
-`executeTransition(user, matterId, actionKey, { remarks, documentId })` runs one
+`executeTransition(user, matterId, actionKey, { remarks, documentId,
+supportDocumentId })` runs one
 `db.$transaction` and, in order:
 
 1. Re-reads the matter with `scopeWhere(user, actionKey)` so out-of-scope rows
    are invisible (not just rejected after the fact).
-2. Blocks `create`, `edit` and `upload`-style actions when the current status
+2. Refuses `verify`/`close` by the identity that last submitted a completion
+   (decision 6.10), even if that user's role or custom role later changes.
+3. Blocks `create`, `edit` and `upload`-style actions when the current status
    category is `CLOSED`.
-3. Re-checks `can()` on the matter scope and role membership in `allowedRoles`.
-4. Finds the active transition from the current status for that action key.
-5. Enforces non-empty (trimmed) remarks when required, and for a closure
-   document verifies that `documentId` exists, belongs to this matter's
-   correspondence, and has `documentType.isClosureDocument = true`.
+4. Re-checks `can()` on the matter scope and role membership in `allowedRoles`,
+   finds the active transition, and applies project/document-type conditions.
+5. Enforces non-empty (trimmed) remarks. A closure document must exist, belong
+   to this matter and be marked `isClosureDocument`. Completion submission
+   additionally requires `supportDocumentId` (or `documentId`) to be a `CLEAN`
+   document on the same matter. Dynamic approval nodes record one approval per
+   distinct identity against the latest published config version; ALL needs
+   every eligible approver, ANY/ONE need one. Until satisfied, no status change
+   is written and a `workflow.approval` audit row is appended.
 6. Claims the row with a compare-and-increment optimistic lock:
    `updateMany({ where: { id, version }, data: { version: { increment: 1 }, ... } })`
    must affect exactly one row. A zero count is retried up to three times with a
    full re-read; a persistent conflict returns a clear "reload and try again"
    message.
-7. Sets `closedAt = now` when the target category is `CLOSED`, clears it
-   otherwise, and on reopen (`CLOSED -> OPEN`) resets `ageingStartDate` to
-   today's UTC-midnight date. `updatedBy` is set to the acting user.
+7. Sets `closedAt = now` only when a matter first enters a CLOSED status. A
+   `reopen_request` that stays CLOSED retains the original closure time and
+   ageing; only the authorized `reopen` action from CLOSED to OPEN clears
+   `closedAt` and resets `ageingStartDate` to today's UTC-midnight date.
+   `updatedBy` is set to the acting user.
 8. Writes a `WorkflowEvent` with `fromStatusName`/`toStatusName` snapshots,
    remarks and document ID, plus an `AuditEvent` via `logAudit(tx, ...)` with
    action `workflow.transition`, `before: { statusId }`,
@@ -51,43 +62,59 @@ throws. Success returns `{ ok: true, toStatusId, toStatusName }`.
 
 Closed statuses are read-only for content edits. The only actions offered or
 performed from a closed status are the transitions explicitly defined there:
-`reopen` and `reopen_request` (both require remarks). Reopening clears
-`closedAt` and restarts ageing from the current UTC date. A direct POST that
-tries an `edit`/`upload`/`create` on a closed matter is rejected in the
-transaction, even if a misconfigured transition exists.
+`reopen` and `reopen_request` (both require remarks). `Reopen Requested` is
+seeded as CLOSED so a PM request keeps `closedAt` and ageing intact; only an
+authorized HO `reopen` transition clears them and restarts ageing from the
+current UTC date. A direct POST that tries an `edit`/`upload`/`create` on a
+closed matter is rejected in the transaction, even if a misconfigured
+transition exists.
 
 ### Transition matrix (from `prisma/seed/transitions.ts`)
 
-| From                                                                      | To                     | Action key       | Label                    | Roles     | Remarks | Closure doc |
-| ------------------------------------------------------------------------- | ---------------------- | ---------------- | ------------------------ | --------- | ------- | ----------- |
-| Draft                                                                     | Active/Open            | `edit`           | Activate                 | all       | no      | no          |
-| Active/Open                                                               | Completion Submitted   | `submit`         | Submit completion        | managers  | yes     | no          |
-| Completion Submitted                                                      | Under Review           | `verify`         | Start review             | reviewers | no      | no          |
-| Under Review                                                              | Clarification Required | `verify`         | Return for clarification | reviewers | yes     | no          |
-| Clarification Required                                                    | Completion Submitted   | `submit`         | Resubmit                 | managers  | yes     | no          |
-| Under Review                                                              | Verified and Closed    | `close`          | Verify and close         | reviewers | yes     | yes         |
-| Verified and Closed / Settled/Closed / Rejected/Closed / Withdrawn/Closed | Reopen Requested       | `reopen_request` | Request reopen           | managers  | yes     | no          |
-| Verified and Closed / Settled/Closed / Rejected/Closed / Withdrawn/Closed | Reopened               | `reopen`         | Reopen                   | reviewers | yes     | no          |
-| Reopen Requested                                                          | Reopened               | `reopen`         | Reopen                   | reviewers | yes     | no          |
-| Reopened                                                                  | Active/Open            | `edit`           | Continue action          | all       | no      | no          |
+| From                                                                      | To                     | Action key       | Label                    | Roles     | Remarks | Closure doc | Support doc |
+| ------------------------------------------------------------------------- | ---------------------- | ---------------- | ------------------------ | --------- | ------- | ----------- | ----------- |
+| Draft                                                                     | Active/Open            | `edit`           | Activate                 | all       | no      | no          | no          |
+| Awaiting Response                                                         | Active/Open            | `edit`           | Continue action          | all       | no      | no          | no          |
+| Active/Open                                                               | Completion Submitted   | `submit`         | Submit completion        | managers  | yes     | no          | yes         |
+| Completion Submitted                                                      | Under Review           | `verify`         | Start review             | reviewers | no      | no          | no          |
+| Under Review                                                              | Clarification Required | `verify`         | Return for clarification | reviewers | yes     | no          | no          |
+| Clarification Required                                                    | Completion Submitted   | `submit`         | Resubmit                 | managers  | yes     | no          | yes         |
+| Under Review                                                              | Verified and Closed    | `close`          | Verify and close         | reviewers | yes     | yes         | no          |
+| Verified and Closed / Settled/Closed / Rejected/Closed / Withdrawn/Closed | Reopen Requested       | `reopen_request` | Request reopen           | managers  | yes     | no          | no          |
+| Verified and Closed / Settled/Closed / Rejected/Closed / Withdrawn/Closed | Reopened               | `reopen`         | Reopen                   | reviewers | yes     | no          | no          |
+| Reopen Requested                                                          | Reopened               | `reopen`         | Reopen                   | reviewers | yes     | no          | no          |
+| Reopened                                                                  | Active/Open            | `edit`           | Continue action          | all       | no      | no          | no          |
 
 `managers` = `SUPER_ADMIN`, `PROJECT_MANAGER`; `reviewers` = `SUPER_ADMIN`,
 `HO_USER`; `all` = all three roles. The matrix is illustrative and still needs
-business sign-off. The schema cannot separately require a supporting document
-for "Submit completion"; only `requiresClosureDocument` is expressible today.
+business sign-off. `requiresSupportingDocument` is a separate flag on the
+transition and is enforced against a clean same-matter document. The seed is
+idempotent and never overwrites existing rows, so an existing database must be
+reviewed and published through `/admin/workflow` to pick up these defaults.
 A Project Manager has no `verify`/`close` permission in the seeded role
 defaults, so the permission check blocks those actions independently of the
 transition roles.
 
 ### Configuration validation
 
-`validateTransitionConfiguration(transitions, statuses)` is pure and is shown
-on `/admin/workflow` (read-only). It reports:
+`validateTransitionConfiguration(transitions, statuses)` is pure. It is shown
+on `/admin/workflow`, is re-run on every transition save, and blocks publishing
+when it reports an error:
 
 - error: an active, non-closed status has no active outgoing transition;
 - error: no active status is marked initial;
 - warning: a status used by a transition is inactive, or a closed status in use
   has no active outgoing transition.
+
+The Super Admin editors at `/admin/workflow` maintain statuses, transitions,
+ageing buckets, approval targets (system role, custom role, department or named
+user) and project/document-type conditions. Publishing creates a new immutable
+`WorkflowConfigVersion` snapshot; published rows cannot be changed or deleted
+(the migration adds a trigger), and `WorkflowEvent` status-name snapshots are
+never rewritten by later edits. Statuses already used by matters or workflow
+events cannot be renamed or change category. Custom roles and departments are
+maintained at `/admin/roles`; custom roles keep the user's stable `Role.key`
+and add persisted permissions/scopes, never `configure`.
 
 ## Audit viewer
 
@@ -139,6 +166,7 @@ audit history. No purge/deletion behavior is implemented.
 | Scope filtering and audit visibility                                   | `lib/audit.ts`                                                   | Enforced in the application                                             |
 | Optimistic lock and status/closedAt/ageing updates                     | `lib/workflow.ts` transaction                                    | Enforced in the application                                             |
 | Append-only `AmountRevision`, `WorkflowEvent`, `AuditEvent`            | `scripts/append-only.sql`                                        | **Requires DBA action** — not a migration                               |
+| Immutable published config versions                                    | Phase 3 additive migration trigger                               | Enforced in the database once the additive migration is applied         |
 | Production DB identity                                                 | `letters_app` role with `SELECT`/`INSERT` only on history tables | Connect with this role in production; provision credentials out of band |
 
 `scripts/append-only.sql` is idempotent, is not run by `prisma migrate deploy`

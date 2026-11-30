@@ -18,9 +18,9 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'49354f965f587134ebbaf5888e2681bb3ba266f5506ed32b1c7480777234fd14'>;
+  StorageHashBase<'ebeefba91299d5a79a3be900b4eb324ea02558900996a2371d5129c87651fae3'>;
 export type ExecutionHash =
-  ExecutionHashBase<'6849eeb53bd61cc867b5b3fd78f9b9737cc6490cf56c5fae0e17b0e56bedf820'>;
+  ExecutionHashBase<'842a4ea40d59a594eb5ef0bea1285f1af782b7d32d67cb3728bb80a11468ef62'>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
 
@@ -287,6 +287,75 @@ type FieldTypeOverrides = {
           readonly input: 'INCOMING' | 'OUTGOING';
         };
       };
+      readonly CustomRolePermission: {
+        readonly action: {
+          readonly output:
+            | 'view'
+            | 'create'
+            | 'edit'
+            | 'upload'
+            | 'download'
+            | 'submit'
+            | 'verify'
+            | 'approve'
+            | 'close'
+            | 'reopen'
+            | 'reopen_request'
+            | 'export'
+            | 'view_audit'
+            | 'configure';
+          readonly input:
+            | 'view'
+            | 'create'
+            | 'edit'
+            | 'upload'
+            | 'download'
+            | 'submit'
+            | 'verify'
+            | 'approve'
+            | 'close'
+            | 'reopen'
+            | 'reopen_request'
+            | 'export'
+            | 'view_audit'
+            | 'configure';
+        };
+      };
+      readonly CustomRoleScopeGrant: {
+        readonly actions: {
+          readonly output:
+            | 'view'
+            | 'create'
+            | 'edit'
+            | 'upload'
+            | 'download'
+            | 'submit'
+            | 'verify'
+            | 'approve'
+            | 'close'
+            | 'reopen'
+            | 'reopen_request'
+            | 'export'
+            | 'view_audit'
+            | 'configure';
+          readonly input:
+            | 'view'
+            | 'create'
+            | 'edit'
+            | 'upload'
+            | 'download'
+            | 'submit'
+            | 'verify'
+            | 'approve'
+            | 'close'
+            | 'reopen'
+            | 'reopen_request'
+            | 'export'
+            | 'view_audit'
+            | 'configure';
+        };
+        readonly effect: { readonly output: 'ALLOW' | 'DENY'; readonly input: 'ALLOW' | 'DENY' };
+      };
       readonly Document: {
         readonly scanStatus: {
           readonly output: 'PENDING' | 'CLEAN' | 'INFECTED' | 'FAILED';
@@ -378,6 +447,10 @@ type FieldTypeOverrides = {
             | 'view_audit'
             | 'configure';
         };
+        readonly approvalMode: {
+          readonly output: 'ALL' | 'ANY' | 'ONE';
+          readonly input: 'ALL' | 'ANY' | 'ONE';
+        };
       };
       readonly UserScopeGrant: {
         readonly actions: {
@@ -413,6 +486,18 @@ type FieldTypeOverrides = {
             | 'configure';
         };
         readonly effect: { readonly output: 'ALLOW' | 'DENY'; readonly input: 'ALLOW' | 'DENY' };
+      };
+      readonly WorkflowApprovalTarget: {
+        readonly kind: {
+          readonly output: 'SYSTEM_ROLE' | 'CUSTOM_ROLE' | 'DEPARTMENT' | 'USER';
+          readonly input: 'SYSTEM_ROLE' | 'CUSTOM_ROLE' | 'DEPARTMENT' | 'USER';
+        };
+      };
+      readonly WorkflowConfigVersion: {
+        readonly status: {
+          readonly output: 'DRAFT' | 'PUBLISHED';
+          readonly input: 'DRAFT' | 'PUBLISHED';
+        };
       };
       readonly WorkflowEvent: {
         readonly actionKey: {
@@ -482,6 +567,75 @@ type ColumnTypeOverrides = {
         readonly output: 'INCOMING' | 'OUTGOING';
         readonly input: 'INCOMING' | 'OUTGOING';
       };
+    };
+    readonly CustomRolePermission: {
+      readonly action: {
+        readonly output:
+          | 'view'
+          | 'create'
+          | 'edit'
+          | 'upload'
+          | 'download'
+          | 'submit'
+          | 'verify'
+          | 'approve'
+          | 'close'
+          | 'reopen'
+          | 'reopen_request'
+          | 'export'
+          | 'view_audit'
+          | 'configure';
+        readonly input:
+          | 'view'
+          | 'create'
+          | 'edit'
+          | 'upload'
+          | 'download'
+          | 'submit'
+          | 'verify'
+          | 'approve'
+          | 'close'
+          | 'reopen'
+          | 'reopen_request'
+          | 'export'
+          | 'view_audit'
+          | 'configure';
+      };
+    };
+    readonly CustomRoleScopeGrant: {
+      readonly actions: {
+        readonly output:
+          | 'view'
+          | 'create'
+          | 'edit'
+          | 'upload'
+          | 'download'
+          | 'submit'
+          | 'verify'
+          | 'approve'
+          | 'close'
+          | 'reopen'
+          | 'reopen_request'
+          | 'export'
+          | 'view_audit'
+          | 'configure';
+        readonly input:
+          | 'view'
+          | 'create'
+          | 'edit'
+          | 'upload'
+          | 'download'
+          | 'submit'
+          | 'verify'
+          | 'approve'
+          | 'close'
+          | 'reopen'
+          | 'reopen_request'
+          | 'export'
+          | 'view_audit'
+          | 'configure';
+      };
+      readonly effect: { readonly output: 'ALLOW' | 'DENY'; readonly input: 'ALLOW' | 'DENY' };
     };
     readonly Document: {
       readonly scanStatus: {
@@ -571,6 +725,10 @@ type ColumnTypeOverrides = {
           | 'view_audit'
           | 'configure';
       };
+      readonly approvalMode: {
+        readonly output: 'ALL' | 'ANY' | 'ONE';
+        readonly input: 'ALL' | 'ANY' | 'ONE';
+      };
     };
     readonly UserScopeGrant: {
       readonly actions: {
@@ -606,6 +764,18 @@ type ColumnTypeOverrides = {
           | 'configure';
       };
       readonly effect: { readonly output: 'ALLOW' | 'DENY'; readonly input: 'ALLOW' | 'DENY' };
+    };
+    readonly WorkflowApprovalTarget: {
+      readonly kind: {
+        readonly output: 'SYSTEM_ROLE' | 'CUSTOM_ROLE' | 'DEPARTMENT' | 'USER';
+        readonly input: 'SYSTEM_ROLE' | 'CUSTOM_ROLE' | 'DEPARTMENT' | 'USER';
+      };
+    };
+    readonly WorkflowConfigVersion: {
+      readonly status: {
+        readonly output: 'DRAFT' | 'PUBLISHED';
+        readonly input: 'DRAFT' | 'PUBLISHED';
+      };
     };
     readonly WorkflowEvent: {
       readonly actionKey: {
@@ -699,9 +869,10 @@ export namespace Models {
     id: FieldOutputTypes['public']['ClaimType']['id'];
     isActive: FieldOutputTypes['public']['ClaimType']['isActive'];
     name: FieldOutputTypes['public']['ClaimType']['name'];
+    customRoleGrants: public_CustomRoleScopeGrant[];
     matters: public_Matter[];
     scopeGrants: public_UserScopeGrant[];
-    readonly [RelationKeys]?: 'matters' | 'scopeGrants';
+    readonly [RelationKeys]?: 'customRoleGrants' | 'matters' | 'scopeGrants';
   };
   export type public_Correspondence = {
     createdAt: FieldOutputTypes['public']['Correspondence']['createdAt'];
@@ -744,6 +915,46 @@ export namespace Models {
     referencedCorrespondence: public_Correspondence;
     readonly [RelationKeys]?: 'correspondence' | 'referencedCorrespondence';
   };
+  export type public_CustomRole = {
+    id: FieldOutputTypes['public']['CustomRole']['id'];
+    isActive: FieldOutputTypes['public']['CustomRole']['isActive'];
+    key: FieldOutputTypes['public']['CustomRole']['key'];
+    name: FieldOutputTypes['public']['CustomRole']['name'];
+    approvalTargets: public_WorkflowApprovalTarget[];
+    permissions: public_CustomRolePermission[];
+    scopeGrants: public_CustomRoleScopeGrant[];
+    users: public_User[];
+    readonly [RelationKeys]?: 'approvalTargets' | 'permissions' | 'scopeGrants' | 'users';
+  };
+  export type public_CustomRolePermission = {
+    action: FieldOutputTypes['public']['CustomRolePermission']['action'];
+    roleId: FieldOutputTypes['public']['CustomRolePermission']['roleId'];
+    role: public_CustomRole;
+    readonly [RelationKeys]?: 'role';
+  };
+  export type public_CustomRoleScopeGrant = {
+    actions: FieldOutputTypes['public']['CustomRoleScopeGrant']['actions'];
+    claimTypeId: FieldOutputTypes['public']['CustomRoleScopeGrant']['claimTypeId'];
+    effect: FieldOutputTypes['public']['CustomRoleScopeGrant']['effect'];
+    entityId: FieldOutputTypes['public']['CustomRoleScopeGrant']['entityId'];
+    id: FieldOutputTypes['public']['CustomRoleScopeGrant']['id'];
+    projectId: FieldOutputTypes['public']['CustomRoleScopeGrant']['projectId'];
+    roleId: FieldOutputTypes['public']['CustomRoleScopeGrant']['roleId'];
+    claimType: public_ClaimType | null;
+    entity: public_Entity | null;
+    project: public_Project | null;
+    role: public_CustomRole;
+    readonly [RelationKeys]?: 'claimType' | 'entity' | 'project' | 'role';
+  };
+  export type public_Department = {
+    code: FieldOutputTypes['public']['Department']['code'];
+    id: FieldOutputTypes['public']['Department']['id'];
+    isActive: FieldOutputTypes['public']['Department']['isActive'];
+    name: FieldOutputTypes['public']['Department']['name'];
+    approvalTargets: public_WorkflowApprovalTarget[];
+    users: public_User[];
+    readonly [RelationKeys]?: 'approvalTargets' | 'users';
+  };
   export type public_Document = {
     correspondenceId: FieldOutputTypes['public']['Document']['correspondenceId'];
     documentTypeId: FieldOutputTypes['public']['Document']['documentTypeId'];
@@ -761,6 +972,7 @@ export namespace Models {
     correspondence: public_Correspondence;
     documentType: public_DocumentType;
     supersedesDocument: public_Document | null;
+    supportingWorkflowEvents: public_WorkflowEvent[];
     uploader: public_User;
     workflowEvents: public_WorkflowEvent[];
     readonly [RelationKeys]?:
@@ -768,6 +980,7 @@ export namespace Models {
       | 'correspondence'
       | 'documentType'
       | 'supersedesDocument'
+      | 'supportingWorkflowEvents'
       | 'uploader'
       | 'workflowEvents';
   };
@@ -777,17 +990,19 @@ export namespace Models {
     isClosureDocument: FieldOutputTypes['public']['DocumentType']['isClosureDocument'];
     name: FieldOutputTypes['public']['DocumentType']['name'];
     documents: public_Document[];
-    readonly [RelationKeys]?: 'documents';
+    workflowConditions: public_WorkflowCondition[];
+    readonly [RelationKeys]?: 'documents' | 'workflowConditions';
   };
   export type public_Entity = {
     code: FieldOutputTypes['public']['Entity']['code'];
     id: FieldOutputTypes['public']['Entity']['id'];
     isActive: FieldOutputTypes['public']['Entity']['isActive'];
     name: FieldOutputTypes['public']['Entity']['name'];
+    customRoleGrants: public_CustomRoleScopeGrant[];
     matters: public_Matter[];
     projects: public_Project[];
     scopeGrants: public_UserScopeGrant[];
-    readonly [RelationKeys]?: 'matters' | 'projects' | 'scopeGrants';
+    readonly [RelationKeys]?: 'customRoleGrants' | 'matters' | 'projects' | 'scopeGrants';
   };
   export type public_Matter = {
     ageingStartDate: FieldOutputTypes['public']['Matter']['ageingStartDate'];
@@ -831,6 +1046,7 @@ export namespace Models {
     raisedBy: public_Party;
     status: public_Status;
     updater: public_User;
+    workflowApprovals: public_WorkflowApproval[];
     workflowEvents: public_WorkflowEvent[];
     readonly [RelationKeys]?:
       | 'amountRevisions'
@@ -846,6 +1062,7 @@ export namespace Models {
       | 'raisedBy'
       | 'status'
       | 'updater'
+      | 'workflowApprovals'
       | 'workflowEvents';
   };
   export type public_Party = {
@@ -872,19 +1089,23 @@ export namespace Models {
     section: FieldOutputTypes['public']['Project']['section'];
     state: FieldOutputTypes['public']['Project']['state'];
     tollPlaza: FieldOutputTypes['public']['Project']['tollPlaza'];
+    customRoleGrants: public_CustomRoleScopeGrant[];
     entity: public_Entity;
     matters: public_Matter[];
     scopeGrants: public_UserScopeGrant[];
-    readonly [RelationKeys]?: 'entity' | 'matters' | 'scopeGrants';
+    workflowConditions: public_WorkflowCondition[];
+    readonly [RelationKeys]?:
+      'customRoleGrants' | 'entity' | 'matters' | 'scopeGrants' | 'workflowConditions';
   };
   export type public_Role = {
     id: FieldOutputTypes['public']['Role']['id'];
     key: FieldOutputTypes['public']['Role']['key'];
     name: FieldOutputTypes['public']['Role']['name'];
     allowedTransitions: public_StatusTransition[];
+    approvalTargets: public_WorkflowApprovalTarget[];
     permissions: public_RolePermission[];
     users: public_User[];
-    readonly [RelationKeys]?: 'allowedTransitions' | 'permissions' | 'users';
+    readonly [RelationKeys]?: 'allowedTransitions' | 'approvalTargets' | 'permissions' | 'users';
   };
   export type public_RolePermission = {
     action: FieldOutputTypes['public']['RolePermission']['action'];
@@ -924,17 +1145,23 @@ export namespace Models {
   };
   export type public_StatusTransition = {
     actionKey: FieldOutputTypes['public']['StatusTransition']['actionKey'];
+    approvalMode: FieldOutputTypes['public']['StatusTransition']['approvalMode'];
     fromStatusId: FieldOutputTypes['public']['StatusTransition']['fromStatusId'];
     id: FieldOutputTypes['public']['StatusTransition']['id'];
     isActive: FieldOutputTypes['public']['StatusTransition']['isActive'];
     label: FieldOutputTypes['public']['StatusTransition']['label'];
     requiresClosureDocument: FieldOutputTypes['public']['StatusTransition']['requiresClosureDocument'];
     requiresRemarks: FieldOutputTypes['public']['StatusTransition']['requiresRemarks'];
+    requiresSupportingDocument: FieldOutputTypes['public']['StatusTransition']['requiresSupportingDocument'];
     toStatusId: FieldOutputTypes['public']['StatusTransition']['toStatusId'];
     allowedRoles: public_Role[];
+    approvalTargets: public_WorkflowApprovalTarget[];
+    approvals: public_WorkflowApproval[];
+    conditions: public_WorkflowCondition[];
     fromStatus: public_Status;
     toStatus: public_Status;
-    readonly [RelationKeys]?: 'allowedRoles' | 'fromStatus' | 'toStatus';
+    readonly [RelationKeys]?:
+      'allowedRoles' | 'approvalTargets' | 'approvals' | 'conditions' | 'fromStatus' | 'toStatus';
   };
   export type public_TransitionRoles = {
     A: FieldOutputTypes['public']['TransitionRoles']['A'];
@@ -944,6 +1171,8 @@ export namespace Models {
     readonly [RelationKeys]?: 'role' | 'statusTransition';
   };
   export type public_User = {
+    customRoleId: FieldOutputTypes['public']['User']['customRoleId'];
+    departmentId: FieldOutputTypes['public']['User']['departmentId'];
     displayName: FieldOutputTypes['public']['User']['displayName'];
     email: FieldOutputTypes['public']['User']['email'];
     failedLoginCount: FieldOutputTypes['public']['User']['failedLoginCount'];
@@ -958,27 +1187,39 @@ export namespace Models {
     amountRevisions: public_AmountRevision[];
     auditEvents: public_AuditEvent[];
     correspondence: public_Correspondence[];
+    createdConfigVersions: public_WorkflowConfigVersion[];
     createdMatters: public_Matter[];
+    customRole: public_CustomRole | null;
+    department: public_Department | null;
     documents: public_Document[];
     handledMatters: public_Matter[];
+    namedApprovalTargets: public_WorkflowApprovalTarget[];
     ownedMatters: public_Matter[];
+    publishedConfigVersions: public_WorkflowConfigVersion[];
     role: public_Role;
     scopeGrants: public_UserScopeGrant[];
     sessions: public_Session[];
     updatedMatters: public_Matter[];
+    workflowApprovals: public_WorkflowApproval[];
     workflowEvents: public_WorkflowEvent[];
     readonly [RelationKeys]?:
       | 'amountRevisions'
       | 'auditEvents'
       | 'correspondence'
+      | 'createdConfigVersions'
       | 'createdMatters'
+      | 'customRole'
+      | 'department'
       | 'documents'
       | 'handledMatters'
+      | 'namedApprovalTargets'
       | 'ownedMatters'
+      | 'publishedConfigVersions'
       | 'role'
       | 'scopeGrants'
       | 'sessions'
       | 'updatedMatters'
+      | 'workflowApprovals'
       | 'workflowEvents';
   };
   export type public_UserScopeGrant = {
@@ -995,6 +1236,60 @@ export namespace Models {
     user: public_User;
     readonly [RelationKeys]?: 'claimType' | 'entity' | 'project' | 'user';
   };
+  export type public_WorkflowApproval = {
+    at: FieldOutputTypes['public']['WorkflowApproval']['at'];
+    configVersionId: FieldOutputTypes['public']['WorkflowApproval']['configVersionId'];
+    id: FieldOutputTypes['public']['WorkflowApproval']['id'];
+    matterId: FieldOutputTypes['public']['WorkflowApproval']['matterId'];
+    transitionId: FieldOutputTypes['public']['WorkflowApproval']['transitionId'];
+    userId: FieldOutputTypes['public']['WorkflowApproval']['userId'];
+    matter: public_Matter;
+    transition: public_StatusTransition;
+    user: public_User;
+    version: public_WorkflowConfigVersion;
+    readonly [RelationKeys]?: 'matter' | 'transition' | 'user' | 'version';
+  };
+  export type public_WorkflowApprovalTarget = {
+    customRoleId: FieldOutputTypes['public']['WorkflowApprovalTarget']['customRoleId'];
+    departmentId: FieldOutputTypes['public']['WorkflowApprovalTarget']['departmentId'];
+    id: FieldOutputTypes['public']['WorkflowApprovalTarget']['id'];
+    isActive: FieldOutputTypes['public']['WorkflowApprovalTarget']['isActive'];
+    kind: FieldOutputTypes['public']['WorkflowApprovalTarget']['kind'];
+    systemRoleId: FieldOutputTypes['public']['WorkflowApprovalTarget']['systemRoleId'];
+    transitionId: FieldOutputTypes['public']['WorkflowApprovalTarget']['transitionId'];
+    userId: FieldOutputTypes['public']['WorkflowApprovalTarget']['userId'];
+    customRole: public_CustomRole | null;
+    department: public_Department | null;
+    systemRole: public_Role | null;
+    transition: public_StatusTransition;
+    user: public_User | null;
+    readonly [RelationKeys]?: 'customRole' | 'department' | 'systemRole' | 'transition' | 'user';
+  };
+  export type public_WorkflowCondition = {
+    documentTypeId: FieldOutputTypes['public']['WorkflowCondition']['documentTypeId'];
+    id: FieldOutputTypes['public']['WorkflowCondition']['id'];
+    isActive: FieldOutputTypes['public']['WorkflowCondition']['isActive'];
+    projectId: FieldOutputTypes['public']['WorkflowCondition']['projectId'];
+    transitionId: FieldOutputTypes['public']['WorkflowCondition']['transitionId'];
+    documentType: public_DocumentType | null;
+    project: public_Project | null;
+    transition: public_StatusTransition;
+    readonly [RelationKeys]?: 'documentType' | 'project' | 'transition';
+  };
+  export type public_WorkflowConfigVersion = {
+    createdAt: FieldOutputTypes['public']['WorkflowConfigVersion']['createdAt'];
+    createdBy: FieldOutputTypes['public']['WorkflowConfigVersion']['createdBy'];
+    id: FieldOutputTypes['public']['WorkflowConfigVersion']['id'];
+    publishedAt: FieldOutputTypes['public']['WorkflowConfigVersion']['publishedAt'];
+    publishedBy: FieldOutputTypes['public']['WorkflowConfigVersion']['publishedBy'];
+    snapshot: FieldOutputTypes['public']['WorkflowConfigVersion']['snapshot'];
+    status: FieldOutputTypes['public']['WorkflowConfigVersion']['status'];
+    version: FieldOutputTypes['public']['WorkflowConfigVersion']['version'];
+    approvals: public_WorkflowApproval[];
+    creator: public_User;
+    publisher: public_User | null;
+    readonly [RelationKeys]?: 'approvals' | 'creator' | 'publisher';
+  };
   export type public_WorkflowEvent = {
     actionKey: FieldOutputTypes['public']['WorkflowEvent']['actionKey'];
     at: FieldOutputTypes['public']['WorkflowEvent']['at'];
@@ -1004,15 +1299,18 @@ export namespace Models {
     id: FieldOutputTypes['public']['WorkflowEvent']['id'];
     matterId: FieldOutputTypes['public']['WorkflowEvent']['matterId'];
     remarks: FieldOutputTypes['public']['WorkflowEvent']['remarks'];
+    supportDocumentId: FieldOutputTypes['public']['WorkflowEvent']['supportDocumentId'];
     toStatusId: FieldOutputTypes['public']['WorkflowEvent']['toStatusId'];
     toStatusName: FieldOutputTypes['public']['WorkflowEvent']['toStatusName'];
     userId: FieldOutputTypes['public']['WorkflowEvent']['userId'];
     document: public_Document | null;
     fromStatus: public_Status;
     matter: public_Matter;
+    supportDocument: public_Document | null;
     toStatus: public_Status;
     user: public_User;
-    readonly [RelationKeys]?: 'document' | 'fromStatus' | 'matter' | 'toStatus' | 'user';
+    readonly [RelationKeys]?:
+      'document' | 'fromStatus' | 'matter' | 'supportDocument' | 'toStatus' | 'user';
   };
 }
 
@@ -1024,6 +1322,10 @@ export declare const models: {
     ClaimType: Models.public_ClaimType;
     Correspondence: Models.public_Correspondence;
     CorrespondenceReference: Models.public_CorrespondenceReference;
+    CustomRole: Models.public_CustomRole;
+    CustomRolePermission: Models.public_CustomRolePermission;
+    CustomRoleScopeGrant: Models.public_CustomRoleScopeGrant;
+    Department: Models.public_Department;
     Document: Models.public_Document;
     DocumentType: Models.public_DocumentType;
     Entity: Models.public_Entity;
@@ -1039,6 +1341,10 @@ export declare const models: {
     TransitionRoles: Models.public_TransitionRoles;
     User: Models.public_User;
     UserScopeGrant: Models.public_UserScopeGrant;
+    WorkflowApproval: Models.public_WorkflowApproval;
+    WorkflowApprovalTarget: Models.public_WorkflowApprovalTarget;
+    WorkflowCondition: Models.public_WorkflowCondition;
+    WorkflowConfigVersion: Models.public_WorkflowConfigVersion;
     WorkflowEvent: Models.public_WorkflowEvent;
   };
 };
@@ -1548,6 +1854,251 @@ type ContractBase = Omit<
                   readonly name: 'CorrespondenceReference_referencedCorrespondenceId_matterI_fkey';
                 },
               ];
+            };
+            readonly CustomRole: {
+              columns: {
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly isActive: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', true>;
+                  };
+                  readonly many: false;
+                };
+                readonly key: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly name: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'CustomRole_key_key';
+                  readonly columns: readonly ['key'];
+                  readonly unique: true;
+                },
+              ];
+              foreignKeys: readonly [];
+            };
+            readonly CustomRolePermission: {
+              columns: {
+                readonly action: {
+                  readonly dataType: 'pg/enum';
+                  readonly codecId: 'pg/enum@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly typeName: 'Action' };
+                  readonly many: false;
+                };
+                readonly roleId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['roleId', 'action'] };
+              uniques: readonly [];
+              indexes: readonly [];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRolePermission';
+                    readonly columns: readonly ['roleId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRole';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly CustomRoleScopeGrant: {
+              columns: {
+                readonly actions: {
+                  readonly dataType: 'pg/enum';
+                  readonly codecId: 'pg/enum@1';
+                  readonly nullable: true;
+                  readonly typeParams: { readonly typeName: 'Action' };
+                  readonly many: { readonly elementNullable: true };
+                };
+                readonly claimTypeId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly effect: {
+                  readonly dataType: 'pg/enum';
+                  readonly codecId: 'pg/enum@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly typeName: 'GrantEffect' };
+                  readonly many: false;
+                };
+                readonly entityId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly projectId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly roleId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'CustomRoleScopeGrant_claimTypeId_idx';
+                  readonly columns: readonly ['claimTypeId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'CustomRoleScopeGrant_entityId_idx';
+                  readonly columns: readonly ['entityId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'CustomRoleScopeGrant_projectId_idx';
+                  readonly columns: readonly ['projectId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'CustomRoleScopeGrant_roleId_idx';
+                  readonly columns: readonly ['roleId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRoleScopeGrant';
+                    readonly columns: readonly ['roleId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRole';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRoleScopeGrant';
+                    readonly columns: readonly ['entityId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Entity';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRoleScopeGrant';
+                    readonly columns: readonly ['projectId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Project';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRoleScopeGrant';
+                    readonly columns: readonly ['claimTypeId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'ClaimType';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly Department: {
+              columns: {
+                readonly code: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly isActive: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', true>;
+                  };
+                  readonly many: false;
+                };
+                readonly name: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'Department_code_key';
+                  readonly columns: readonly ['code'];
+                  readonly unique: true;
+                },
+                {
+                  readonly name: 'Department_name_key';
+                  readonly columns: readonly ['name'];
+                  readonly unique: true;
+                },
+              ];
+              foreignKeys: readonly [];
             };
             readonly Document: {
               columns: {
@@ -2546,6 +3097,17 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly typeName: 'Action' };
                   readonly many: false;
                 };
+                readonly approvalMode: {
+                  readonly dataType: 'pg/enum';
+                  readonly codecId: 'pg/enum@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/enum@1', 'ONE'>;
+                  };
+                  readonly typeParams: { readonly typeName: 'ApprovalMode' };
+                  readonly many: false;
+                };
                 readonly fromStatusId: {
                   readonly dataType: 'pg/uuid';
                   readonly codecId: 'pg/uuid@1';
@@ -2585,6 +3147,16 @@ type ContractBase = Omit<
                   readonly many: false;
                 };
                 readonly requiresRemarks: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', false>;
+                  };
+                  readonly many: false;
+                };
+                readonly requiresSupportingDocument: {
                   readonly dataType: 'pg/bool';
                   readonly codecId: 'pg/bool@1';
                   readonly nullable: false;
@@ -2644,6 +3216,18 @@ type ContractBase = Omit<
             };
             readonly User: {
               columns: {
+                readonly customRoleId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly departmentId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly displayName: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -2729,6 +3313,16 @@ type ContractBase = Omit<
               uniques: readonly [];
               indexes: readonly [
                 {
+                  readonly name: 'User_customRoleId_idx';
+                  readonly columns: readonly ['customRoleId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'User_departmentId_idx';
+                  readonly columns: readonly ['departmentId'];
+                  readonly unique: false;
+                },
+                {
                   readonly name: 'User_roleId_idx';
                   readonly columns: readonly ['roleId'];
                   readonly unique: false;
@@ -2749,6 +3343,30 @@ type ContractBase = Omit<
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'Role';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'User';
+                    readonly columns: readonly ['departmentId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Department';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'User';
+                    readonly columns: readonly ['customRoleId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRole';
                     readonly columns: readonly ['id'];
                   };
                 },
@@ -2876,6 +3494,426 @@ type ContractBase = Omit<
                 },
               ];
             };
+            readonly WorkflowApproval: {
+              columns: {
+                readonly at: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly configVersionId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly matterId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly transitionId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly userId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'WorkflowApproval_matterId_idx';
+                  readonly columns: readonly ['matterId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'WorkflowApproval_matterId_transitionId_configVersionId_user_key';
+                  readonly columns: readonly [
+                    'matterId',
+                    'transitionId',
+                    'configVersionId',
+                    'userId',
+                  ];
+                  readonly unique: true;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApproval';
+                    readonly columns: readonly ['matterId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Matter';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApproval';
+                    readonly columns: readonly ['transitionId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'StatusTransition';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApproval';
+                    readonly columns: readonly ['configVersionId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowConfigVersion';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApproval';
+                    readonly columns: readonly ['userId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'User';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly WorkflowApprovalTarget: {
+              columns: {
+                readonly customRoleId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly departmentId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly isActive: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', true>;
+                  };
+                  readonly many: false;
+                };
+                readonly kind: {
+                  readonly dataType: 'pg/enum';
+                  readonly codecId: 'pg/enum@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly typeName: 'ApprovalTargetKind' };
+                  readonly many: false;
+                };
+                readonly systemRoleId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly transitionId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly userId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'WorkflowApprovalTarget_kind_idx';
+                  readonly columns: readonly ['kind'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'WorkflowApprovalTarget_transitionId_idx';
+                  readonly columns: readonly ['transitionId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApprovalTarget';
+                    readonly columns: readonly ['transitionId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'StatusTransition';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApprovalTarget';
+                    readonly columns: readonly ['systemRoleId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Role';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApprovalTarget';
+                    readonly columns: readonly ['customRoleId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'CustomRole';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApprovalTarget';
+                    readonly columns: readonly ['departmentId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Department';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowApprovalTarget';
+                    readonly columns: readonly ['userId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'User';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly WorkflowCondition: {
+              columns: {
+                readonly documentTypeId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly isActive: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', true>;
+                  };
+                  readonly many: false;
+                };
+                readonly projectId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly transitionId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'WorkflowCondition_transitionId_idx';
+                  readonly columns: readonly ['transitionId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowCondition';
+                    readonly columns: readonly ['transitionId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'StatusTransition';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowCondition';
+                    readonly columns: readonly ['projectId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Project';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowCondition';
+                    readonly columns: readonly ['documentTypeId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'DocumentType';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly WorkflowConfigVersion: {
+              columns: {
+                readonly createdAt: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly createdBy: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly publishedAt: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: true;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly publishedBy: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly snapshot: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly status: {
+                  readonly dataType: 'pg/enum';
+                  readonly codecId: 'pg/enum@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly typeName: 'WorkflowConfigStatus' };
+                  readonly many: false;
+                };
+                readonly version: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'WorkflowConfigVersion_version_key';
+                  readonly columns: readonly ['version'];
+                  readonly unique: true;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowConfigVersion';
+                    readonly columns: readonly ['createdBy'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'User';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowConfigVersion';
+                    readonly columns: readonly ['publishedBy'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'User';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
             readonly WorkflowEvent: {
               columns: {
                 readonly actionKey: {
@@ -2926,6 +3964,12 @@ type ContractBase = Omit<
                 readonly remarks: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly supportDocumentId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
                   readonly nullable: true;
                   readonly many: false;
                 };
@@ -2999,6 +4043,18 @@ type ContractBase = Omit<
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'WorkflowEvent';
                     readonly columns: readonly ['documentId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Document';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'WorkflowEvent';
+                    readonly columns: readonly ['supportDocumentId'];
                   };
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
@@ -3104,6 +4160,14 @@ type ContractBase = Omit<
                 'settledAmount',
               ];
             };
+            readonly ApprovalMode: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['ALL', 'ANY', 'ONE'];
+            };
+            readonly ApprovalTargetKind: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['SYSTEM_ROLE', 'CUSTOM_ROLE', 'DEPARTMENT', 'USER'];
+            };
             readonly CorrespondenceDirection: {
               readonly kind: 'valueSet';
               readonly values: readonly ['INCOMING', 'OUTGOING'];
@@ -3127,6 +4191,10 @@ type ContractBase = Omit<
             readonly StatusCategory: {
               readonly kind: 'valueSet';
               readonly values: readonly ['OPEN', 'CLOSED'];
+            };
+            readonly WorkflowConfigStatus: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['DRAFT', 'PUBLISHED'];
             };
           };
         };
@@ -3160,6 +4228,22 @@ type ContractBase = Omit<
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'CorrespondenceReference';
     };
+    readonly CustomRole: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'CustomRole';
+    };
+    readonly CustomRolePermission: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'CustomRolePermission';
+    };
+    readonly CustomRoleScopeGrant: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'CustomRoleScopeGrant';
+    };
+    readonly Department: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'Department';
+    };
     readonly Document: { readonly namespace: 'public' & NamespaceId; readonly model: 'Document' };
     readonly DocumentType: {
       readonly namespace: 'public' & NamespaceId;
@@ -3185,6 +4269,22 @@ type ContractBase = Omit<
     readonly UserScopeGrant: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'UserScopeGrant';
+    };
+    readonly WorkflowApproval: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'WorkflowApproval';
+    };
+    readonly WorkflowApprovalTarget: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'WorkflowApprovalTarget';
+    };
+    readonly WorkflowCondition: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'WorkflowCondition';
+    };
+    readonly WorkflowConfigVersion: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'WorkflowConfigVersion';
     };
     readonly WorkflowEvent: {
       readonly namespace: 'public' & NamespaceId;
@@ -3411,6 +4511,17 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
+              readonly customRoleGrants: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRoleScopeGrant';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['claimTypeId'];
+                };
+              };
               readonly matters: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -3678,6 +4789,272 @@ type ContractBase = Omit<
               };
             };
           };
+          readonly CustomRole: {
+            readonly fields: {
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly isActive: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
+              readonly key: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly name: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+            };
+            readonly relations: {
+              readonly approvalTargets: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApprovalTarget';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['customRoleId'];
+                };
+              };
+              readonly permissions: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRolePermission';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['roleId'];
+                };
+              };
+              readonly scopeGrants: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRoleScopeGrant';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['roleId'];
+                };
+              };
+              readonly users: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['customRoleId'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'CustomRole';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly id: { readonly column: 'id' };
+                readonly isActive: { readonly column: 'isActive' };
+                readonly key: { readonly column: 'key' };
+                readonly name: { readonly column: 'name' };
+              };
+            };
+          };
+          readonly CustomRolePermission: {
+            readonly fields: {
+              readonly action: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/enum@1';
+                  readonly typeParams: { readonly typeName: 'Action' };
+                };
+              };
+              readonly roleId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+            };
+            readonly relations: {
+              readonly role: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRole';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['roleId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'CustomRolePermission';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly action: { readonly column: 'action' };
+                readonly roleId: { readonly column: 'roleId' };
+              };
+            };
+          };
+          readonly CustomRoleScopeGrant: {
+            readonly fields: {
+              readonly actions: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/enum@1';
+                  readonly typeParams: { readonly typeName: 'Action' };
+                };
+                readonly many: { readonly elementNullable: true };
+              };
+              readonly claimTypeId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly effect: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/enum@1';
+                  readonly typeParams: { readonly typeName: 'GrantEffect' };
+                };
+              };
+              readonly entityId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly projectId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly roleId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+            };
+            readonly relations: {
+              readonly claimType: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'ClaimType';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['claimTypeId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly entity: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Entity';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['entityId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly project: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Project';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['projectId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly role: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRole';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['roleId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'CustomRoleScopeGrant';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly actions: { readonly column: 'actions' };
+                readonly claimTypeId: { readonly column: 'claimTypeId' };
+                readonly effect: { readonly column: 'effect' };
+                readonly entityId: { readonly column: 'entityId' };
+                readonly id: { readonly column: 'id' };
+                readonly projectId: { readonly column: 'projectId' };
+                readonly roleId: { readonly column: 'roleId' };
+              };
+            };
+          };
+          readonly Department: {
+            readonly fields: {
+              readonly code: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly isActive: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
+              readonly name: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+            };
+            readonly relations: {
+              readonly approvalTargets: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApprovalTarget';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['departmentId'];
+                };
+              };
+              readonly users: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['departmentId'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'Department';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly code: { readonly column: 'code' };
+                readonly id: { readonly column: 'id' };
+                readonly isActive: { readonly column: 'isActive' };
+                readonly name: { readonly column: 'name' };
+              };
+            };
+          };
           readonly Document: {
             readonly fields: {
               readonly correspondenceId: {
@@ -3789,6 +5166,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['id'];
                 };
               };
+              readonly supportingWorkflowEvents: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowEvent';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['supportDocumentId'];
+                };
+              };
               readonly uploader: {
                 readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
                 readonly cardinality: 'N:1';
@@ -3860,6 +5248,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['documentTypeId'];
                 };
               };
+              readonly workflowConditions: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowCondition';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['documentTypeId'];
+                };
+              };
             };
             readonly storage: {
               readonly table: 'DocumentType';
@@ -3892,6 +5291,17 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
+              readonly customRoleGrants: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRoleScopeGrant';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['entityId'];
+                };
+              };
               readonly matters: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -4207,6 +5617,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['id'];
                 };
               };
+              readonly workflowApprovals: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApproval';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['matterId'];
+                };
+              };
               readonly workflowEvents: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -4386,6 +5807,17 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
+              readonly customRoleGrants: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRoleScopeGrant';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['projectId'];
+                };
+              };
               readonly entity: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -4413,6 +5845,17 @@ type ContractBase = Omit<
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
                   readonly model: 'UserScopeGrant';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['projectId'];
+                };
+              };
+              readonly workflowConditions: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowCondition';
                 };
                 readonly cardinality: '1:N';
                 readonly on: {
@@ -4475,6 +5918,17 @@ type ContractBase = Omit<
                   readonly parentColumns: readonly ['A'];
                   readonly childColumns: readonly ['B'];
                   readonly targetColumns: readonly ['id'];
+                };
+              };
+              readonly approvalTargets: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApprovalTarget';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['systemRoleId'];
                 };
               };
               readonly permissions: {
@@ -4733,6 +6187,14 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly typeName: 'Action' };
                 };
               };
+              readonly approvalMode: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/enum@1';
+                  readonly typeParams: { readonly typeName: 'ApprovalMode' };
+                };
+              };
               readonly fromStatusId: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
@@ -4757,6 +6219,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
               };
+              readonly requiresSupportingDocument: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
               readonly toStatusId: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
@@ -4776,6 +6242,39 @@ type ContractBase = Omit<
                   readonly parentColumns: readonly ['B'];
                   readonly childColumns: readonly ['A'];
                   readonly targetColumns: readonly ['id'];
+                };
+              };
+              readonly approvalTargets: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApprovalTarget';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['transitionId'];
+                };
+              };
+              readonly approvals: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApproval';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['transitionId'];
+                };
+              };
+              readonly conditions: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowCondition';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['transitionId'];
                 };
               };
               readonly fromStatus: {
@@ -4808,12 +6307,16 @@ type ContractBase = Omit<
               readonly namespaceId: 'public';
               readonly fields: {
                 readonly actionKey: { readonly column: 'actionKey' };
+                readonly approvalMode: { readonly column: 'approvalMode' };
                 readonly fromStatusId: { readonly column: 'fromStatusId' };
                 readonly id: { readonly column: 'id' };
                 readonly isActive: { readonly column: 'isActive' };
                 readonly label: { readonly column: 'label' };
                 readonly requiresClosureDocument: { readonly column: 'requiresClosureDocument' };
                 readonly requiresRemarks: { readonly column: 'requiresRemarks' };
+                readonly requiresSupportingDocument: {
+                  readonly column: 'requiresSupportingDocument';
+                };
                 readonly toStatusId: { readonly column: 'toStatusId' };
               };
             };
@@ -4863,6 +6366,14 @@ type ContractBase = Omit<
           };
           readonly User: {
             readonly fields: {
+              readonly customRoleId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly departmentId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
               readonly displayName: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -4950,6 +6461,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['createdBy'];
                 };
               };
+              readonly createdConfigVersions: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowConfigVersion';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['createdBy'];
+                };
+              };
               readonly createdMatters: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -4959,6 +6481,30 @@ type ContractBase = Omit<
                 readonly on: {
                   readonly localFields: readonly ['id'];
                   readonly targetFields: readonly ['createdBy'];
+                };
+              };
+              readonly customRole: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRole';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['customRoleId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly department: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Department';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['departmentId'];
+                  readonly targetFields: readonly ['id'];
                 };
               };
               readonly documents: {
@@ -4983,6 +6529,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['hoHandlerUserId'];
                 };
               };
+              readonly namedApprovalTargets: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApprovalTarget';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['userId'];
+                };
+              };
               readonly ownedMatters: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -4992,6 +6549,17 @@ type ContractBase = Omit<
                 readonly on: {
                   readonly localFields: readonly ['id'];
                   readonly targetFields: readonly ['ownerUserId'];
+                };
+              };
+              readonly publishedConfigVersions: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowConfigVersion';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['publishedBy'];
                 };
               };
               readonly role: {
@@ -5036,6 +6604,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['updatedBy'];
                 };
               };
+              readonly workflowApprovals: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApproval';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['userId'];
+                };
+              };
               readonly workflowEvents: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -5052,6 +6631,8 @@ type ContractBase = Omit<
               readonly table: 'User';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly customRoleId: { readonly column: 'customRoleId' };
+                readonly departmentId: { readonly column: 'departmentId' };
                 readonly displayName: { readonly column: 'displayName' };
                 readonly email: { readonly column: 'email' };
                 readonly failedLoginCount: { readonly column: 'failedLoginCount' };
@@ -5167,6 +6748,373 @@ type ContractBase = Omit<
               };
             };
           };
+          readonly WorkflowApproval: {
+            readonly fields: {
+              readonly at: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly configVersionId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly matterId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly transitionId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly userId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+            };
+            readonly relations: {
+              readonly matter: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Matter';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['matterId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly transition: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'StatusTransition';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['transitionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly user: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['userId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly version: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowConfigVersion';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['configVersionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'WorkflowApproval';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly at: { readonly column: 'at' };
+                readonly configVersionId: { readonly column: 'configVersionId' };
+                readonly id: { readonly column: 'id' };
+                readonly matterId: { readonly column: 'matterId' };
+                readonly transitionId: { readonly column: 'transitionId' };
+                readonly userId: { readonly column: 'userId' };
+              };
+            };
+          };
+          readonly WorkflowApprovalTarget: {
+            readonly fields: {
+              readonly customRoleId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly departmentId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly isActive: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
+              readonly kind: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/enum@1';
+                  readonly typeParams: { readonly typeName: 'ApprovalTargetKind' };
+                };
+              };
+              readonly systemRoleId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly transitionId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly userId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+            };
+            readonly relations: {
+              readonly customRole: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CustomRole';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['customRoleId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly department: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Department';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['departmentId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly systemRole: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'Role' };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['systemRoleId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly transition: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'StatusTransition';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['transitionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly user: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['userId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'WorkflowApprovalTarget';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly customRoleId: { readonly column: 'customRoleId' };
+                readonly departmentId: { readonly column: 'departmentId' };
+                readonly id: { readonly column: 'id' };
+                readonly isActive: { readonly column: 'isActive' };
+                readonly kind: { readonly column: 'kind' };
+                readonly systemRoleId: { readonly column: 'systemRoleId' };
+                readonly transitionId: { readonly column: 'transitionId' };
+                readonly userId: { readonly column: 'userId' };
+              };
+            };
+          };
+          readonly WorkflowCondition: {
+            readonly fields: {
+              readonly documentTypeId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly isActive: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
+              readonly projectId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly transitionId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+            };
+            readonly relations: {
+              readonly documentType: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'DocumentType';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['documentTypeId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly project: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Project';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['projectId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly transition: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'StatusTransition';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['transitionId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'WorkflowCondition';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly documentTypeId: { readonly column: 'documentTypeId' };
+                readonly id: { readonly column: 'id' };
+                readonly isActive: { readonly column: 'isActive' };
+                readonly projectId: { readonly column: 'projectId' };
+                readonly transitionId: { readonly column: 'transitionId' };
+              };
+            };
+          };
+          readonly WorkflowConfigVersion: {
+            readonly fields: {
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly createdBy: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly publishedAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly publishedBy: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly snapshot: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
+              readonly status: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/enum@1';
+                  readonly typeParams: { readonly typeName: 'WorkflowConfigStatus' };
+                };
+              };
+              readonly version: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+            };
+            readonly relations: {
+              readonly approvals: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'WorkflowApproval';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['configVersionId'];
+                };
+              };
+              readonly creator: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['createdBy'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly publisher: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['publishedBy'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'WorkflowConfigVersion';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly createdAt: { readonly column: 'createdAt' };
+                readonly createdBy: { readonly column: 'createdBy' };
+                readonly id: { readonly column: 'id' };
+                readonly publishedAt: { readonly column: 'publishedAt' };
+                readonly publishedBy: { readonly column: 'publishedBy' };
+                readonly snapshot: { readonly column: 'snapshot' };
+                readonly status: { readonly column: 'status' };
+                readonly version: { readonly column: 'version' };
+              };
+            };
+          };
           readonly WorkflowEvent: {
             readonly fields: {
               readonly actionKey: {
@@ -5208,6 +7156,10 @@ type ContractBase = Omit<
               readonly remarks: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly supportDocumentId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
               readonly toStatusId: {
                 readonly nullable: false;
@@ -5259,6 +7211,18 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['id'];
                 };
               };
+              readonly supportDocument: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Document';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['supportDocumentId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
               readonly toStatus: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -5293,6 +7257,7 @@ type ContractBase = Omit<
                 readonly id: { readonly column: 'id' };
                 readonly matterId: { readonly column: 'matterId' };
                 readonly remarks: { readonly column: 'remarks' };
+                readonly supportDocumentId: { readonly column: 'supportDocumentId' };
                 readonly toStatusId: { readonly column: 'toStatusId' };
                 readonly toStatusName: { readonly column: 'toStatusName' };
                 readonly userId: { readonly column: 'userId' };
@@ -5411,6 +7376,30 @@ type ContractBase = Omit<
           readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
           readonly ref: {
             readonly entry: 'Correspondence';
+            readonly field: 'id';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'CustomRole';
+            readonly field: 'id';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'CustomRoleScopeGrant';
+            readonly field: 'id';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'Department';
             readonly field: 'id';
             readonly namespace: 'public';
           };
@@ -5560,6 +7549,62 @@ type ContractBase = Omit<
           readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
           readonly ref: {
             readonly entry: 'UserScopeGrant';
+            readonly field: 'id';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: {
+            readonly id: 'timestampNow';
+            readonly kind: 'generator';
+            readonly params: { readonly precision: 3 };
+          };
+          readonly ref: {
+            readonly entry: 'WorkflowApproval';
+            readonly field: 'at';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'WorkflowApproval';
+            readonly field: 'id';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'WorkflowApprovalTarget';
+            readonly field: 'id';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'WorkflowCondition';
+            readonly field: 'id';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: {
+            readonly id: 'timestampNow';
+            readonly kind: 'generator';
+            readonly params: { readonly precision: 3 };
+          };
+          readonly ref: {
+            readonly entry: 'WorkflowConfigVersion';
+            readonly field: 'createdAt';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv4'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'WorkflowConfigVersion';
             readonly field: 'id';
             readonly namespace: 'public';
           };

@@ -31,7 +31,9 @@ export const STATUSES = [
   { name: "Under Review", category: "OPEN", isInitial: false },
   { name: "Clarification Required", category: "OPEN", isInitial: false },
   { name: "Completion Submitted", category: "OPEN", isInitial: false },
-  { name: "Reopen Requested", category: "OPEN", isInitial: false },
+  // A PM's request does not reopen the matter: it stays CLOSED until an
+  // authorized HO `reopen` transition clears closure and restarts ageing.
+  { name: "Reopen Requested", category: "CLOSED", isInitial: false },
   { name: "Reopened", category: "OPEN", isInitial: false },
   { name: "Verified and Closed", category: "CLOSED", isInitial: false },
   { name: "Settled/Closed", category: "CLOSED", isInitial: false },

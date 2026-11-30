@@ -38,6 +38,17 @@ export type CurrentUser = {
     name: string;
     permissions: { action: Action }[];
   };
+  /** Phase 3 context used by dynamic workflow targets and custom role scopes. */
+  departmentId?: string | null;
+  customRoleId?: string | null;
+  systemPermissions?: { action: Action }[];
+  personalScopeGrants?: {
+    effect: "ALLOW" | "DENY";
+    entityId: string | null;
+    projectId: string | null;
+    claimTypeId: string | null;
+    actions: Action[];
+  }[];
   scopeGrants: {
     effect: "ALLOW" | "DENY";
     entityId: string | null;
@@ -194,12 +205,34 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
           email: true,
           isActive: true,
           mustChangePassword: true,
+          departmentId: true,
+          customRoleId: true,
+          department: { select: { isActive: true } },
           role: {
             select: {
               id: true,
               key: true,
               name: true,
               permissions: { select: { action: true } },
+            },
+          },
+          // Custom roles keep the stable system role identity. Their
+          // permissions and scopes are additive, never able to grant
+          // `configure`, which remains a Super Admin capability.
+          customRole: {
+            select: {
+              id: true,
+              isActive: true,
+              permissions: { select: { action: true } },
+              scopeGrants: {
+                select: {
+                  effect: true,
+                  entityId: true,
+                  projectId: true,
+                  claimTypeId: true,
+                  actions: true,
+                },
+              },
             },
           },
           scopeGrants: {
@@ -239,14 +272,42 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     return null;
   }
 
+  const customRole = session.user.customRole?.isActive
+    ? session.user.customRole
+    : null;
+  const customPermissions = (customRole?.permissions ?? []).filter(
+    (permission) => permission.action !== "configure",
+  );
+  const permissions = [...session.user.role.permissions];
+  for (const permission of customPermissions) {
+    if (
+      !permissions.some((existing) => existing.action === permission.action)
+    ) {
+      permissions.push(permission);
+    }
+  }
+  const customGrants = (customRole?.scopeGrants ?? []).map((grant) => ({
+    effect: grant.effect,
+    entityId: grant.entityId,
+    projectId: grant.projectId,
+    claimTypeId: grant.claimTypeId,
+    actions: grant.actions.filter((action) => action !== "configure"),
+  }));
+
   return {
     id: session.user.id,
     username: session.user.username,
     displayName: session.user.displayName,
     email: session.user.email,
     mustChangePassword: session.user.mustChangePassword,
-    role: session.user.role,
-    scopeGrants: session.user.scopeGrants,
+    role: { ...session.user.role, permissions },
+    systemPermissions: session.user.role.permissions,
+    departmentId: session.user.department?.isActive
+      ? session.user.departmentId
+      : null,
+    customRoleId: customRole?.id ?? null,
+    scopeGrants: [...session.user.scopeGrants, ...customGrants],
+    personalScopeGrants: session.user.scopeGrants,
   };
 }
 

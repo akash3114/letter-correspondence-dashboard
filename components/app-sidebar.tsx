@@ -40,6 +40,8 @@ const navigationGroups: { label: string; items: NavigationItem[] }[] = [
     items: [
       { href: "/admin/users", label: "Users & access", icon: Users },
       { href: "/admin/masters", label: "Master data", icon: FolderKanban },
+      { href: "/admin/workflow", label: "Workflow", icon: ClipboardList },
+      { href: "/admin/roles", label: "Roles & departments", icon: Users },
       { href: "/admin/audit", label: "Audit log", icon: ShieldCheck },
       { href: "/admin/settings", label: "Settings", icon: Settings2 },
     ],

@@ -5,14 +5,22 @@ import type {
   StatusCategory,
 } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/auth";
+import { ACTION_VALUES } from "@/lib/workflow-config";
 
 const mocks = vi.hoisted(() => {
   const tx = {
     matter: { findFirst: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
     statusTransition: { findFirst: vi.fn(), findMany: vi.fn() },
-    document: { findFirst: vi.fn() },
+    document: { findFirst: vi.fn(), findMany: vi.fn() },
     workflowEvent: { create: vi.fn(), findFirst: vi.fn() },
     auditEvent: { create: vi.fn(), findMany: vi.fn(), count: vi.fn() },
+    workflowConfigVersion: { findFirst: vi.fn() },
+    workflowApproval: {
+      upsert: vi.fn(),
+      findMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
+    user: { findMany: vi.fn() },
   };
   return {
     tx,
@@ -70,6 +78,7 @@ function matterRow(
     status: { name: string; category: StatusCategory };
     version: number;
     createdBy: string;
+    closedAt: Date | null;
     workflowEvents: { userId: string }[];
   }> = {},
 ) {
@@ -90,12 +99,23 @@ function matterRow(
 function transition(
   overrides: Partial<{
     actionKey: Action;
+    label: string;
     fromStatusId: string;
     toStatusId: string;
     fromStatus: { name: string; category: StatusCategory };
     toStatus: { id: string; name: string; category: StatusCategory };
     requiresRemarks: boolean;
     requiresClosureDocument: boolean;
+    requiresSupportingDocument: boolean;
+    approvalMode: "ALL" | "ANY" | "ONE";
+    approvalTargets: {
+      kind: "SYSTEM_ROLE" | "CUSTOM_ROLE" | "DEPARTMENT" | "USER";
+      systemRoleId: string | null;
+      customRoleId: string | null;
+      departmentId: string | null;
+      userId: string | null;
+    }[];
+    conditions: { projectId: string | null; documentTypeId: string | null }[];
     allowedRoles: { key: RoleKey }[];
   }> = {},
 ) {
@@ -107,6 +127,19 @@ function transition(
     label: "Verify and close",
     requiresRemarks: true,
     requiresClosureDocument: true,
+    requiresSupportingDocument: false,
+    approvalMode: "ONE" as const,
+    approvalTargets: [] as {
+      kind: "SYSTEM_ROLE" | "CUSTOM_ROLE" | "DEPARTMENT" | "USER";
+      systemRoleId: string | null;
+      customRoleId: string | null;
+      departmentId: string | null;
+      userId: string | null;
+    }[],
+    conditions: [] as {
+      projectId: string | null;
+      documentTypeId: string | null;
+    }[],
     isActive: true,
     fromStatus: { name: "Active/Open", category: "OPEN" as StatusCategory },
     toStatus: {
@@ -117,6 +150,66 @@ function transition(
     allowedRoles: [{ key: "PROJECT_MANAGER" as RoleKey }],
     ...overrides,
   };
+}
+
+function publishedSnapshot(...configured: ReturnType<typeof transition>[]): {
+  id: string;
+  snapshot: Record<string, unknown>;
+} {
+  const transitions = configured.length > 0 ? configured : [transition()];
+  return {
+    id: "version-1",
+    snapshot: {
+      statuses: transitions.flatMap((item) => [
+        {
+          id: item.fromStatusId,
+          name: item.fromStatus.name,
+          category: item.fromStatus.category,
+          isActive: true,
+        },
+        {
+          id: item.toStatusId,
+          name: item.toStatus.name,
+          category: item.toStatus.category,
+          isActive: true,
+        },
+      ]),
+      transitions: transitions.map((item) => ({
+        ...item,
+        allowedRoles: item.allowedRoles.map((role) => ({
+          id: `role-${role.key}`,
+          key: role.key,
+        })),
+      })),
+      targets: transitions.flatMap((item) =>
+        item.approvalTargets.map((target) => ({
+          ...target,
+          transitionId: item.id,
+          isActive: true,
+        })),
+      ),
+      conditions: transitions.flatMap((item) =>
+        item.conditions.map((condition) => ({
+          ...condition,
+          transitionId: item.id,
+          isActive: true,
+        })),
+      ),
+      roles: [
+        {
+          id: "role-pm",
+          permissions: ACTION_VALUES.map((action) => ({ action })),
+        },
+      ],
+      customRoles: [],
+    },
+  };
+}
+
+function mockPublishedActions(...items: ReturnType<typeof transition>[]) {
+  mocks.tx.workflowConfigVersion.findFirst.mockResolvedValue(
+    publishedSnapshot(...items),
+  );
 }
 
 beforeEach(() => {
@@ -133,26 +226,36 @@ beforeEach(() => {
   mocks.tx.workflowEvent.create.mockResolvedValue({});
   mocks.tx.workflowEvent.findFirst.mockResolvedValue(null);
   mocks.tx.auditEvent.create.mockResolvedValue({});
+  mocks.tx.document.findMany.mockResolvedValue([]);
+  mocks.tx.workflowConfigVersion.findFirst.mockImplementation(async () =>
+    publishedSnapshot(
+      (await mocks.tx.statusTransition.findFirst()) ?? transition(),
+    ),
+  );
+  mocks.tx.workflowApproval.upsert.mockResolvedValue({});
+  mocks.tx.workflowApproval.findMany.mockResolvedValue([]);
+  mocks.tx.workflowApproval.deleteMany.mockResolvedValue({ count: 0 });
+  mocks.tx.user.findMany.mockResolvedValue([]);
 });
 
 describe("getAvailableActions", () => {
   it("returns only active transitions allowed by role and can(), with the matter scope", async () => {
-    mocks.tx.statusTransition.findMany.mockResolvedValue([
-      {
+    mockPublishedActions(
+      transition({
         actionKey: "submit",
         label: "Submit completion",
         requiresRemarks: true,
         requiresClosureDocument: false,
-        allowedRoles: [{ key: "PROJECT_MANAGER" }],
-      },
-      {
+        allowedRoles: [{ key: "PROJECT_MANAGER" as RoleKey }],
+      }),
+      transition({
         actionKey: "verify",
         label: "Start review",
         requiresRemarks: false,
         requiresClosureDocument: false,
-        allowedRoles: [{ key: "HO_USER" }],
-      },
-    ]);
+        allowedRoles: [{ key: "HO_USER" as RoleKey }],
+      }),
+    );
     mocks.can.mockImplementation(
       (_user: CurrentUser, action: Action) => action !== "verify",
     );
@@ -167,27 +270,33 @@ describe("getAvailableActions", () => {
         requiresClosureDocument: false,
       },
     ]);
-    expect(mocks.tx.statusTransition.findMany).toHaveBeenCalledWith(
+    expect(mocks.tx.workflowConfigVersion.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { fromStatusId: "status-open", isActive: true },
+        where: { status: "PUBLISHED" },
       }),
     );
-    expect(mocks.can).toHaveBeenCalledWith(user, "submit", {
-      entityId: "entity-1",
-      projectId: "project-1",
-      claimTypeId: "type-1",
-    });
+    expect(mocks.can).toHaveBeenCalledWith(
+      expect.objectContaining({ id: user.id }),
+      "submit",
+      {
+        entityId: "entity-1",
+        projectId: "project-1",
+        claimTypeId: "type-1",
+      },
+    );
   });
 
   it("offers only reopen-style transitions from a closed status", async () => {
-    mocks.tx.statusTransition.findMany.mockResolvedValue(
-      ["reopen", "reopen_request", "edit"].map((actionKey) => ({
-        actionKey,
-        label: actionKey,
-        requiresRemarks: true,
-        requiresClosureDocument: false,
-        allowedRoles: [{ key: "PROJECT_MANAGER" }],
-      })),
+    mockPublishedActions(
+      ...(["reopen", "reopen_request", "edit"] as Action[]).map((actionKey) =>
+        transition({
+          actionKey,
+          label: actionKey,
+          requiresRemarks: true,
+          requiresClosureDocument: false,
+          allowedRoles: [{ key: "PROJECT_MANAGER" }],
+        }),
+      ),
     );
 
     const actions = await getAvailableActions(user, {
@@ -201,15 +310,38 @@ describe("getAvailableActions", () => {
     ]);
   });
 
-  it("hides verify and close controls from the completion submitter", async () => {
-    mocks.tx.statusTransition.findMany.mockResolvedValue(
-      ["submit", "verify", "close"].map((actionKey) => ({
-        actionKey,
-        label: actionKey,
-        requiresRemarks: false,
-        requiresClosureDocument: false,
+  it("uses only published rules and ignores unpublished transition edits", async () => {
+    mockPublishedActions(
+      transition({
+        actionKey: "submit",
+        label: "Submit completion",
         allowedRoles: [{ key: "PROJECT_MANAGER" }],
-      })),
+      }),
+    );
+    mocks.tx.statusTransition.findMany.mockResolvedValue([
+      transition({ actionKey: "verify", label: "Unpublished verify" }),
+    ]);
+
+    expect(
+      (await getAvailableActions(user, subject)).map(
+        (action) => action.actionKey,
+      ),
+    ).toEqual(["submit"]);
+    expect(mocks.tx.statusTransition.findMany).not.toHaveBeenCalled();
+  });
+
+  it("hides completion review controls from the submitter", async () => {
+    mockPublishedActions(
+      ...(["submit", "verify", "approve", "close"] as Action[]).map(
+        (actionKey) =>
+          transition({
+            actionKey,
+            label: actionKey,
+            requiresRemarks: false,
+            requiresClosureDocument: false,
+            allowedRoles: [{ key: "PROJECT_MANAGER" }],
+          }),
+      ),
     );
     mocks.tx.workflowEvent.findFirst.mockResolvedValue({ userId: user.id });
 
@@ -224,14 +356,16 @@ describe("getAvailableActions", () => {
   });
 
   it("keeps verify and close visible to a different actor or without a submission", async () => {
-    mocks.tx.statusTransition.findMany.mockResolvedValue(
-      ["verify", "close"].map((actionKey) => ({
-        actionKey,
-        label: actionKey,
-        requiresRemarks: false,
-        requiresClosureDocument: false,
-        allowedRoles: [{ key: "PROJECT_MANAGER" }],
-      })),
+    mockPublishedActions(
+      ...(["verify", "close"] as Action[]).map((actionKey) =>
+        transition({
+          actionKey,
+          label: actionKey,
+          requiresRemarks: false,
+          requiresClosureDocument: false,
+          allowedRoles: [{ key: "PROJECT_MANAGER" }],
+        }),
+      ),
     );
 
     mocks.tx.workflowEvent.findFirst.mockResolvedValue({
@@ -241,14 +375,14 @@ describe("getAvailableActions", () => {
       (await getAvailableActions(user, subject)).map(
         (action) => action.actionKey,
       ),
-    ).toEqual(["verify", "close"]);
+    ).toEqual(["close", "verify"]);
 
     mocks.tx.workflowEvent.findFirst.mockResolvedValue(null);
     expect(
       (await getAvailableActions(user, subject)).map(
         (action) => action.actionKey,
       ),
-    ).toEqual(["verify", "close"]);
+    ).toEqual(["close", "verify"]);
   });
 });
 
@@ -297,7 +431,11 @@ describe("executeTransition", () => {
           statusId: "status-closed",
           statusName: "Verified and Closed",
         },
-        meta: { actionKey: "close", remarks: "all clear" },
+        meta: {
+          actionKey: "close",
+          remarks: "all clear",
+          supportDocumentId: null,
+        },
       }),
     });
   });
@@ -350,8 +488,6 @@ describe("executeTransition", () => {
       ok: false,
       message: expect.stringMatching(/permission/i),
     });
-    expect(mocks.tx.statusTransition.findFirst).not.toHaveBeenCalled();
-
     mocks.can.mockReturnValue(true);
     mocks.tx.statusTransition.findFirst.mockResolvedValue(
       transition({ allowedRoles: [{ key: "HO_USER" }] }),
@@ -399,7 +535,7 @@ describe("executeTransition", () => {
     expect(mocks.tx.auditEvent.create).not.toHaveBeenCalled();
   });
 
-  it("rejects content actions on closed matters", async () => {
+  it("rejects non-reopen workflow actions on closed matters", async () => {
     mocks.tx.matter.findFirst.mockResolvedValue(
       matterRow({
         statusId: "status-closed",
@@ -408,7 +544,7 @@ describe("executeTransition", () => {
     );
     mocks.tx.statusTransition.findFirst.mockResolvedValue(
       transition({
-        actionKey: "edit",
+        actionKey: "approve",
         fromStatusId: "status-closed",
         toStatusId: "status-reopened",
         fromStatus: { name: "Verified and Closed", category: "CLOSED" },
@@ -420,7 +556,7 @@ describe("executeTransition", () => {
       }),
     );
 
-    const result = await executeTransition(user, "matter-1", "edit");
+    const result = await executeTransition(user, "matter-1", "approve");
 
     expect(result).toEqual({
       ok: false,
@@ -487,6 +623,7 @@ describe("executeTransition", () => {
       mocks.tx.statusTransition.findFirst.mockResolvedValue(
         transition({
           actionKey: "verify",
+          toStatusId: "status-review",
           requiresClosureDocument: false,
           toStatus: {
             id: "status-review",
@@ -544,6 +681,23 @@ describe("executeTransition", () => {
       expect(mocks.tx.auditEvent.create).not.toHaveBeenCalled();
     });
 
+    it("refuses dynamic approve by the last submitter without any write", async () => {
+      mocks.tx.matter.findFirst.mockResolvedValue(
+        matterRow({ workflowEvents: [{ userId: "pm-user" }] }),
+      );
+
+      const result = await executeTransition(user, "matter-1", "approve", {
+        remarks: "approved",
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        message: expect.stringMatching(/submitter/i),
+      });
+      expect(mocks.tx.matter.updateMany).not.toHaveBeenCalled();
+      expect(mocks.tx.workflowEvent.create).not.toHaveBeenCalled();
+    });
+
     it("lets a different actor verify the same transition", async () => {
       mocks.tx.matter.findFirst.mockResolvedValue(
         matterRow({ workflowEvents: [{ userId: "another-user" }] }),
@@ -551,6 +705,7 @@ describe("executeTransition", () => {
       mocks.tx.statusTransition.findFirst.mockResolvedValue(
         transition({
           actionKey: "verify",
+          toStatusId: "status-review",
           requiresClosureDocument: false,
           toStatus: {
             id: "status-review",
@@ -586,6 +741,7 @@ describe("executeTransition", () => {
       mocks.tx.statusTransition.findFirst.mockResolvedValue(
         transition({
           actionKey: "submit",
+          toStatusId: "status-submitted",
           requiresClosureDocument: false,
           toStatus: {
             id: "status-submitted",
@@ -610,6 +766,312 @@ describe("executeTransition", () => {
       });
       expect(mocks.tx.auditEvent.create).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("Phase 3 transition rules", () => {
+  it("requires a clean supporting document on the same matter for completion submission", async () => {
+    mocks.tx.statusTransition.findFirst.mockResolvedValue(
+      transition({
+        actionKey: "submit",
+        requiresClosureDocument: false,
+        requiresSupportingDocument: true,
+        toStatus: {
+          id: "status-submitted",
+          name: "Completion Submitted",
+          category: "OPEN",
+        },
+      }),
+    );
+    mocks.tx.document.findFirst.mockResolvedValue({
+      id: "support-1",
+      scanStatus: "CLEAN",
+      correspondence: { matterId: "matter-1" },
+    });
+
+    const result = await executeTransition(user, "matter-1", "submit", {
+      remarks: "completed",
+      supportDocumentId: "support-1",
+    });
+    expect(result.ok).toBe(true);
+    expect(mocks.tx.document.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: "support-1",
+        correspondence: { matterId: "matter-1" },
+      },
+      select: {
+        id: true,
+        scanStatus: true,
+        correspondence: { select: { matterId: true } },
+      },
+    });
+    expect(mocks.tx.workflowEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        documentId: null,
+        supportDocumentId: "support-1",
+      }),
+    });
+  });
+
+  it("rejects a missing or unclean supporting document", async () => {
+    mocks.tx.statusTransition.findFirst.mockResolvedValue(
+      transition({
+        actionKey: "submit",
+        requiresClosureDocument: false,
+        requiresSupportingDocument: true,
+      }),
+    );
+    expect(
+      await executeTransition(user, "matter-1", "submit", { remarks: "done" }),
+    ).toEqual({
+      ok: false,
+      message: expect.stringMatching(/supporting document/i),
+    });
+
+    mocks.tx.document.findFirst.mockResolvedValue({
+      id: "support-1",
+      scanStatus: "INFECTED",
+      correspondence: { matterId: "matter-1" },
+    });
+    expect(
+      await executeTransition(user, "matter-1", "submit", {
+        remarks: "done",
+        supportDocumentId: "support-1",
+      }),
+    ).toEqual({
+      ok: false,
+      message: expect.stringMatching(/clean document/i),
+    });
+    expect(mocks.tx.matter.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps a reopen request closed and retains ageing", async () => {
+    const closedAt = new Date("2026-01-10T10:00:00.000Z");
+    mocks.tx.matter.findFirst.mockResolvedValue(
+      matterRow({
+        statusId: "status-reopen-requested",
+        status: { name: "Reopen Requested", category: "CLOSED" },
+        closedAt,
+      }),
+    );
+    mocks.tx.statusTransition.findFirst.mockResolvedValue(
+      transition({
+        actionKey: "reopen_request",
+        requiresClosureDocument: false,
+        fromStatusId: "status-reopen-requested",
+        fromStatus: { name: "Reopen Requested", category: "CLOSED" },
+        toStatus: {
+          id: "status-reopen-requested",
+          name: "Reopen Requested",
+          category: "CLOSED",
+        },
+      }),
+    );
+
+    const result = await executeTransition(user, "matter-1", "reopen_request", {
+      remarks: "please reopen",
+    });
+    expect(result.ok).toBe(true);
+    const data = mocks.tx.matter.updateMany.mock.calls[0][0].data;
+    expect(data).not.toHaveProperty("closedAt");
+    expect(data).not.toHaveProperty("ageingStartDate");
+  });
+
+  it("enforces ALL approvals across distinct eligible users before changing status", async () => {
+    const targets = [
+      {
+        kind: "SYSTEM_ROLE" as const,
+        systemRoleId: "role-pm",
+        customRoleId: null,
+        departmentId: null,
+        userId: null,
+      },
+      {
+        kind: "USER" as const,
+        systemRoleId: null,
+        customRoleId: null,
+        departmentId: null,
+        userId: "ho-user",
+      },
+    ];
+    mocks.tx.statusTransition.findFirst.mockResolvedValue(
+      transition({
+        actionKey: "verify",
+        requiresClosureDocument: false,
+        approvalMode: "ALL",
+        approvalTargets: targets,
+        toStatus: {
+          id: "status-review",
+          name: "Under Review",
+          category: "OPEN",
+        },
+      }),
+    );
+    mocks.tx.workflowApproval.findMany
+      .mockResolvedValueOnce([{ userId: "pm-user" }])
+      .mockResolvedValueOnce([{ userId: "pm-user" }, { userId: "ho-user" }]);
+    mocks.tx.user.findMany.mockResolvedValue([
+      {
+        id: "pm-user",
+        roleId: "role-pm",
+        role: { key: "PROJECT_MANAGER" },
+        departmentId: null,
+        customRoleId: null,
+        scopeGrants: [],
+      },
+      {
+        id: "ho-user",
+        roleId: "role-pm",
+        role: { key: "PROJECT_MANAGER" },
+        departmentId: null,
+        customRoleId: null,
+        scopeGrants: [],
+      },
+    ]);
+
+    const pending = await executeTransition(user, "matter-1", "verify", {
+      remarks: "first approval",
+    });
+    expect(pending).toMatchObject({
+      ok: true,
+      pending: true,
+      approvalsRemaining: 1,
+    });
+    expect(mocks.tx.matter.updateMany).not.toHaveBeenCalled();
+    expect(mocks.tx.auditEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: "workflow.approval" }),
+      }),
+    );
+
+    const complete = await executeTransition(user, "matter-1", "verify", {
+      remarks: "second approval",
+    });
+    expect(complete.ok).toBe(true);
+    expect(complete.ok && complete.pending).toBeUndefined();
+    expect(mocks.tx.matter.updateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.tx.workflowApproval.deleteMany).toHaveBeenCalledWith({
+      where: { matterId: "matter-1", transitionId: "transition-1" },
+    });
+  });
+
+  it("does not complete an ALL approval when no eligible approver exists", async () => {
+    mocks.tx.statusTransition.findFirst.mockResolvedValue(
+      transition({
+        actionKey: "verify",
+        requiresRemarks: false,
+        requiresClosureDocument: false,
+        approvalMode: "ALL",
+        approvalTargets: [
+          {
+            kind: "DEPARTMENT",
+            systemRoleId: null,
+            customRoleId: null,
+            departmentId: "empty-department",
+            userId: null,
+          },
+        ],
+      }),
+    );
+    mocks.tx.user.findMany.mockResolvedValue([]);
+
+    expect(
+      await executeTransition(
+        { ...user, departmentId: "empty-department" },
+        "matter-1",
+        "verify",
+      ),
+    ).toEqual({
+      ok: false,
+      message: expect.stringMatching(/no eligible approvers/i),
+    });
+    expect(mocks.tx.matter.updateMany).not.toHaveBeenCalled();
+    expect(mocks.tx.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          isActive: true,
+          OR: [
+            expect.objectContaining({
+              departmentId: "empty-department",
+              department: { isActive: true },
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("requires a published version before recording dynamic approvals", async () => {
+    mocks.tx.statusTransition.findFirst.mockResolvedValue(
+      transition({
+        actionKey: "verify",
+        requiresRemarks: false,
+        requiresClosureDocument: false,
+        approvalMode: "ANY",
+        approvalTargets: [
+          {
+            kind: "SYSTEM_ROLE",
+            systemRoleId: "role-pm",
+            customRoleId: null,
+            departmentId: null,
+            userId: null,
+          },
+        ],
+      }),
+    );
+    mocks.tx.workflowConfigVersion.findFirst.mockResolvedValue(null);
+    expect(await executeTransition(user, "matter-1", "verify")).toEqual({
+      ok: false,
+      message: expect.stringMatching(/published workflow configuration/i),
+    });
+    expect(mocks.tx.workflowApproval.upsert).not.toHaveBeenCalled();
+  });
+
+  it("rejects transitions whose project condition does not match the matter", async () => {
+    mocks.tx.statusTransition.findFirst.mockResolvedValue(
+      transition({
+        conditions: [{ projectId: "other-project", documentTypeId: null }],
+      }),
+    );
+    expect(await executeTransition(user, "matter-1", "close")).toEqual({
+      ok: false,
+      message: expect.stringMatching(/does not apply/i),
+    });
+    expect(mocks.tx.matter.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("offers supporting-document metadata to the UI when configured", async () => {
+    mockPublishedActions(
+      transition({
+        actionKey: "submit",
+        label: "Submit completion",
+        requiresRemarks: true,
+        requiresClosureDocument: false,
+        requiresSupportingDocument: true,
+        approvalMode: "ALL",
+        approvalTargets: [
+          {
+            kind: "SYSTEM_ROLE",
+            systemRoleId: "role-pm",
+            customRoleId: null,
+            departmentId: null,
+            userId: null,
+          },
+        ],
+        conditions: [],
+        allowedRoles: [{ key: "PROJECT_MANAGER" }],
+      }),
+    );
+    expect(await getAvailableActions(user, subject)).toEqual([
+      {
+        actionKey: "submit",
+        label: "Submit completion",
+        requiresRemarks: true,
+        requiresClosureDocument: false,
+        requiresSupportingDocument: true,
+        approvalMode: "ALL",
+      },
+    ]);
   });
 });
 

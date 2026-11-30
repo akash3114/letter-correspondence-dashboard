@@ -28,14 +28,22 @@ export async function executeMatterTransition(
   const actionKey = rawAction as Action;
   const remarks = String(formData.get("remarks") ?? "");
   const documentId = String(formData.get("documentId") ?? "");
+  const supportDocumentId = String(formData.get("supportDocumentId") ?? "");
 
   try {
     const result = await executeTransition(user, matterId, actionKey, {
       remarks,
       documentId,
+      supportDocumentId,
     });
     if (!result.ok) return { message: result.message };
     revalidatePath(`/claims/${matterId}`);
+    if (result.pending) {
+      const remaining = result.approvalsRemaining ?? 1;
+      return {
+        message: `Approval recorded. Waiting for ${remaining} more approver${remaining === 1 ? "" : "s"}.`,
+      };
+    }
     return {};
   } catch {
     return {

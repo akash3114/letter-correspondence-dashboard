@@ -28,6 +28,22 @@
       "model": "CorrespondenceReference",
       "namespace": "public"
     },
+    "CustomRole": {
+      "model": "CustomRole",
+      "namespace": "public"
+    },
+    "CustomRolePermission": {
+      "model": "CustomRolePermission",
+      "namespace": "public"
+    },
+    "CustomRoleScopeGrant": {
+      "model": "CustomRoleScopeGrant",
+      "namespace": "public"
+    },
+    "Department": {
+      "model": "Department",
+      "namespace": "public"
+    },
     "Document": {
       "model": "Document",
       "namespace": "public"
@@ -82,6 +98,22 @@
     },
     "UserScopeGrant": {
       "model": "UserScopeGrant",
+      "namespace": "public"
+    },
+    "WorkflowApproval": {
+      "model": "WorkflowApproval",
+      "namespace": "public"
+    },
+    "WorkflowApprovalTarget": {
+      "model": "WorkflowApprovalTarget",
+      "namespace": "public"
+    },
+    "WorkflowCondition": {
+      "model": "WorkflowCondition",
+      "namespace": "public"
+    },
+    "WorkflowConfigVersion": {
+      "model": "WorkflowConfigVersion",
       "namespace": "public"
     },
     "WorkflowEvent": {
@@ -451,6 +483,21 @@
               }
             },
             "relations": {
+              "customRoleGrants": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "claimTypeId"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRoleScopeGrant",
+                  "namespace": "public"
+                }
+              },
               "matters": {
                 "cardinality": "1:N",
                 "on": {
@@ -868,6 +915,406 @@
               "table": "CorrespondenceReference"
             }
           },
+          "CustomRole": {
+            "fields": {
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "isActive": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
+              "key": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "name": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "approvalTargets": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "customRoleId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApprovalTarget",
+                  "namespace": "public"
+                }
+              },
+              "permissions": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "roleId"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRolePermission",
+                  "namespace": "public"
+                }
+              },
+              "scopeGrants": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "roleId"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRoleScopeGrant",
+                  "namespace": "public"
+                }
+              },
+              "users": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "customRoleId"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "id": {
+                  "column": "id"
+                },
+                "isActive": {
+                  "column": "isActive"
+                },
+                "key": {
+                  "column": "key"
+                },
+                "name": {
+                  "column": "name"
+                }
+              },
+              "namespaceId": "public",
+              "table": "CustomRole"
+            }
+          },
+          "CustomRolePermission": {
+            "fields": {
+              "action": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/enum@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "typeName": "Action"
+                  }
+                }
+              },
+              "roleId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "role": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "roleId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRole",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "action": {
+                  "column": "action"
+                },
+                "roleId": {
+                  "column": "roleId"
+                }
+              },
+              "namespaceId": "public",
+              "table": "CustomRolePermission"
+            }
+          },
+          "CustomRoleScopeGrant": {
+            "fields": {
+              "actions": {
+                "many": {
+                  "elementNullable": true
+                },
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/enum@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "typeName": "Action"
+                  }
+                }
+              },
+              "claimTypeId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "effect": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/enum@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "typeName": "GrantEffect"
+                  }
+                }
+              },
+              "entityId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "projectId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "roleId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "claimType": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "claimTypeId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "ClaimType",
+                  "namespace": "public"
+                }
+              },
+              "entity": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "entityId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Entity",
+                  "namespace": "public"
+                }
+              },
+              "project": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "projectId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Project",
+                  "namespace": "public"
+                }
+              },
+              "role": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "roleId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRole",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "actions": {
+                  "column": "actions"
+                },
+                "claimTypeId": {
+                  "column": "claimTypeId"
+                },
+                "effect": {
+                  "column": "effect"
+                },
+                "entityId": {
+                  "column": "entityId"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "projectId": {
+                  "column": "projectId"
+                },
+                "roleId": {
+                  "column": "roleId"
+                }
+              },
+              "namespaceId": "public",
+              "table": "CustomRoleScopeGrant"
+            }
+          },
+          "Department": {
+            "fields": {
+              "code": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "isActive": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
+              "name": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "approvalTargets": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "departmentId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApprovalTarget",
+                  "namespace": "public"
+                }
+              },
+              "users": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "departmentId"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "code": {
+                  "column": "code"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "isActive": {
+                  "column": "isActive"
+                },
+                "name": {
+                  "column": "name"
+                }
+              },
+              "namespaceId": "public",
+              "table": "Department"
+            }
+          },
           "Document": {
             "fields": {
               "correspondenceId": {
@@ -1028,6 +1475,21 @@
                   "namespace": "public"
                 }
               },
+              "supportingWorkflowEvents": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "supportDocumentId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowEvent",
+                  "namespace": "public"
+                }
+              },
               "uploader": {
                 "cardinality": "N:1",
                 "nullable": false,
@@ -1149,6 +1611,21 @@
                   "model": "Document",
                   "namespace": "public"
                 }
+              },
+              "workflowConditions": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "documentTypeId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowCondition",
+                  "namespace": "public"
+                }
               }
             },
             "storage": {
@@ -1202,6 +1679,21 @@
               }
             },
             "relations": {
+              "customRoleGrants": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "entityId"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRoleScopeGrant",
+                  "namespace": "public"
+                }
+              },
               "matters": {
                 "cardinality": "1:N",
                 "on": {
@@ -1686,6 +2178,21 @@
                   "namespace": "public"
                 }
               },
+              "workflowApprovals": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "matterId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApproval",
+                  "namespace": "public"
+                }
+              },
               "workflowEvents": {
                 "cardinality": "1:N",
                 "on": {
@@ -1993,6 +2500,21 @@
               }
             },
             "relations": {
+              "customRoleGrants": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "projectId"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRoleScopeGrant",
+                  "namespace": "public"
+                }
+              },
               "entity": {
                 "cardinality": "N:1",
                 "nullable": false,
@@ -2038,6 +2560,21 @@
                 },
                 "to": {
                   "model": "UserScopeGrant",
+                  "namespace": "public"
+                }
+              },
+              "workflowConditions": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "projectId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowCondition",
                   "namespace": "public"
                 }
               }
@@ -2135,6 +2672,21 @@
                 },
                 "to": {
                   "model": "StatusTransition",
+                  "namespace": "public"
+                }
+              },
+              "approvalTargets": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "systemRoleId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApprovalTarget",
                   "namespace": "public"
                 }
               },
@@ -2523,6 +3075,16 @@
                   }
                 }
               },
+              "approvalMode": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/enum@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "typeName": "ApprovalMode"
+                  }
+                }
+              },
               "fromStatusId": {
                 "nullable": false,
                 "type": {
@@ -2559,6 +3121,13 @@
                 }
               },
               "requiresRemarks": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
+              "requiresSupportingDocument": {
                 "nullable": false,
                 "type": {
                   "codecId": "pg/bool@1",
@@ -2602,6 +3171,51 @@
                   "namespace": "public"
                 }
               },
+              "approvalTargets": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "transitionId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApprovalTarget",
+                  "namespace": "public"
+                }
+              },
+              "approvals": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "transitionId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApproval",
+                  "namespace": "public"
+                }
+              },
+              "conditions": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "transitionId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowCondition",
+                  "namespace": "public"
+                }
+              },
               "fromStatus": {
                 "cardinality": "N:1",
                 "nullable": false,
@@ -2640,6 +3254,9 @@
                 "actionKey": {
                   "column": "actionKey"
                 },
+                "approvalMode": {
+                  "column": "approvalMode"
+                },
                 "fromStatusId": {
                   "column": "fromStatusId"
                 },
@@ -2657,6 +3274,9 @@
                 },
                 "requiresRemarks": {
                   "column": "requiresRemarks"
+                },
+                "requiresSupportingDocument": {
+                  "column": "requiresSupportingDocument"
                 },
                 "toStatusId": {
                   "column": "toStatusId"
@@ -2732,6 +3352,20 @@
           },
           "User": {
             "fields": {
+              "customRoleId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "departmentId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
               "displayName": {
                 "nullable": false,
                 "type": {
@@ -2862,6 +3496,21 @@
                   "namespace": "public"
                 }
               },
+              "createdConfigVersions": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "createdBy"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowConfigVersion",
+                  "namespace": "public"
+                }
+              },
               "createdMatters": {
                 "cardinality": "1:N",
                 "on": {
@@ -2874,6 +3523,38 @@
                 },
                 "to": {
                   "model": "Matter",
+                  "namespace": "public"
+                }
+              },
+              "customRole": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "customRoleId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRole",
+                  "namespace": "public"
+                }
+              },
+              "department": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "departmentId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Department",
                   "namespace": "public"
                 }
               },
@@ -2907,6 +3588,21 @@
                   "namespace": "public"
                 }
               },
+              "namedApprovalTargets": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "userId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApprovalTarget",
+                  "namespace": "public"
+                }
+              },
               "ownedMatters": {
                 "cardinality": "1:N",
                 "on": {
@@ -2919,6 +3615,21 @@
                 },
                 "to": {
                   "model": "Matter",
+                  "namespace": "public"
+                }
+              },
+              "publishedConfigVersions": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "publishedBy"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowConfigVersion",
                   "namespace": "public"
                 }
               },
@@ -2983,6 +3694,21 @@
                   "namespace": "public"
                 }
               },
+              "workflowApprovals": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "userId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApproval",
+                  "namespace": "public"
+                }
+              },
               "workflowEvents": {
                 "cardinality": "1:N",
                 "on": {
@@ -3001,6 +3727,12 @@
             },
             "storage": {
               "fields": {
+                "customRoleId": {
+                  "column": "customRoleId"
+                },
+                "departmentId": {
+                  "column": "departmentId"
+                },
                 "displayName": {
                   "column": "displayName"
                 },
@@ -3194,6 +3926,578 @@
               "table": "UserScopeGrant"
             }
           },
+          "WorkflowApproval": {
+            "fields": {
+              "at": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "configVersionId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "matterId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "transitionId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "userId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "matter": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "matterId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Matter",
+                  "namespace": "public"
+                }
+              },
+              "transition": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "transitionId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "StatusTransition",
+                  "namespace": "public"
+                }
+              },
+              "user": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "userId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
+              },
+              "version": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "configVersionId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowConfigVersion",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "at": {
+                  "column": "at"
+                },
+                "configVersionId": {
+                  "column": "configVersionId"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "matterId": {
+                  "column": "matterId"
+                },
+                "transitionId": {
+                  "column": "transitionId"
+                },
+                "userId": {
+                  "column": "userId"
+                }
+              },
+              "namespaceId": "public",
+              "table": "WorkflowApproval"
+            }
+          },
+          "WorkflowApprovalTarget": {
+            "fields": {
+              "customRoleId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "departmentId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "isActive": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
+              "kind": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/enum@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "typeName": "ApprovalTargetKind"
+                  }
+                }
+              },
+              "systemRoleId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "transitionId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "userId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "customRole": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "customRoleId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "CustomRole",
+                  "namespace": "public"
+                }
+              },
+              "department": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "departmentId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Department",
+                  "namespace": "public"
+                }
+              },
+              "systemRole": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "systemRoleId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Role",
+                  "namespace": "public"
+                }
+              },
+              "transition": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "transitionId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "StatusTransition",
+                  "namespace": "public"
+                }
+              },
+              "user": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "userId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "customRoleId": {
+                  "column": "customRoleId"
+                },
+                "departmentId": {
+                  "column": "departmentId"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "isActive": {
+                  "column": "isActive"
+                },
+                "kind": {
+                  "column": "kind"
+                },
+                "systemRoleId": {
+                  "column": "systemRoleId"
+                },
+                "transitionId": {
+                  "column": "transitionId"
+                },
+                "userId": {
+                  "column": "userId"
+                }
+              },
+              "namespaceId": "public",
+              "table": "WorkflowApprovalTarget"
+            }
+          },
+          "WorkflowCondition": {
+            "fields": {
+              "documentTypeId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "isActive": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
+              "projectId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "transitionId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "documentType": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "documentTypeId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "DocumentType",
+                  "namespace": "public"
+                }
+              },
+              "project": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "projectId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Project",
+                  "namespace": "public"
+                }
+              },
+              "transition": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "transitionId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "StatusTransition",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "documentTypeId": {
+                  "column": "documentTypeId"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "isActive": {
+                  "column": "isActive"
+                },
+                "projectId": {
+                  "column": "projectId"
+                },
+                "transitionId": {
+                  "column": "transitionId"
+                }
+              },
+              "namespaceId": "public",
+              "table": "WorkflowCondition"
+            }
+          },
+          "WorkflowConfigVersion": {
+            "fields": {
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "createdBy": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "publishedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "publishedBy": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "snapshot": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
+              "status": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/enum@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "typeName": "WorkflowConfigStatus"
+                  }
+                }
+              },
+              "version": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "approvals": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "configVersionId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkflowApproval",
+                  "namespace": "public"
+                }
+              },
+              "creator": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "createdBy"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
+              },
+              "publisher": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "publishedBy"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "createdAt": {
+                  "column": "createdAt"
+                },
+                "createdBy": {
+                  "column": "createdBy"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "publishedAt": {
+                  "column": "publishedAt"
+                },
+                "publishedBy": {
+                  "column": "publishedBy"
+                },
+                "snapshot": {
+                  "column": "snapshot"
+                },
+                "status": {
+                  "column": "status"
+                },
+                "version": {
+                  "column": "version"
+                }
+              },
+              "namespaceId": "public",
+              "table": "WorkflowConfigVersion"
+            }
+          },
           "WorkflowEvent": {
             "fields": {
               "actionKey": {
@@ -3255,6 +4559,13 @@
                 "nullable": true,
                 "type": {
                   "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "supportDocumentId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
                   "kind": "scalar"
                 }
               },
@@ -3329,6 +4640,22 @@
                   "namespace": "public"
                 }
               },
+              "supportDocument": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "supportDocumentId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Document",
+                  "namespace": "public"
+                }
+              },
               "toStatus": {
                 "cardinality": "N:1",
                 "nullable": false,
@@ -3388,6 +4715,9 @@
                 "remarks": {
                   "column": "remarks"
                 },
+                "supportDocumentId": {
+                  "column": "supportDocumentId"
+                },
                 "toStatusId": {
                   "column": "toStatusId"
                 },
@@ -3441,6 +4771,25 @@
               ],
               "typeName": "AmountField"
             },
+            "ApprovalMode": {
+              "kind": "postgres-enum",
+              "members": [
+                "ALL",
+                "ANY",
+                "ONE"
+              ],
+              "typeName": "ApprovalMode"
+            },
+            "ApprovalTargetKind": {
+              "kind": "postgres-enum",
+              "members": [
+                "SYSTEM_ROLE",
+                "CUSTOM_ROLE",
+                "DEPARTMENT",
+                "USER"
+              ],
+              "typeName": "ApprovalTargetKind"
+            },
             "CorrespondenceDirection": {
               "kind": "postgres-enum",
               "members": [
@@ -3493,6 +4842,14 @@
                 "CLOSED"
               ],
               "typeName": "StatusCategory"
+            },
+            "WorkflowConfigStatus": {
+              "kind": "postgres-enum",
+              "members": [
+                "DRAFT",
+                "PUBLISHED"
+              ],
+              "typeName": "WorkflowConfigStatus"
             }
           },
           "table": {
@@ -4083,6 +5440,334 @@
                 "columns": [
                   "correspondenceId",
                   "referencedCorrespondenceId"
+                ]
+              },
+              "uniques": []
+            },
+            "CustomRole": {
+              "columns": {
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "isActive": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": true
+                  },
+                  "nullable": false
+                },
+                "key": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "name": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [
+                {
+                  "columns": [
+                    "key"
+                  ],
+                  "name": "CustomRole_key_key",
+                  "unique": true
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
+            "CustomRolePermission": {
+              "columns": {
+                "action": {
+                  "codecId": "pg/enum@1",
+                  "dataType": "pg/enum",
+                  "nullable": false,
+                  "typeParams": {
+                    "typeName": "Action"
+                  },
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "Action",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "roleId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "onDelete": "cascade",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "roleId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRolePermission"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRole"
+                  }
+                }
+              ],
+              "indexes": [],
+              "primaryKey": {
+                "columns": [
+                  "roleId",
+                  "action"
+                ]
+              },
+              "uniques": []
+            },
+            "CustomRoleScopeGrant": {
+              "columns": {
+                "actions": {
+                  "codecId": "pg/enum@1",
+                  "dataType": "pg/enum",
+                  "many": {
+                    "elementNullable": true
+                  },
+                  "nullable": true,
+                  "typeParams": {
+                    "typeName": "Action"
+                  },
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "Action",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "claimTypeId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "effect": {
+                  "codecId": "pg/enum@1",
+                  "dataType": "pg/enum",
+                  "nullable": false,
+                  "typeParams": {
+                    "typeName": "GrantEffect"
+                  },
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "GrantEffect",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "entityId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "projectId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "roleId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "CustomRoleScopeGrant_roleId_idx"
+                  },
+                  "onDelete": "cascade",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "roleId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRoleScopeGrant"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRole"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "CustomRoleScopeGrant_entityId_idx"
+                  },
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "entityId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRoleScopeGrant"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Entity"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "CustomRoleScopeGrant_projectId_idx"
+                  },
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "projectId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRoleScopeGrant"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Project"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "CustomRoleScopeGrant_claimTypeId_idx"
+                  },
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "claimTypeId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRoleScopeGrant"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "ClaimType"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "claimTypeId"
+                  ],
+                  "name": "CustomRoleScopeGrant_claimTypeId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "entityId"
+                  ],
+                  "name": "CustomRoleScopeGrant_entityId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "projectId"
+                  ],
+                  "name": "CustomRoleScopeGrant_projectId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "roleId"
+                  ],
+                  "name": "CustomRoleScopeGrant_roleId_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
+            "Department": {
+              "columns": {
+                "code": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "isActive": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": true
+                  },
+                  "nullable": false
+                },
+                "name": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [
+                {
+                  "columns": [
+                    "code"
+                  ],
+                  "name": "Department_code_key",
+                  "unique": true
+                },
+                {
+                  "columns": [
+                    "name"
+                  ],
+                  "name": "Department_name_key",
+                  "unique": true
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
                 ]
               },
               "uniques": []
@@ -5316,6 +7001,24 @@
                     "plane": "storage"
                   }
                 },
+                "approvalMode": {
+                  "codecId": "pg/enum@1",
+                  "dataType": "pg/enum",
+                  "default": {
+                    "kind": "literal",
+                    "value": "ONE"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "typeName": "ApprovalMode"
+                  },
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "ApprovalMode",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
                 "fromStatusId": {
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
@@ -5350,6 +7053,15 @@
                   "nullable": false
                 },
                 "requiresRemarks": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
+                  "nullable": false
+                },
+                "requiresSupportingDocument": {
                   "codecId": "pg/bool@1",
                   "dataType": "pg/bool",
                   "default": {
@@ -5434,6 +7146,16 @@
             },
             "User": {
               "columns": {
+                "customRoleId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "departmentId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
                 "displayName": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -5529,9 +7251,65 @@
                     "namespaceId": "public",
                     "tableName": "Role"
                   }
+                },
+                {
+                  "index": {
+                    "name": "User_departmentId_idx"
+                  },
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "departmentId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "User"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Department"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "User_customRoleId_idx"
+                  },
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "customRoleId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "User"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRole"
+                  }
                 }
               ],
               "indexes": [
+                {
+                  "columns": [
+                    "customRoleId"
+                  ],
+                  "name": "User_customRoleId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "departmentId"
+                  ],
+                  "name": "User_departmentId_idx",
+                  "unique": false
+                },
                 {
                   "columns": [
                     "roleId"
@@ -5736,6 +7514,546 @@
               },
               "uniques": []
             },
+            "WorkflowApproval": {
+              "columns": {
+                "at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "configVersionId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "matterId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "transitionId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "userId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "WorkflowApproval_matterId_idx"
+                  },
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "matterId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApproval"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Matter"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "transitionId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApproval"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StatusTransition"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "configVersionId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApproval"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowConfigVersion"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "userId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApproval"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "User"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "matterId"
+                  ],
+                  "name": "WorkflowApproval_matterId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "matterId",
+                    "transitionId",
+                    "configVersionId",
+                    "userId"
+                  ],
+                  "name": "WorkflowApproval_matterId_transitionId_configVersionId_user_key",
+                  "unique": true
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
+            "WorkflowApprovalTarget": {
+              "columns": {
+                "customRoleId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "departmentId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "isActive": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": true
+                  },
+                  "nullable": false
+                },
+                "kind": {
+                  "codecId": "pg/enum@1",
+                  "dataType": "pg/enum",
+                  "nullable": false,
+                  "typeParams": {
+                    "typeName": "ApprovalTargetKind"
+                  },
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "ApprovalTargetKind",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "systemRoleId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "transitionId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "userId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "WorkflowApprovalTarget_transitionId_idx"
+                  },
+                  "onDelete": "cascade",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "transitionId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApprovalTarget"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StatusTransition"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "systemRoleId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApprovalTarget"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Role"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "customRoleId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApprovalTarget"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "CustomRole"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "departmentId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApprovalTarget"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Department"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "userId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowApprovalTarget"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "User"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "kind"
+                  ],
+                  "name": "WorkflowApprovalTarget_kind_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "transitionId"
+                  ],
+                  "name": "WorkflowApprovalTarget_transitionId_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
+            "WorkflowCondition": {
+              "columns": {
+                "documentTypeId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "isActive": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": true
+                  },
+                  "nullable": false
+                },
+                "projectId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "transitionId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "WorkflowCondition_transitionId_idx"
+                  },
+                  "onDelete": "cascade",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "transitionId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowCondition"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StatusTransition"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "projectId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowCondition"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Project"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "documentTypeId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowCondition"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "DocumentType"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "transitionId"
+                  ],
+                  "name": "WorkflowCondition_transitionId_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
+            "WorkflowConfigVersion": {
+              "columns": {
+                "createdAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "createdBy": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "publishedAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "publishedBy": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
+                "snapshot": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": false
+                },
+                "status": {
+                  "codecId": "pg/enum@1",
+                  "dataType": "pg/enum",
+                  "nullable": false,
+                  "typeParams": {
+                    "typeName": "WorkflowConfigStatus"
+                  },
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "WorkflowConfigStatus",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "version": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "createdBy"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowConfigVersion"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "User"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "publishedBy"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowConfigVersion"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "User"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "version"
+                  ],
+                  "name": "WorkflowConfigVersion_version_key",
+                  "unique": true
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
             "WorkflowEvent": {
               "columns": {
                 "actionKey": {
@@ -5792,6 +8110,11 @@
                 "remarks": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
+                  "nullable": true
+                },
+                "supportDocumentId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
                   "nullable": true
                 },
                 "toStatusId": {
@@ -5874,6 +8197,24 @@
                   "source": {
                     "columns": [
                       "documentId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkflowEvent"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Document"
+                  }
+                },
+                {
+                  "onDelete": "restrict",
+                  "onUpdate": "restrict",
+                  "source": {
+                    "columns": [
+                      "supportDocumentId"
                     ],
                     "namespaceId": "public",
                     "tableName": "WorkflowEvent"
@@ -6027,6 +8368,23 @@
                 "settledAmount"
               ]
             },
+            "ApprovalMode": {
+              "kind": "valueSet",
+              "values": [
+                "ALL",
+                "ANY",
+                "ONE"
+              ]
+            },
+            "ApprovalTargetKind": {
+              "kind": "valueSet",
+              "values": [
+                "SYSTEM_ROLE",
+                "CUSTOM_ROLE",
+                "DEPARTMENT",
+                "USER"
+              ]
+            },
             "CorrespondenceDirection": {
               "kind": "valueSet",
               "values": [
@@ -6073,6 +8431,13 @@
                 "OPEN",
                 "CLOSED"
               ]
+            },
+            "WorkflowConfigStatus": {
+              "kind": "valueSet",
+              "values": [
+                "DRAFT",
+                "PUBLISHED"
+              ]
             }
           }
         },
@@ -6080,10 +8445,10 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "49354f965f587134ebbaf5888e2681bb3ba266f5506ed32b1c7480777234fd14"
+    "storageHash": "ebeefba91299d5a79a3be900b4eb324ea02558900996a2371d5129c87651fae3"
   },
   "execution": {
-    "executionHash": "6849eeb53bd61cc867b5b3fd78f9b9737cc6490cf56c5fae0e17b0e56bedf820",
+    "executionHash": "842a4ea40d59a594eb5ef0bea1285f1af782b7d32d67cb3728bb80a11468ef62",
     "mutations": {
       "defaults": [
         {
@@ -6179,6 +8544,39 @@
           },
           "ref": {
             "entry": "Correspondence",
+            "field": "id",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "CustomRole",
+            "field": "id",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "CustomRoleScopeGrant",
+            "field": "id",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "Department",
             "field": "id",
             "namespace": "public"
           }
@@ -6374,6 +8772,78 @@
           },
           "ref": {
             "entry": "UserScopeGrant",
+            "field": "id",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "timestampNow",
+            "kind": "generator",
+            "params": {
+              "precision": 3
+            }
+          },
+          "ref": {
+            "entry": "WorkflowApproval",
+            "field": "at",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "WorkflowApproval",
+            "field": "id",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "WorkflowApprovalTarget",
+            "field": "id",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "WorkflowCondition",
+            "field": "id",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "timestampNow",
+            "kind": "generator",
+            "params": {
+              "precision": 3
+            }
+          },
+          "ref": {
+            "entry": "WorkflowConfigVersion",
+            "field": "createdAt",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "WorkflowConfigVersion",
             "field": "id",
             "namespace": "public"
           }

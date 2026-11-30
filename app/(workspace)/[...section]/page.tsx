@@ -53,16 +53,6 @@ const sections = {
       "Keep audit history append-only.",
     ],
   },
-  "admin/settings": {
-    title: "System settings",
-    description:
-      "Configure operational rules for sessions, uploads, dates, and the document store.",
-    nextSteps: [
-      "Set upload limits and allowed document types.",
-      "Configure session timeout and account lockout policies.",
-      "Review document-store and malware-scanning availability.",
-    ],
-  },
 } as const;
 
 export default function WorkspaceSectionPage({

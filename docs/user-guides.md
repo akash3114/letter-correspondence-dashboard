@@ -22,13 +22,28 @@ list is limited to your assigned entity / project / claim-type scope.
   allow/deny scope grants. Deny grants win. Use an allow grant covering all
   scopes for global access. All changes are audited.
 - **Master data** (`/admin/masters`): maintain entities, projects, parties,
-  claim types, document types, statuses, transitions, ageing buckets and
-  settings. Deactivate values rather than deleting them so history still reads.
-  After changing transitions, confirm each open status has an outgoing action.
-- **Audit log** (`/admin/audit`): review logins, permission/master changes,
-  amount revisions, exports and downloads.
-- You can perform any action, including verify/close/reopen, but you are still
-  subject to the workflow rules and audit trail.
+  claim types and document types. Deactivate values rather than deleting them so
+  history still reads.
+- **Visual workflow builder** (`/admin/workflow`): arrange status, transition,
+  approver and ONE/ALL/ANY gate tiles on the workflow map. Dragging changes only
+  presentation; the directed status/action connections define execution order.
+  Review the impact summary, save the draft layout, resolve validation messages,
+  and publish an immutable version. A status used by history cannot be renamed or
+  change category.
+- **Approval sequence:** create separate connected transition stages for “A
+  verifies, then B approves.” Use an ALL / AND gate when every eligible target must
+  approve and ANY / OR when any one eligible target is sufficient. The advanced
+  editors still expose ageing buckets, project/document conditions, and rare
+  fields that are not part of the visual map.
+- **Roles & departments** (`/admin/roles`): define custom roles and departments
+  for dynamic approval targets, and attach them to users without changing their
+  system role identity.
+- **Settings** (`/admin/settings`): edit validated operational settings.
+- **Audit log** (`/admin/audit`): review logins, permission/configuration/master
+  changes, amount revisions, approvals, exports and downloads.
+- You can perform many actions, but you remain subject to workflow rules, the
+  submitter/verifier separation (decision 6.10) and the audit trail. The identity
+  that submitted a completion cannot verify or close it, even if roles change.
 
 ## HO_USER (head office)
 
@@ -41,9 +56,9 @@ list is limited to your assigned entity / project / claim-type scope.
 - **Workflow:** submit/return for corrections, **verify and close** matters
   according to the allowed transitions shown on the matter. Only actions
   permitted for your role and the current status are offered; remarks are
-  required where the transition demands it, and a closure document may be
-  required to close. You may also reopen matters where the transition matrix
-  allows it.
+  required where the transition demands it, a clean supporting document is
+  needed to submit completion, and a closure document may be required to close.
+  You may also reopen matters where the transition matrix allows it.
 - **Amounts:** edit claimed/approved amounts only with a **mandatory reason**;
   the old value, new value, reason, your identity and time are saved in the
   amount history. Never change an amount without explaining the source.
@@ -67,5 +82,6 @@ list is limited to your assigned entity / project / claim-type scope.
 - **Closed matters are read-only:** once a matter's status is in the `CLOSED`
   category, editing details, uploading letters and changing amounts are
   rejected. Only defined reopen / request-reopen actions remain available. Use
-  "Request reopen" with remarks if you need to add information, then wait for HO
-  to reopen it.
+  "Request reopen" with remarks if you need to add information; the matter
+  stays CLOSED with its original closure time and ageing until an authorized HO
+  user reopens it.
