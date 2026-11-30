@@ -189,7 +189,7 @@ test("seeds scope masters and illustrative transitions without overwriting edits
       }),
     ).toBe(12);
     expect(await tx.ageingBucket.count()).toBe(6);
-    expect(await tx.statusTransition.count()).toBe(16);
+    expect(await tx.statusTransition.count()).toBe(17);
     expect(
       await tx.ageingBucket.findFirstOrThrow({ where: { label: "over 90" } }),
     ).toMatchObject({
@@ -214,6 +214,19 @@ test("seeds scope masters and illustrative transitions without overwriting edits
       "HO_USER",
       "SUPER_ADMIN",
     ]);
+    expect(
+      await tx.status.findUniqueOrThrow({
+        where: { name: "Reopen Requested" },
+      }),
+    ).toMatchObject({ category: "CLOSED" });
+    expect(
+      await tx.statusTransition.findFirstOrThrow({
+        where: { fromStatus: { name: "Active/Open" }, actionKey: "submit" },
+      }),
+    ).toMatchObject({
+      requiresRemarks: true,
+      requiresSupportingDocument: true,
+    });
 
     await tx.ageingBucket.update({
       where: { id: "968114a5-2269-5725-81ef-10bd016340be" },
@@ -232,6 +245,6 @@ test("seeds scope masters and illustrative transitions without overwriting edits
         })
       ).label,
     ).toBe("Edited");
-    expect(await tx.statusTransition.count()).toBe(16);
+    expect(await tx.statusTransition.count()).toBe(17);
   });
 });

@@ -157,23 +157,47 @@ Super Admin UI: `/admin/users`.
 
 ## 6. Master-data maintenance
 
-Super Admin UI: `/admin/masters` (entities, projects, parties, claim types,
-document types, statuses, transitions, ageing buckets) and `/admin/settings`.
+Super Admin UI: `/admin/masters` (entities, projects, parties, claim types and
+document types), `/admin/workflow` (visual status/transition/approval map,
+canvas layout, validation and publication), `/admin/roles` (custom roles and
+departments) and `/admin/settings`.
 
+- Use the canvas palette to add or select status, action, approver and logic
+  tiles. Node coordinates are presentation-only and are saved in a DRAFT
+  `WorkflowConfigVersion`; they do not define transition order. The directed
+  status/action connections and saved records define execution.
+- Use separate connected transitions for sequential approvals. Use an ALL / AND
+  gate for unanimous eligible approval, ANY / OR for one-of-many approval, and
+  ONE for a single explicit target. Keep legacy ONE transitions without dynamic
+  targets when their allowed system roles already define the approver.
+- Save the draft layout before publishing. Publishing validates the complete
+  graph and converts the DRAFT version into an immutable PUBLISHED snapshot.
+  Advanced editors remain available for ageing buckets, conditions, and fields
+  intentionally omitted from the compact inspector.
 - Deactivate obsolete values instead of deleting them: historical matters and
   letters must continue to render their original names. Inactive values are
   hidden from new selections but shown on history.
 - After changing statuses or transitions, verify every non-closed status still
-  has an outgoing transition and at least one initial status exists. Deactivating
-  a status still in use generates a warning.
+  has an outgoing transition and at least one initial status exists. The editor
+  re-runs these checks and publication is blocked while an error remains.
+  Deactivating a status still in use generates a warning; renaming one or
+  changing its category is rejected while matters/events refer to it.
+- Apply the additive Phase 3 Prisma 7 migration before using the workflow
+  editors or dynamic approvals. Published config versions are immutable (a
+  database trigger rejects UPDATE/DELETE); create a new version instead.
+  WorkflowEvent status-name snapshots are never rewritten.
 - Auth settings (`sessionIdleTimeoutSeconds`, `loginFailureThreshold`,
   `loginLockoutSeconds`) are read on each request; out-of-range values fail
   explicitly. A timeout change applies to existing sessions on their next
   request; expired sessions cannot be revived.
-- Keep the upload Setting aligned with the enforced limits (20 MB/file,
-  25 MB/letter, 10 files; Server Action body 26 MB).
-- Seed reference data (`prisma/seed/master-data.md`) is a baseline; party data
-  and the transition matrix require business validation before go-live.
+- The 50 MiB upload size, extension allowlist and future-date policy are
+  editable in `/admin/settings` but are not yet enforced at runtime (Phase 4).
+  The current enforcement remains 20 MB/file, 25 MB/letter, 10 files and a
+  26 MB Server Action body. Do not raise the setting beyond the enforced limit
+  without completing the Phase 4 work.
+- Seed reference data is a baseline; the seed never overwrites existing rows.
+  Party data and the transition matrix require business validation before
+  go-live, followed by an explicit publish.
 
 ## 7. Incident notes
 

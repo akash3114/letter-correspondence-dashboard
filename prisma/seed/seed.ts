@@ -123,6 +123,8 @@ export async function seedWith(
         label: transition.label,
         requiresRemarks: transition.requiresRemarks ?? false,
         requiresClosureDocument: transition.requiresClosureDocument ?? false,
+        requiresSupportingDocument:
+          transition.requiresSupportingDocument ?? false,
         allowedRoles: { connect: roles.map((role) => ({ id: role.id })) },
       },
       update: {},

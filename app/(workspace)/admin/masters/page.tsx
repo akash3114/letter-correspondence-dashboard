@@ -66,8 +66,21 @@ async function MasterData() {
         </ul>
       </section>
       <p className="text-sm text-slate-600">
-        Statuses, workflow transitions, ageing buckets and system settings are
-        not yet available here.
+        Statuses, transitions, ageing buckets and approval rules are edited in{" "}
+        <Link
+          className="font-medium text-teal-800 hover:underline"
+          href="/admin/workflow"
+        >
+          Workflow configuration
+        </Link>
+        . System settings are under{" "}
+        <Link
+          className="font-medium text-teal-800 hover:underline"
+          href="/admin/settings"
+        >
+          Settings
+        </Link>
+        .
       </p>
     </div>
   );

@@ -88,12 +88,20 @@ buckets, and illustrative transitions are also seeded. Claim codes other than
 `COS` are internal identifiers. Existing master and setting values are not
 overwritten.
 
+Phase 3 adds an **additive, unapplied** Prisma 7 migration at
+`prisma/migrations/20261130090000_phase3_workflow_configuration`. It must be
+reviewed and applied by the migration owner before the new editors or dynamic
+approval engine are used against a database. It never rewrites existing rows;
+existing configurations must be reviewed and published through the UI.
+
 The transition matrix is illustrative and requires business validation before
 workflow use. Its activate/continue actions use the `edit` permission, and
-start-review/return use `verify`; closure uses `close`. The current transition
-schema can require a closure document, but cannot separately express the
-supporting-document requirement for submitting completion. Workflow enforcement
-is not implemented yet.
+start-review/return use `verify`; closure uses `close`. Completion submission
+requires remarks plus a clean supporting document on the same matter; final
+closure requires remarks plus a designated closure document. A PM's
+"reopen request" leaves the matter CLOSED (with `closedAt` and ageing retained)
+until an authorized HO `reopen` transition clears them. Workflow enforcement is
+implemented in `lib/workflow.ts` and wired through the matter workflow panel.
 
 The seed also records the 50 MiB upload limit, file-extension allowlist, and
 future-date warning policy; enforcement belongs to the later document and
@@ -114,7 +122,10 @@ Authentication reads the following numeric `Setting` values on each request:
 explicitly. A timeout change applies to existing, unexpired sessions on their
 next authenticated request; already expired sessions cannot be revived.
 The browser cookie can persist for up to seven days, but the server enforces
-the configured idle timeout. The settings editor is part of the master screens.
+the configured idle timeout. System settings are edited at `/admin/settings`;
+workflow statuses, transitions, ageing buckets and dynamic approval rules are
+edited at `/admin/workflow`; custom roles and departments are at `/admin/roles`.
+See `docs/phase-3-report.md` for what was verified and what remains gated.
 
 Allow grants establish a user's entity/project/claim-type scope. Role
 permissions apply within any assigned scope; the grant's listed actions can
@@ -223,13 +234,11 @@ in the Edge runtime. Browser-safe generated enums and types are available from
   Workflow events store `fromStatusName` and `toStatusName` snapshots.
 
 Database sessions, login/logout, password lockout and change, role permissions,
-scope grants, and the authorization helper are implemented. Authorization is
-not yet wired into matter queries because those feature paths have not been
-implemented. Matter numbering, scope-filtered business queries,
-optimistic-lock checks/increments, initial-amount immutability, amount/date
-validation, same-matter workflow-document/correction checks, reference
-chronology, workflow execution, and storage/scan services are **not implemented**
-here.
+scope grants, the authorization helper, scope-filtered matter queries, matter
+numbering, optimistic-lock workflow execution, amount revisions and
+storage/scan services are implemented in code. Authorization is applied in the
+matter, export, download and audit paths. Workflow events store status-name
+snapshots; later configuration edits do not rewrite historical events.
 History tables are defined; `scripts/append-only.sql` grants `SELECT`/`INSERT`
 and denies `UPDATE`/`DELETE`/`TRUNCATE` to the `letters_app` role, but it is a
 DBA-only step that is not applied by migrations or the container entrypoint.

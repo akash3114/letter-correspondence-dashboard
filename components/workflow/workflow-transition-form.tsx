@@ -16,7 +16,9 @@ export function WorkflowTransitionForm({
   label,
   matterId,
   requiresClosureDocument,
+  requiresSupportingDocument = false,
   requiresRemarks,
+  supportingDocuments = [],
 }: {
   actionKey: Action;
   closureDocuments?: { id: string; label: string }[];
@@ -24,6 +26,8 @@ export function WorkflowTransitionForm({
   matterId: string;
   requiresClosureDocument: boolean;
   requiresRemarks: boolean;
+  requiresSupportingDocument?: boolean;
+  supportingDocuments?: { id: string; label: string }[];
 }) {
   const [state, formAction, pending] = useActionState(
     (previous: WorkflowFormState, formData: FormData) =>
@@ -71,6 +75,32 @@ export function WorkflowTransitionForm({
               Select a closure document
             </option>
             {closureDocuments.map((document) => (
+              <option key={document.id} value={document.id}>
+                {document.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {requiresSupportingDocument && (
+        <div>
+          <label
+            className="block text-sm font-medium text-slate-800"
+            htmlFor={`support-${actionKey}`}
+          >
+            Supporting document <span aria-hidden="true">*</span>
+          </label>
+          <select
+            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            defaultValue=""
+            id={`support-${actionKey}`}
+            name="supportDocumentId"
+            required
+          >
+            <option disabled value="">
+              Select a clean document on this claim
+            </option>
+            {supportingDocuments.map((document) => (
               <option key={document.id} value={document.id}>
                 {document.label}
               </option>

@@ -43,12 +43,20 @@ export async function WorkflowPanel({ matterId }: { matterId: string }) {
     closedAt: matter.closedAt,
   };
 
-  const [actions, documents, history] = await Promise.all([
+  const [actions, documents, supportDocuments, history] = await Promise.all([
     getAvailableActions(user, subject),
     db.document.findMany({
       where: {
         correspondence: { matterId },
         documentType: { isClosureDocument: true },
+      },
+      orderBy: { uploadedAt: "desc" },
+      select: { id: true, originalName: true },
+    }),
+    db.document.findMany({
+      where: {
+        correspondence: { matterId },
+        scanStatus: "CLEAN",
       },
       orderBy: { uploadedAt: "desc" },
       select: { id: true, originalName: true },
@@ -69,6 +77,10 @@ export async function WorkflowPanel({ matterId }: { matterId: string }) {
   ]);
 
   const closureDocuments = documents.map((document) => ({
+    id: document.id,
+    label: document.originalName,
+  }));
+  const supportingDocuments = supportDocuments.map((document) => ({
     id: document.id,
     label: document.originalName,
   }));
@@ -97,7 +109,9 @@ export async function WorkflowPanel({ matterId }: { matterId: string }) {
                 label={action.label}
                 matterId={matter.id}
                 requiresClosureDocument={action.requiresClosureDocument}
+                requiresSupportingDocument={action.requiresSupportingDocument}
                 requiresRemarks={action.requiresRemarks}
+                supportingDocuments={supportingDocuments}
               />
             ))}
           </div>

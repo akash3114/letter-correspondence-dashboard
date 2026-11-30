@@ -8,6 +8,7 @@ type Transition = {
   roles: RoleKey[];
   requiresRemarks?: boolean;
   requiresClosureDocument?: boolean;
+  requiresSupportingDocument?: boolean;
 };
 
 const managers: RoleKey[] = ["SUPER_ADMIN", "PROJECT_MANAGER"];
@@ -23,12 +24,20 @@ export const TRANSITIONS: Transition[] = [
     roles: allRoles,
   },
   {
+    from: "Awaiting Response",
+    to: "Active/Open",
+    actionKey: "edit",
+    label: "Continue action",
+    roles: allRoles,
+  },
+  {
     from: "Active/Open",
     to: "Completion Submitted",
     actionKey: "submit",
     label: "Submit completion",
     roles: managers,
     requiresRemarks: true,
+    requiresSupportingDocument: true,
   },
   {
     from: "Completion Submitted",
@@ -52,6 +61,7 @@ export const TRANSITIONS: Transition[] = [
     label: "Resubmit",
     roles: managers,
     requiresRemarks: true,
+    requiresSupportingDocument: true,
   },
   {
     from: "Under Review",
