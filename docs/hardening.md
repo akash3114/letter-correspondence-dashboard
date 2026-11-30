@@ -1,8 +1,10 @@
 # Security hardening checklist
 
-Status legend: **Implemented** · **In progress** · **Planned**. This is an
-OWASP-style review of the controls that are actually delivered or being wired
-up in Phase 5. It is not a claim of full compliance.
+Status legend: **Implemented** · **In progress** · **Planned** · **Requires DBA
+action**. This is an OWASP-style review of the controls actually delivered in
+this repository. It is not a claim of full compliance or of a deployed
+production environment; host-level TLS/WAF/proxy controls are documented, not
+provisioned here.
 
 ## 1. Authentication — Implemented
 
@@ -105,12 +107,25 @@ performance/architecture decision first. See the bundled Next.js
 - `AmountRevision` stores old/new values **and a mandatory reason**;
   `WorkflowEvent` stores status snapshots and remarks. Amount changes must never
   be silent.
-- **Append-only enforcement is In progress**: `scripts/append-only.sql` grants
-  `SELECT`/`INSERT` and revokes `UPDATE`/`DELETE`/`TRUNCATE` on
-  `AmountRevision`, `WorkflowEvent` and `AuditEvent` for the `letters_app` role.
-  It is a DBA script (not a Prisma migration) and must be applied in each
-  environment with the app connecting as that role. Until then, history is
-  application-enforced only.
+- **Viewer redaction — Implemented.** `lib/audit.ts` sanitizes `before`, `after`
+  and `meta` at one viewer-serialization boundary: keys matching
+  password/secret/token/hash/authorization/cookie/API-key patterns (case
+  insensitive) become `[REDACTED]`, and long strings, large collections and deep
+  nesting are marked `[Truncated]`. Stored JSONB is unchanged; callers must
+  still avoid writing secrets into audit events.
+- **Append-only enforcement — Requires DBA action.** `scripts/append-only.sql`
+  grants `SELECT`/`INSERT` and revokes `UPDATE`/`DELETE`/`TRUNCATE` (including
+  from `PUBLIC`) on `AmountRevision`, `WorkflowEvent` and `AuditEvent` for the
+  `letters_app` role. It is a DBA script, **not** a Prisma migration and not run
+  by the app entrypoint. Prisma migrations remain owned by the migration role;
+  the history tables must not be owned by `letters_app` or inherited from a
+  privileged role. Apply the script in each environment, then connect the app
+  as `letters_app`. `npm run verify:append-only` re-checks this on a disposable
+  isolated database. Until then, history is application-enforced only.
+- **Retention — Approved: indefinite/no purge.** Decision 6.5 is approved for
+  application records, uploaded documents, and audit history. No automatic
+  purge or deletion job is configured. Backups and document-store availability
+  remain governed separately by recovery/retention operations.
 
 ## 7. Rate limiting — Partial
 
@@ -150,3 +165,20 @@ known dependency blocker.
 7. Seeded workflow/party data and transition rules still need business sign-off.
 8. Multi-instance deployments need a shared
    `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` and consistent env/secret management.
+
+## 10. Production topology evidence (source/config only)
+
+The committed `docker-compose.yml` keeps both backend services off the public
+network: `db` publishes only to `127.0.0.1:${POSTGRES_PORT:-5432}` for local
+development, `clamav` publishes no ports at all, and `app` publishes only to
+`127.0.0.1:${APP_PORT:-3000}`. A TLS-terminating reverse proxy/WAF is a
+host-level deployment responsibility (operator runbook §1); no proxy, TLS, WAF,
+ClamAV or database deployment is performed by this repository or this phase.
+Security headers are delivered in `next.config.ts` (§5) and the login lockout
+bounds authentication abuse (§1); a general rate limiter remains Planned (§7).
+
+Secret handling for the audit path: `letters_app` credentials and any
+`NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` are supplied by the deployment secret
+manager, never committed in `.env`, `.env.example` or compose. Sensitive keys
+in audit payloads are masked in the viewer (§6), but that is a viewer safety
+net, not permission to log secrets.

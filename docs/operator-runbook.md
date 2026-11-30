@@ -22,16 +22,44 @@ below use a shell on that VM. Local Windows development steps are in `README.md`
    docker compose logs -f app
    ```
 
-   On start the app runs `prisma migrate deploy`, then seeds only when
-   `RUN_SEED=true`, then starts the server. Leave `RUN_SEED=false` for upgrades.
+   On start the app runs `prisma7 migrate deploy` (Prisma migrations are owned
+   by the migration role), then seeds only when `RUN_SEED=true`, then starts
+   the server. Leave `RUN_SEED=false` for upgrades. The entrypoint does **not**
+   apply the DBA-only append-only script described below.
 
 6. Verify `curl -fsS https://<host>/api/health` returns HTTP 200 and that
    security headers are present (`curl -I https://<host>/login`).
 
 Check the services present in your build with `docker compose config --services`.
-The committed compose file currently defines `db`, `clamav` and `app`; the rclone
+The committed compose file currently defines `db`, `clamav` and `app`; `db` is
+loopback-only for local development, `clamav` publishes no ports, and `app` is
+published only on `127.0.0.1:${APP_PORT:-3000}` for the host proxy. The rclone
 mount and TLS proxy described in `PLAN.md` §10 are added at the host/deployment
 level. ClamAV downloads signatures on first start and can take several minutes.
+
+### DBA-only append-only setup (staging/production)
+
+This is a separate manual step, **not** part of migrations, seeding, or the
+container entrypoint. Perform it in each environment after migrations have
+created `AmountRevision`, `WorkflowEvent` and `AuditEvent`:
+
+1. As a superuser/table owner, apply `scripts/append-only.sql`. It creates the
+   `letters_app` role if missing, clears stale direct grants, revokes
+   `UPDATE`/`DELETE`/`TRUNCATE` from `PUBLIC` and the role, and grants
+   `SELECT`/`INSERT` on the three history tables. Keep those tables owned by
+   the migration/DBA role and do not make `letters_app` a member of a broader
+   role; ownership or inherited privileges would bypass the grants.
+2. Supply the `letters_app` password through the deployment secret manager and
+   inject `DATABASE_URL` at runtime. Never commit it to `.env` or compose.
+3. Verify on a disposable, already-migrated copy with
+   `APPEND_ONLY_VERIFY_DATABASE_URL=<isolated-url> npm run verify:append-only`.
+   The script refuses to run if the URL is unset or matches `DATABASE_URL` or
+   `TEST_DATABASE_URL`, and rolls back every write it attempts.
+4. In the audit viewer, values under password/secret/token/hash/authorization/
+   cookie/API-key-like keys are masked and oversized payloads are truncated;
+   the stored rows are unchanged. Do not treat this as permission to log
+   secrets. Retention is approved as indefinite/no purge (decision 6.5); do not
+   add deletion jobs or manual purge procedures unless this policy is changed.
 
 ## 2. rclone / SharePoint (OneDrive) mount
 
@@ -81,6 +109,11 @@ details are logged server-side, never returned in the JSON body.
 
 Document files are backed up by SharePoint/OneDrive retention; back up the
 database nightly with 30-day retention.
+
+The 30-day backup-copy retention is an operational recovery control, not a
+data-record retention period. Under decision 6.5, application records,
+uploaded documents, and audit history are retained indefinitely and are never
+purged automatically.
 
 Backup (custom-format dump):
 

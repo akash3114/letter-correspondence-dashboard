@@ -92,26 +92,44 @@ on `/admin/workflow` (read-only). It reports:
 ## Audit viewer
 
 `/admin/audit` is a Server Component. `requireUser()` enforces sign-in, and
-users without `can(user, "view_audit")` get a 404. Filters (action, entity type,
-entity ID, user ID, from/to dates, page) are read from the async `searchParams`
-Promise inside a `<Suspense>` boundary and preserved in pagination links.
-Timestamps display in IST; date filters are interpreted as UTC calendar days.
-`before`/`after` JSON is pretty-printed, truncated, and redacts keys matching
-password/secret/token/hash/authorization/cookie/API-key patterns.
+users without `canAny(user, "view_audit")` get a 404. Filters (action, entity
+type, entity ID, user ID, from/to dates, page) are read from the async
+`searchParams` Promise inside a `<Suspense>` boundary and preserved in
+pagination links. Timestamps display in IST; date filters are interpreted as
+UTC calendar days. `before`/`after` JSON is pretty-printed by
+`auditJsonToText`; the sanitization happens earlier, at the single viewer
+serialization boundary described below.
 
 `listAuditEvents(user, query)` in `lib/audit.ts`:
 
-- refuses when `can(user, "view_audit")` is false;
-- scopes `entityType = "Matter"` rows to matter IDs returned by
-  `scopeWhere(user, "view")`;
-- shows non-matter/global events only to `SUPER_ADMIN`;
+- refuses when `canAny(user, "view_audit")` is false;
+- scopes `entityType = "Matter"` rows to matter IDs returned by both
+  `scopeWhere(user, "view")` and `scopeWhere(user, "view_audit")`;
+- shows non-matter/global events only to users holding an **unscoped**
+  `view_audit` grant (`can(user, "view_audit")`), never by a hard-coded role key;
 - paginates (`page >= 1`, `1 <= pageSize <= 100`, default 25) and returns
   `{ rows, total, page, pageSize }`;
 - serializes JSON payloads recursively, converting `bigint` (money) to decimal
   strings and dates to ISO strings, with a circular-reference guard.
 
-`logAudit(tx, event)` is unchanged: callers pass an existing transaction client
-so the business change and its audit row commit or roll back together.
+### Viewer-only redaction and bounds
+
+`serializeAuditPayload` is the one boundary used for the `before`, `after` and
+`meta` fields of `AuditEventView`. It masks values whose keys match,
+case-insensitively, `password`, `secret`, `token`, `hash`, `authorization`,
+`cookie` or API-key variants (`apiKey`, `api_key`, `x-api-key`), replacing them
+with `[REDACTED]` without recursing into the value. Output is bounded: strings
+longer than 2,000 characters, arrays/objects with more than 100 entries and
+nesting deeper than 12 levels are cut short with a `[Truncated]` marker (objects
+use an `__truncated__` marker key). Bigint-to-decimal, Date-to-ISO and
+`[Circular]` handling are preserved.
+
+This is a viewer safety net only. `logAudit(tx, event)` is unchanged: callers
+pass an existing transaction client so the business change and its audit row
+commit or roll back together, and the stored JSONB keeps its original values.
+Callers must still avoid writing secrets into audit events. Retention decision
+6.5 is approved as indefinite/no purge for application records, documents and
+audit history. No purge/deletion behavior is implemented.
 
 ## Enforced in code vs. by the DBA
 
@@ -123,8 +141,19 @@ so the business change and its audit row commit or roll back together.
 | Append-only `AmountRevision`, `WorkflowEvent`, `AuditEvent`            | `scripts/append-only.sql`                                        | **Requires DBA action** — not a migration                               |
 | Production DB identity                                                 | `letters_app` role with `SELECT`/`INSERT` only on history tables | Connect with this role in production; provision credentials out of band |
 
-`scripts/append-only.sql` is idempotent, is not run by `prisma migrate deploy`,
-and never touches migration history. It creates `letters_app` if missing,
-grants `USAGE`/`SELECT`/`INSERT`, and revokes `UPDATE`/`DELETE`/`TRUNCATE` on the
-three history tables. The local Docker/owner user remains intentionally
-unrestricted so migrations, seeds and fixtures keep working.
+`scripts/append-only.sql` is idempotent, is not run by `prisma migrate deploy`
+or the app entrypoint, and never touches migration history. It creates
+`letters_app` if missing, clears stale direct grants, revokes
+`UPDATE`/`DELETE`/`TRUNCATE` from `PUBLIC` as well as the role, and grants
+`USAGE`/`SELECT`/`INSERT` on the three history tables. The tables must remain
+owned by the migration/DBA role and `letters_app` must not inherit a broader
+role, otherwise ownership or membership can bypass these grants. The local
+Docker/owner user remains intentionally unrestricted so migrations, seeds and
+fixtures keep working.
+
+`npm run verify:append-only` repeats the check against a disposable isolated
+database (`APPEND_ONLY_VERIFY_DATABASE_URL`) that already has migrations
+applied: it re-applies the DBA script, asserts SELECT/INSERT and denied
+UPDATE/DELETE/TRUNCATE, and exercises each operation under `letters_app` in
+rolled-back transactions. It refuses to run without an explicit URL or if that
+URL matches `DATABASE_URL`/`TEST_DATABASE_URL`.
