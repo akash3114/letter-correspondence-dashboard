@@ -10,6 +10,7 @@ import {
   type RegisterSortKey,
 } from "@/lib/matters";
 import { StatusBadge } from "@/components/matters/status-badge";
+import { ClickableRegisterRow } from "@/components/matters/register-row";
 import { formatDate } from "@/lib/format";
 import { formatRupeesAsCrore } from "@/lib/money";
 
@@ -42,7 +43,7 @@ export function RegisterTable({
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table
           aria-label="Claims register"
-          className="w-full min-w-[76rem] text-left text-sm"
+          className="w-full min-w-[44rem] text-left text-xs"
         >
           <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
             <tr>
@@ -61,7 +62,7 @@ export function RegisterTable({
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((row) => (
-              <tr className="hover:bg-slate-50/70" key={row.id}>
+              <ClickableRegisterRow key={row.id} matterId={row.id}>
                 {REGISTER_COLUMNS.filter((column) => visible(column.key)).map(
                   (column) => (
                     <td className={cellClasses(column.key)} key={column.key}>
@@ -69,7 +70,7 @@ export function RegisterTable({
                     </td>
                   ),
                 )}
-              </tr>
+              </ClickableRegisterRow>
             ))}
           </tbody>
         </table>
@@ -180,7 +181,8 @@ function RegisterHeader({
 function cellClasses(key: RegisterColumnKey): string {
   const numeric =
     key === "claimed" || key === "approved" || key === "statedAmount";
-  return `px-4 py-3 text-slate-700 ${numeric ? "text-right whitespace-nowrap tabular-nums" : ""}`;
+  const compact = key === "number" || key === "project";
+  return `px-3 py-2.5 text-slate-700 ${compact ? "whitespace-nowrap" : ""} ${numeric ? "text-right whitespace-nowrap tabular-nums" : ""}`;
 }
 
 function renderCell(row: RegisterRow, key: RegisterColumnKey): React.ReactNode {
