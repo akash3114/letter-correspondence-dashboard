@@ -13,20 +13,20 @@ RUN apt-get update \
 
 # Full dependency tree for the build (postinstall runs `prisma generate`).
 FROM base AS deps
-COPY package.json package-lock.json prisma.config.ts ./
+COPY package.json package-lock.json prisma.config.ts prisma7.config.ts ./
 COPY prisma ./prisma
 RUN npm ci
 
 # Runtime dependencies: Prisma CLI for migrations, tsx + argon2 for the seed.
 FROM base AS prod-deps
-COPY package.json package-lock.json prisma.config.ts ./
+COPY package.json package-lock.json prisma.config.ts prisma7.config.ts ./
 COPY prisma ./prisma
 RUN npm ci --omit=dev && npm cache clean --force
 
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npx prisma generate && npm run build
+RUN npm run db:generate && npm run build
 
 FROM base AS runtime
 ARG APP_VERSION=dev
@@ -41,7 +41,7 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/generated ./generated
-COPY package.json prisma.config.ts tsconfig.json ./
+COPY package.json prisma.config.ts prisma7.config.ts tsconfig.json ./
 COPY prisma ./prisma
 COPY lib/auth/password.ts ./lib/auth/password.ts
 COPY lib/auth/policy.ts ./lib/auth/policy.ts
