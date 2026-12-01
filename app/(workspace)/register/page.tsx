@@ -12,7 +12,7 @@ export default function RegisterPage({
     <Suspense fallback={<PageLoading />}>
       <RegisterView
         basePath="/register"
-        description="The full portfolio register: filter, sort, choose columns and export the current view. Access is limited to claims in your scope."
+        description="The canonical claims register: filter, sort, choose columns and export the current view. Access is limited to claims in your scope."
         searchParams={searchParams}
       />
     </Suspense>

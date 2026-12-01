@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Letters, Notices & Claims Dashboard",
-  description: "Manage project correspondence, notices, and claims.",
+  title: "Claims Dashboard",
+  description: "Manage project documents, notices, and claims.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

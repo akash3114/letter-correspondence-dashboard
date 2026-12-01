@@ -1,0 +1,301 @@
+import type { Prisma } from "@/generated/prisma/client";
+
+/**
+ * Dashboard-only filter state. These keys deliberately do NOT match the
+ * register's query shape: dashboard filters change analytics only and must
+ * never be forwarded to /register.
+ */
+export type DashboardFilters = {
+  q: string;
+  number: string;
+  entity: string[];
+  project: string[];
+  claimType: string[];
+  status: string[];
+  party: string[];
+  owner: string[];
+  handler: string[];
+  dateFrom: string;
+  dateTo: string;
+};
+
+export type DashboardMultiKey = Exclude<
+  keyof DashboardFilters,
+  "q" | "number" | "dateFrom" | "dateTo"
+>;
+
+export type RawDashboardQuery = Record<string, string | string[] | undefined>;
+
+/**
+ * All dashboard URL keys are prefixed so they can never be mistaken for (or
+ * silently forwarded to) register query parameters.
+ */
+export const DASHBOARD_QUERY_PREFIX = "df_";
+
+export const DASHBOARD_QUERY_KEYS = {
+  q: "df_q",
+  number: "df_number",
+  entity: "df_entity",
+  project: "df_project",
+  claimType: "df_claimType",
+  status: "df_status",
+  party: "df_party",
+  owner: "df_owner",
+  handler: "df_handler",
+  dateFrom: "df_dateFrom",
+  dateTo: "df_dateTo",
+} as const satisfies Record<keyof DashboardFilters, string>;
+
+const MAX_TEXT_LENGTH = 200;
+const MAX_ID_LENGTH = 128;
+export const MAX_VALUES_PER_FIELD = 20;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_ID = /^[A-Za-z0-9_.:-]+$/;
+
+export const EMPTY_DASHBOARD_FILTERS: Readonly<DashboardFilters> =
+  Object.freeze({
+    q: "",
+    number: "",
+    entity: [],
+    project: [],
+    claimType: [],
+    status: [],
+    party: [],
+    owner: [],
+    handler: [],
+    dateFrom: "",
+    dateTo: "",
+  });
+
+/** Multi-select URL keys, their visible labels and the matching Matter fields. */
+export const DASHBOARD_MULTI_FIELDS: readonly {
+  key: DashboardMultiKey;
+  label: string;
+  matterField: keyof Prisma.MatterWhereInput;
+}[] = [
+  { key: "entity", label: "Entity", matterField: "entityId" },
+  { key: "project", label: "Project", matterField: "projectId" },
+  { key: "claimType", label: "Claim type", matterField: "claimTypeId" },
+  { key: "status", label: "Status", matterField: "statusId" },
+  { key: "party", label: "Raised by party", matterField: "raisedById" },
+  { key: "owner", label: "Owner", matterField: "ownerUserId" },
+  { key: "handler", label: "HO handler", matterField: "hoHandlerUserId" },
+];
+
+export function resetDashboardFilters(): DashboardFilters {
+  return {
+    q: "",
+    number: "",
+    entity: [],
+    project: [],
+    claimType: [],
+    status: [],
+    party: [],
+    owner: [],
+    handler: [],
+    dateFrom: "",
+    dateTo: "",
+  };
+}
+
+function valuesFor(
+  query: RawDashboardQuery | URLSearchParams,
+  key: string,
+): string[] {
+  if (
+    typeof (query as URLSearchParams).getAll === "function" &&
+    typeof (query as URLSearchParams).get === "function"
+  ) {
+    return (query as URLSearchParams).getAll(key);
+  }
+  const value = (query as RawDashboardQuery)[key];
+  if (Array.isArray(value)) return value;
+  return value === undefined ? [] : [value];
+}
+
+function textValue(values: string[]): string {
+  return (values[0] ?? "").trim().slice(0, MAX_TEXT_LENGTH);
+}
+
+/** Repeated keys are deduped, normalized and capped conservatively. */
+function multiValue(values: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const value = raw.trim();
+    if (
+      value.length > MAX_ID_LENGTH ||
+      !SAFE_ID.test(value) ||
+      seen.has(value)
+    ) {
+      continue;
+    }
+    seen.add(value);
+    result.push(value);
+    if (result.length >= MAX_VALUES_PER_FIELD) break;
+  }
+  return result;
+}
+
+function isoDate(values: string[]): string {
+  const value = (values[0] ?? "").trim();
+  if (!ISO_DATE.test(value)) return "";
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value
+    ? ""
+    : value;
+}
+
+/**
+ * Parses untrusted URL data into dashboard-only state. Accepts both the plain
+ * object handed to Server Components and the read-only URLSearchParams exposed
+ * by `useSearchParams` in Client Components (whose repeated keys need getAll).
+ */
+export function parseDashboardFilters(
+  query: RawDashboardQuery | URLSearchParams,
+): DashboardFilters {
+  const filters = resetDashboardFilters();
+  filters.q = textValue(valuesFor(query, DASHBOARD_QUERY_KEYS.q));
+  filters.number = textValue(valuesFor(query, DASHBOARD_QUERY_KEYS.number));
+  for (const { key } of DASHBOARD_MULTI_FIELDS) {
+    filters[key] = multiValue(valuesFor(query, DASHBOARD_QUERY_KEYS[key]));
+  }
+  filters.dateFrom = isoDate(valuesFor(query, DASHBOARD_QUERY_KEYS.dateFrom));
+  filters.dateTo = isoDate(valuesFor(query, DASHBOARD_QUERY_KEYS.dateTo));
+  if (filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo) {
+    const earlier = filters.dateFrom;
+    filters.dateFrom = filters.dateTo;
+    filters.dateTo = earlier;
+  }
+  return filters;
+}
+
+export function hasActiveDashboardFilters(filters: DashboardFilters): boolean {
+  return (
+    Boolean(
+      filters.q || filters.number || filters.dateFrom || filters.dateTo,
+    ) || DASHBOARD_MULTI_FIELDS.some(({ key }) => filters[key].length > 0)
+  );
+}
+
+/** Deterministic serializer: no unknown keys, no empty values. */
+export function dashboardFilterParams(
+  filters: DashboardFilters,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.q) params.set(DASHBOARD_QUERY_KEYS.q, filters.q);
+  if (filters.number) params.set(DASHBOARD_QUERY_KEYS.number, filters.number);
+  for (const { key } of DASHBOARD_MULTI_FIELDS) {
+    for (const value of filters[key])
+      params.append(DASHBOARD_QUERY_KEYS[key], value);
+  }
+  if (filters.dateFrom)
+    params.set(DASHBOARD_QUERY_KEYS.dateFrom, filters.dateFrom);
+  if (filters.dateTo) params.set(DASHBOARD_QUERY_KEYS.dateTo, filters.dateTo);
+  return params;
+}
+
+export function dashboardFiltersHref(
+  filters: DashboardFilters,
+  pathname = "/dashboard",
+): string {
+  const query = dashboardFilterParams(filters).toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
+
+/** Clears one value (or a whole field) without mutating the input. */
+export function clearDashboardFilter(
+  filters: DashboardFilters,
+  key: keyof DashboardFilters,
+  value?: string,
+): DashboardFilters {
+  const next = resetDashboardFilters();
+  Object.assign(next, filters);
+  if (value === undefined) {
+    // Scalar fields reset to empty; multi-select fields reset to [].
+    (next[key] as string | string[]) = Array.isArray(filters[key]) ? [] : "";
+    return next;
+  }
+  if (Array.isArray(next[key])) {
+    (next[key] as string[]) = (filters[key] as string[]).filter(
+      (item) => item !== value,
+    );
+  }
+  return next;
+}
+
+/** Checkbox helper: toggles one value within a multi-select field only. */
+export function toggleDashboardFilter(
+  filters: DashboardFilters,
+  key: DashboardMultiKey,
+  value: string,
+  checked: boolean,
+): DashboardFilters {
+  const next = resetDashboardFilters();
+  Object.assign(next, filters);
+  const values = filters[key].filter((item) => item !== value);
+  if (!checked) {
+    next[key] = values;
+    return next;
+  }
+  if (values.length >= MAX_VALUES_PER_FIELD) values.shift();
+  values.push(value);
+  next[key] = values;
+  return next;
+}
+
+function insensitive(value: string): { contains: string; mode: "insensitive" } {
+  return { contains: value, mode: "insensitive" };
+}
+
+/**
+ * Pure Prisma predicate: OR within each field, AND across fields. Text search
+ * uses an internal OR; dates bound Matter.createdAt (inclusive, end of day for
+ * the upper bound). No authorization predicate is created here — callers must
+ * AND the result with their scope predicate.
+ */
+export function dashboardFilterWhere(
+  filters: DashboardFilters,
+): Prisma.MatterWhereInput {
+  const conditions: Prisma.MatterWhereInput[] = [];
+
+  if (filters.q) {
+    const term = insensitive(filters.q);
+    conditions.push({
+      OR: [
+        { number: term },
+        { subject: term },
+        { remarks: term },
+        {
+          latestCorrespondence: {
+            OR: [{ referenceNo: term }, { subject: term }],
+          },
+        },
+      ],
+    });
+  }
+  if (filters.number) {
+    conditions.push({ number: insensitive(filters.number) });
+  }
+  for (const { key, matterField } of DASHBOARD_MULTI_FIELDS) {
+    const values = filters[key];
+    if (values.length === 0) continue;
+    conditions.push({
+      OR: values.map((value) => ({ [matterField]: value })),
+    } as Prisma.MatterWhereInput);
+  }
+  if (filters.dateFrom || filters.dateTo) {
+    const createdAt: { gte?: Date; lte?: Date } = {};
+    if (filters.dateFrom) {
+      createdAt.gte = new Date(`${filters.dateFrom}T00:00:00.000Z`);
+    }
+    if (filters.dateTo) {
+      createdAt.lte = new Date(`${filters.dateTo}T23:59:59.999Z`);
+    }
+    conditions.push({ createdAt });
+  }
+
+  return conditions.length === 0 ? {} : { AND: conditions };
+}

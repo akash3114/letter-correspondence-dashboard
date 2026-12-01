@@ -16,19 +16,30 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
+import { DashboardFilters } from "@/components/dashboard/dashboard-filters";
 import { PageLoading } from "@/components/page-header";
-import { financialYearDateRange, getDashboardData } from "@/lib/analytics";
+import { getDashboardData } from "@/lib/analytics";
 import type {
   DashboardData,
   DistributionItem,
   WorkloadItem,
 } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
+import {
+  dashboardFiltersHref,
+  parseDashboardFilters,
+  type DashboardFilters as DashboardFilterState,
+} from "@/lib/dashboard-filters";
 import { formatRupeesAsCrore } from "@/lib/money";
 
+type DashboardSearchParams = Record<string, string | string[] | undefined>;
+
+export const instant = false;
+
+/** Dashboard actions always open the canonical register without local filter state. */
 function registerHref(params: Record<string, string> = {}): string {
   const query = new URLSearchParams(params).toString();
-  return query ? `/claims?${query}` : "/claims";
+  return query ? `/register?${query}` : "/register";
 }
 
 const focusClasses =
@@ -44,23 +55,33 @@ const sectionTabs = [
   { id: "trends", label: "Trends" },
 ] as const;
 
-export default async function DashboardPage() {
+export default function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<DashboardSearchParams>;
+}) {
   return (
     <Suspense fallback={<PageLoading />}>
-      <DashboardContent />
+      <DashboardContent searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function DashboardContent() {
+async function DashboardContent({
+  searchParams,
+}: {
+  searchParams: Promise<DashboardSearchParams>;
+}) {
   await connection();
-  const user = await requireUser();
-  const data = await getDashboardData(user);
+  const [user, query] = await Promise.all([requireUser(), searchParams]);
+  const filters = parseDashboardFilters(query);
+  const data = await getDashboardData(user, filters);
   const aged = agedOpenMatters(data);
+  const options = filterOptions(data);
 
   const kpis = [
     {
-      label: "Total matters",
+      label: "Total claims",
       value: data.total.toLocaleString("en-IN"),
       note: "In your scope",
       href: registerHref(),
@@ -68,18 +89,18 @@ async function DashboardContent() {
       tone: "bg-teal-50 text-teal-700 border-teal-100",
     },
     {
-      label: "Open matters",
+      label: "Open claims",
       value: data.openCount.toLocaleString("en-IN"),
       note: "Still in progress",
-      href: registerHref({ openOnly: "1", statusCategory: "OPEN" }),
+      href: registerHref(),
       icon: FileClock,
       tone: "bg-amber-50 text-amber-700 border-amber-100",
     },
     {
-      label: "Closed matters",
+      label: "Closed claims",
       value: data.closedCount.toLocaleString("en-IN"),
       note: "Completed and archived",
-      href: registerHref({ openOnly: "0", statusCategory: "CLOSED" }),
+      href: registerHref(),
       icon: ShieldCheck,
       tone: "bg-sky-50 text-sky-700 border-sky-100",
     },
@@ -87,9 +108,7 @@ async function DashboardContent() {
       label: "Outstanding exposure",
       value: formatRupeesAsCrore(BigInt(data.financials.outstanding)),
       note: "Approved less settled",
-      href: registerHref({
-        columns: "outstandingAmountCrore,rawOutstandingAmount",
-      }),
+      href: registerHref({ cols: "claimed,approved" }),
       icon: ChartNoAxesCombined,
       tone: "bg-violet-50 text-violet-700 border-violet-100",
     },
@@ -104,15 +123,16 @@ async function DashboardContent() {
   ] as const;
 
   return (
-    // Filter rail sits immediately beside the application icon rail on wide
-    // screens; on narrow screens it collapses into a disclosure above the KPIs.
+    // Filter rail sits beside the application icon rail on wide screens; on
+    // narrow screens it collapses into a disclosure above the KPIs. Neither
+    // strip is sticky — only the application shell is.
     <div className="xl:grid xl:grid-cols-[212px_minmax(0,1fr)] xl:items-start xl:gap-2">
-      <div className="hidden xl:sticky xl:top-12 xl:block">
-        <FilterForm idPrefix="rail" data={data} />
+      <div className="hidden xl:block">
+        <DashboardFilters idPrefix="rail" options={options} />
       </div>
 
       <div className="min-w-0 space-y-2">
-        <Toolbar />
+        <Toolbar filters={filters} />
         <ScopeRow agedCount={aged.count} />
         <details className="rounded-md border border-slate-200 bg-white shadow-sm xl:hidden">
           <summary
@@ -121,11 +141,11 @@ async function DashboardContent() {
             <Filter aria-hidden="true" size={14} className="text-teal-700" />
             Filters
             <span className="text-[10px] font-normal text-slate-500">
-              Search or filter the claims register
+              Search or filter this claims dashboard
             </span>
           </summary>
           <div className="border-t border-slate-100 p-2">
-            <FilterForm idPrefix="mobile" data={data} compact />
+            <DashboardFilters idPrefix="mobile" options={options} compact />
           </div>
         </details>
 
@@ -163,39 +183,39 @@ async function DashboardContent() {
         </section>
 
         <div className="grid grid-cols-1 gap-1.5 lg:grid-cols-2">
-          <div className="min-w-0 scroll-mt-14" id="financials">
+          <div className="min-w-0 scroll-mt-2" id="financials">
             <FinancialPanel financials={data.financials} />
           </div>
 
-          <div className="min-w-0 scroll-mt-14" id="ageing">
+          <div className="min-w-0 scroll-mt-2" id="ageing">
             <BarPanel
-              description="Open matters by days since ageing start, with claimed exposure."
+              description="Open claims by days since ageing start, with claimed exposure."
               items={data.ageingBuckets.map((bucket) => ({
                 id: bucket.label,
                 label: bucket.label,
                 count: bucket.count,
                 detail: formatRupeesAsCrore(BigInt(bucket.amount)),
               }))}
-              href={registerHref({ openOnly: "1", statusCategory: "OPEN" })}
-              linkLabel="Open matters"
+              href={registerHref()}
+              linkLabel="Open claims"
               title="Ageing buckets"
               icon={Layers3}
             />
           </div>
 
           <div
-            className="grid min-w-0 scroll-mt-14 grid-cols-1 gap-1.5 sm:grid-cols-2 lg:col-span-2"
+            className="grid min-w-0 scroll-mt-2 grid-cols-1 gap-1.5 sm:grid-cols-2 lg:col-span-2"
             id="distribution"
           >
+            {/* Entity, party and financial-year bars have no register-native
+                equivalent, so they are not presented as register filters. */}
             <DistributionPanel
-              hrefFor={(item) => registerHref({ entityId: item.id })}
               items={data.distributions.entity}
               title="By entity (SPV)"
             />
             <DistributionPanel
               hrefFor={(item) =>
                 registerHref({
-                  projectId: item.id,
                   project: item.label.split(" — ")[0] ?? item.label,
                 })
               }
@@ -203,35 +223,28 @@ async function DashboardContent() {
               title="By project"
             />
             <DistributionPanel
-              hrefFor={(item) =>
-                registerHref({ claimTypeId: item.id, type: item.label })
-              }
+              hrefFor={(item) => registerHref({ type: item.label })}
               items={data.distributions.claimType}
               title="By claim type"
             />
             <DistributionPanel
-              hrefFor={(item) =>
-                registerHref({ statusId: item.id, status: item.label })
-              }
+              hrefFor={(item) => registerHref({ status: item.label })}
               items={data.distributions.status}
               title="By status"
             />
+            {/* Party is raised-by on the dashboard; the register's "From"
+                filter targets the latest document sender, so no drill-down. */}
             <DistributionPanel
-              hrefFor={(item) => registerHref({ from: item.label })}
               items={data.distributions.party}
               title="By party"
             />
             <DistributionPanel
-              hrefFor={(item) => {
-                const range = financialYearDateRange(item.label);
-                return registerHref({ dateFrom: range.from, dateTo: range.to });
-              }}
               items={data.distributions.financialYear}
               title="By financial year"
             />
           </div>
 
-          <div className="min-w-0 scroll-mt-14" id="workload">
+          <div className="min-w-0 scroll-mt-2" id="workload">
             <WorkloadPanel
               href={registerHref()}
               title="Workload by owner"
@@ -239,7 +252,7 @@ async function DashboardContent() {
               icon={UserRound}
             />
           </div>
-          <div className="min-w-0 scroll-mt-14" id="workload-handler">
+          <div className="min-w-0 scroll-mt-2" id="workload-handler">
             <WorkloadPanel
               href={registerHref()}
               title="Workload by HO handler"
@@ -248,7 +261,7 @@ async function DashboardContent() {
             />
           </div>
 
-          <div className="min-w-0 scroll-mt-14 lg:col-span-2" id="trends">
+          <div className="min-w-0 scroll-mt-2 lg:col-span-2" id="trends">
             <TrendPanel trends={data.monthlyTrends} />
           </div>
         </div>
@@ -274,9 +287,30 @@ function agedOpenMatters(data: DashboardData): {
   return { count, amount };
 }
 
-function Toolbar() {
+/** Scope-aware, filter-independent option lists for the client filter form. */
+function filterOptions(data: DashboardData) {
+  const selectable = (items: { id: string; label: string }[]) =>
+    items.map(({ id, label }) => ({ id, label }));
+  const users = (items: { userId: string | null; label: string }[]) =>
+    items
+      .filter((item): item is { userId: string; label: string } =>
+        Boolean(item.userId),
+      )
+      .map(({ userId, label }) => ({ id: userId, label }));
+  return {
+    entity: selectable(data.options.entity),
+    project: selectable(data.options.project),
+    claimType: selectable(data.options.claimType),
+    status: selectable(data.options.status),
+    party: selectable(data.options.party),
+    owner: users(data.options.owner),
+    hoHandler: users(data.options.hoHandler),
+  };
+}
+
+function Toolbar({ filters }: { filters: DashboardFilterState }) {
   return (
-    <div className="sticky top-10 z-10 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 shadow-sm sm:px-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 shadow-sm sm:px-2.5">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <h1 className="shrink-0 text-xs font-semibold text-slate-900">
           Claims overview
@@ -304,7 +338,7 @@ function Toolbar() {
       <div className="flex shrink-0 items-center gap-1">
         <Link
           className={`inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-200 px-1.5 text-[10px] font-medium text-slate-700 transition hover:bg-slate-50 ${focusClasses}`}
-          href="/claims"
+          href="/register"
           title="Open claims register"
         >
           <ClipboardList aria-hidden="true" size={13} />
@@ -312,7 +346,7 @@ function Toolbar() {
         </Link>
         <Link
           className={`inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-200 px-1.5 text-[10px] font-medium text-slate-700 transition hover:bg-slate-50 ${focusClasses}`}
-          href="/dashboard"
+          href={dashboardFiltersHref(filters)}
           title="Reload dashboard data"
         >
           <RefreshCw aria-hidden="true" size={13} />
@@ -333,26 +367,10 @@ function Toolbar() {
 function ScopeRow({ agedCount }: { agedCount: number }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-600">
-      <span className="font-semibold text-slate-500">Active filters</span>
-      <Link
-        className={`inline-flex min-h-6 items-center gap-1 rounded border border-teal-200 bg-teal-50 px-1.5 font-medium text-teal-800 ${focusClasses}`}
-        href={registerHref()}
-      >
-        Scope: assigned matters
-        <ArrowRight aria-hidden="true" size={11} />
-      </Link>
-      <Link
-        className={`inline-flex min-h-6 items-center gap-1 rounded border border-slate-200 px-1.5 font-medium text-slate-700 hover:bg-slate-50 ${focusClasses}`}
-        href={registerHref({ openOnly: "1", statusCategory: "OPEN" })}
-      >
-        Open only
-      </Link>
-      <Link
-        className={`inline-flex min-h-6 items-center gap-1 rounded border border-slate-200 px-1.5 font-medium text-slate-700 hover:bg-slate-50 ${focusClasses}`}
-        href={registerHref({ openOnly: "0", statusCategory: "CLOSED" })}
-      >
-        Closed only
-      </Link>
+      <span className="font-semibold text-slate-500">Dashboard scope</span>
+      <span className="rounded border border-teal-200 bg-teal-50 px-1.5 font-medium text-teal-800">
+        Claims you can view
+      </span>
       <span className="rounded border border-slate-200 px-1.5 tabular-nums">
         Aged 61+ days: {agedCount.toLocaleString("en-IN")}
       </span>
@@ -361,200 +379,9 @@ function ScopeRow({ agedCount }: { agedCount: number }) {
         href={registerHref()}
       >
         Open unfiltered register
+        <ArrowRight aria-hidden="true" size={11} />
       </Link>
     </div>
-  );
-}
-
-const filterInputClasses =
-  "min-h-8 w-full min-w-0 rounded border border-slate-200 bg-white px-1.5 text-[11px] text-slate-900 outline-none focus-visible:border-teal-700 focus-visible:ring-2 focus-visible:ring-teal-700/15";
-const filterLabelClasses =
-  "mb-0.5 block text-[10px] font-medium text-slate-600";
-
-function FilterForm({
-  data,
-  idPrefix,
-  compact = false,
-}: {
-  data: DashboardData;
-  idPrefix: string;
-  compact?: boolean;
-}) {
-  const selectOptions = (items: DistributionItem[]) =>
-    items.map((item) => (
-      <option key={item.id ?? item.label} value={item.label}>
-        {item.label}
-      </option>
-    ));
-
-  return (
-    <form action="/claims" className="min-w-0 space-y-2" method="get">
-      <div className="flex items-center justify-between gap-1 border-b border-slate-100 pb-1.5">
-        <h2 className="flex items-center gap-1 text-[11px] font-semibold text-slate-900">
-          <Filter aria-hidden="true" className="text-teal-700" size={13} />
-          Register filters
-        </h2>
-        <Link
-          className={`text-[10px] font-medium text-teal-800 hover:underline ${focusClasses}`}
-          href="/claims"
-        >
-          Reset
-        </Link>
-      </div>
-
-      {!compact && (
-        <p className="text-[10px] leading-4 text-slate-500">
-          Filters open the claims register with your selection applied.
-        </p>
-      )}
-
-      <div>
-        <label className={filterLabelClasses} htmlFor={`${idPrefix}-q`}>
-          Search
-        </label>
-        <input
-          className={filterInputClasses}
-          id={`${idPrefix}-q`}
-          maxLength={200}
-          name="q"
-          placeholder="Number, subject, reference"
-          type="search"
-        />
-      </div>
-
-      <div>
-        <label className={filterLabelClasses} htmlFor={`${idPrefix}-number`}>
-          Claim number
-        </label>
-        <input
-          className={filterInputClasses}
-          id={`${idPrefix}-number`}
-          maxLength={200}
-          name="number"
-          placeholder="e.g. NH48/2026"
-          type="text"
-        />
-      </div>
-
-      <div>
-        <label className={filterLabelClasses} htmlFor={`${idPrefix}-project`}>
-          Project
-        </label>
-        <select
-          className={filterInputClasses}
-          defaultValue=""
-          id={`${idPrefix}-project`}
-          name="project"
-        >
-          <option value="">All projects</option>
-          {data.distributions.project.map((item) => {
-            const code = item.label.split(" — ")[0] ?? item.label;
-            return (
-              <option key={item.id ?? item.label} value={code}>
-                {item.label}
-              </option>
-            );
-          })}
-        </select>
-      </div>
-
-      <div>
-        <label className={filterLabelClasses} htmlFor={`${idPrefix}-type`}>
-          Claim type
-        </label>
-        <select
-          className={filterInputClasses}
-          defaultValue=""
-          id={`${idPrefix}-type`}
-          name="type"
-        >
-          <option value="">All claim types</option>
-          {selectOptions(data.distributions.claimType)}
-        </select>
-      </div>
-
-      <div>
-        <label className={filterLabelClasses} htmlFor={`${idPrefix}-status`}>
-          Status
-        </label>
-        <select
-          className={filterInputClasses}
-          defaultValue=""
-          id={`${idPrefix}-status`}
-          name="status"
-        >
-          <option value="">All statuses</option>
-          {selectOptions(data.distributions.status)}
-        </select>
-      </div>
-
-      <div>
-        <label className={filterLabelClasses} htmlFor={`${idPrefix}-party`}>
-          From party
-        </label>
-        <select
-          className={filterInputClasses}
-          defaultValue=""
-          id={`${idPrefix}-party`}
-          name="from"
-        >
-          <option value="">All from parties</option>
-          {selectOptions(data.distributions.party)}
-        </select>
-      </div>
-
-      <div>
-        <label className={filterLabelClasses} htmlFor={`${idPrefix}-to-party`}>
-          To party
-        </label>
-        <select
-          className={filterInputClasses}
-          defaultValue=""
-          id={`${idPrefix}-to-party`}
-          name="to"
-        >
-          <option value="">All to parties</option>
-          {selectOptions(data.distributions.party)}
-        </select>
-      </div>
-
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="min-w-0">
-          <label
-            className={filterLabelClasses}
-            htmlFor={`${idPrefix}-from-date`}
-          >
-            Letter from
-          </label>
-          <input
-            aria-label="Letter date from"
-            className={filterInputClasses}
-            id={`${idPrefix}-from-date`}
-            name="dateFrom"
-            type="date"
-          />
-        </div>
-        <div className="min-w-0">
-          <label className={filterLabelClasses} htmlFor={`${idPrefix}-to-date`}>
-            Letter to
-          </label>
-          <input
-            aria-label="Letter date to"
-            className={filterInputClasses}
-            id={`${idPrefix}-to-date`}
-            name="dateTo"
-            type="date"
-          />
-        </div>
-      </div>
-
-      <button
-        className={`inline-flex min-h-8 w-full items-center justify-center rounded border border-teal-700 bg-teal-700 text-[11px] font-semibold text-white transition hover:bg-teal-800 ${focusClasses}`}
-        type="submit"
-      >
-        Apply to register
-      </button>
-    </form>
   );
 }
 
@@ -711,7 +538,8 @@ function DistributionPanel({
   items,
   title,
 }: {
-  hrefFor: (item: DistributionItem) => string;
+  /** Omitted when the register has no native filter for this dimension. */
+  hrefFor?: (item: DistributionItem) => string;
   items: DistributionItem[];
   title: string;
 }) {
@@ -738,31 +566,47 @@ function DistributionPanel({
         <ul className="space-y-1 px-2.5 py-1.5">
           {items.map((item) => {
             const share = total === 0 ? 0 : (item.count / total) * 100;
+            const label = `${title}, ${item.label}: ${item.count} claims, ${share.toFixed(0)} percent`;
+            const content = (
+              <>
+                <span className="mb-0.5 flex items-baseline justify-between gap-2 text-[10px]">
+                  <span className="min-w-0 truncate text-slate-700">
+                    {item.label}
+                  </span>
+                  <span className="shrink-0 font-medium text-slate-900 tabular-nums">
+                    {item.count.toLocaleString("en-IN")}
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="block h-1 w-full overflow-hidden rounded-full bg-slate-100"
+                >
+                  <span
+                    className="block h-full rounded-full bg-teal-600/80"
+                    style={{ width: `${share}%` }}
+                  />
+                </span>
+              </>
+            );
             return (
               <li key={item.id}>
-                <Link
-                  aria-label={`${title}, ${item.label}: ${item.count} matters, ${share.toFixed(0)} percent. Filter the register.`}
-                  className={`block rounded py-0.5 ${focusClasses}`}
-                  href={hrefFor(item)}
-                >
-                  <span className="mb-0.5 flex items-baseline justify-between gap-2 text-[10px]">
-                    <span className="min-w-0 truncate text-slate-700">
-                      {item.label}
-                    </span>
-                    <span className="shrink-0 font-medium text-slate-900 tabular-nums">
-                      {item.count.toLocaleString("en-IN")}
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="block h-1 w-full overflow-hidden rounded-full bg-slate-100"
+                {hrefFor ? (
+                  <Link
+                    aria-label={`${label}. Filter the register.`}
+                    className={`block rounded py-0.5 ${focusClasses}`}
+                    href={hrefFor(item)}
                   >
-                    <span
-                      className="block h-full rounded-full bg-teal-600/80"
-                      style={{ width: `${share}%` }}
-                    />
-                  </span>
-                </Link>
+                    {content}
+                  </Link>
+                ) : (
+                  <div
+                    aria-label={label}
+                    className="block rounded py-0.5"
+                    role="group"
+                  >
+                    {content}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -805,7 +649,7 @@ function WorkloadPanel({
           {items.map((item) => (
             <li key={item.userId ?? "unassigned"}>
               <Link
-                aria-label={`${item.label}: ${item.count} matters. View in claims register.`}
+                aria-label={`${item.label}: ${item.count} claims in your scope. View in claims register.`}
                 className={`block rounded py-0.5 ${focusClasses}`}
                 href={href}
               >
@@ -862,7 +706,7 @@ function TrendPanel({
         </p>
       </div>
       <figure
-        aria-label="Monthly created and closed matter counts"
+        aria-label="Monthly created and closed claim counts"
         className={`px-2.5 py-2 ${focusClasses}`}
         tabIndex={0}
       >
@@ -875,8 +719,8 @@ function TrendPanel({
         >
           <title id="trend-title">Monthly trends</title>
           <desc id="trend-desc">
-            Grouped bars show matters created and matters closed per month.
-            Exact values follow in the data table.
+            Grouped bars show claims created and claims closed per month. Exact
+            values follow in the data table.
           </desc>
           {trends.map((trend, index) => {
             const x = index * 20;
@@ -931,7 +775,7 @@ function TrendPanel({
           </span>
         </figcaption>
         <table className="sr-only">
-          <caption>Monthly created and closed matters</caption>
+          <caption>Monthly created and closed claims</caption>
           <thead>
             <tr>
               <th scope="col">Month</th>

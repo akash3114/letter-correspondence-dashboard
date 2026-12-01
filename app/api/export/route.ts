@@ -60,7 +60,7 @@ const COLUMNS: ColumnSpec[] = [
   },
   {
     key: "letterReference",
-    header: "Letter reference",
+    header: "Document reference",
     value: (row) => {
       const reference = text(row.letterReference ?? row.referenceNo);
       return row.letterDate ? `${reference} · ${row.letterDate}` : reference;
@@ -98,7 +98,7 @@ const COLUMNS: ColumnSpec[] = [
   },
   {
     key: "letterDate",
-    header: "Letter date",
+    header: "Document date",
     optional: true,
     value: (row) => text(row.letterDate),
   },
@@ -168,7 +168,7 @@ const COLUMNS: ColumnSpec[] = [
     optional: true,
     value: (row) => text(row.createdAt),
   },
-  { key: "id", header: "Matter id", optional: true, value: (row) => row.id },
+  { key: "id", header: "Claim id", optional: true, value: (row) => row.id },
 ];
 
 function uuid(value: string | null): string | undefined {

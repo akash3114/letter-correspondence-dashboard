@@ -2,27 +2,9 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { SectionPlaceholder } from "@/components/section-placeholder";
 
+// /register has a dedicated canonical page; this catch-all only hosts the
+// remaining administrative placeholders.
 const sections = {
-  correspondence: {
-    title: "Correspondence",
-    description:
-      "Keep incoming and outgoing letters connected to the claims they relate to.",
-    nextSteps: [
-      "Record references, dates, parties, subjects, and stated amounts.",
-      "Link a letter to earlier correspondence on the same claim.",
-      "Keep attachments and correspondence history together.",
-    ],
-  },
-  register: {
-    title: "Claims register",
-    description:
-      "Review claims across the portfolio with scoped filters, sortable columns, and export.",
-    nextSteps: [
-      "Filter and search within the records available to your account.",
-      "Choose register columns and save useful views.",
-      "Export the current filtered register to Excel.",
-    ],
-  },
   "admin/users": {
     title: "Users & access",
     description:
@@ -36,7 +18,7 @@ const sections = {
   "admin/masters": {
     title: "Master data",
     description:
-      "Maintain the reference data used consistently across claim and correspondence forms.",
+      "Maintain the reference data used consistently across claim and document forms.",
     nextSteps: [
       "Manage entities, projects, parties, and claim types.",
       "Configure document types, statuses, and ageing buckets.",

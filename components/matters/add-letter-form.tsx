@@ -51,13 +51,13 @@ export function AddLetterForm({
       <FormMessage formError={errors?.form} message={state.message} />
 
       <FormSection
-        description="Tick every earlier letter in this claim that the new letter replies to or mentions."
+        description="Tick every earlier document in this claim that the new document replies to or mentions."
         title="Refers to"
       >
         <fieldset
           aria-describedby={referenceError ? "references-error" : undefined}
         >
-          <legend className="sr-only">Earlier letters referenced</legend>
+          <legend className="sr-only">Earlier documents referenced</legend>
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
             {earlierLetters.map((letter) => (
               <li key={letter.id}>
@@ -96,7 +96,7 @@ export function AddLetterForm({
         </fieldset>
       </FormSection>
 
-      <FormSection title="New letter">
+      <FormSection title="New document">
         <LetterFields
           errors={errors}
           letterTypes={letterTypes}
@@ -113,7 +113,7 @@ export function AddLetterForm({
         >
           Cancel
         </Link>
-        <SubmitButton label="Add letter" pending={pending} />
+        <SubmitButton label="Add document" pending={pending} />
       </div>
     </form>
   );

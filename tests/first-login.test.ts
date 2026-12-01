@@ -1,19 +1,37 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, expect, test, vi } from "vitest";
+import { hashPassword } from "@/lib/auth/password";
+
+const CURRENT_PASSWORD = "correct horse battery";
+const NEW_PASSWORD = "another valid password";
 
 const state = vi.hoisted(() => ({
   sessionId: "session-1" as string | null,
   mustChangePassword: false,
+  passwordHash: "",
   redirects: [] as string[],
+  redirectTypes: [] as string[],
+  revalidations: [] as { path: string; type?: string }[],
+  events: [] as string[],
 }));
 
 vi.mock("next/navigation", () => ({
-  redirect: (path: string) => {
+  RedirectType: { push: "push", replace: "replace" },
+  redirect: (path: string, type?: string) => {
     state.redirects.push(path);
+    state.redirectTypes.push(type ?? "push");
+    state.events.push(`redirect:${path}:${type ?? "push"}`);
     throw new Error("test redirect");
   },
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/cache", () => ({
+  revalidatePath: (path: string, type?: string) => {
+    state.revalidations.push({ path, type });
+    state.events.push(`revalidate:${path}:${type ?? "page"}`);
+  },
+}));
 vi.mock("@/lib/auth/session", () => ({
   readSessionId: async () => state.sessionId,
   setSessionCookie: async () => {},
@@ -44,16 +62,62 @@ vi.mock("@/lib/db", () => ({
         },
       }),
       updateMany: async () => ({ count: 1 }),
+      deleteMany: async () => ({ count: 0 }),
     },
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
+      callback({
+        $queryRaw: async () => [
+          {
+            id: "user-1",
+            passwordHash: state.passwordHash,
+            isActive: true,
+            failedLoginCount: 0,
+            lockedUntil: null,
+          },
+        ],
+        session: {
+          findFirst: async () => ({ id: "session-1" }),
+          create: async () => ({ id: "session-1" }),
+          deleteMany: async () => ({ count: 0 }),
+        },
+        user: {
+          update: async (args: { data: Record<string, unknown> }) => {
+            if (typeof args.data.mustChangePassword === "boolean") {
+              state.mustChangePassword = args.data.mustChangePassword;
+            }
+            return {};
+          },
+        },
+        auditEvent: { create: async () => ({}) },
+      }),
   },
 }));
 
 const { requireUser } = await import("@/lib/auth");
+const { changePasswordAction, loginAction } =
+  await import("@/lib/auth/actions");
 
-beforeEach(() => {
+function authForm(overrides: Record<string, string> = {}) {
+  const formData = new FormData();
+  formData.set("username", "alice");
+  formData.set("password", CURRENT_PASSWORD);
+  formData.set("currentPassword", CURRENT_PASSWORD);
+  formData.set("newPassword", NEW_PASSWORD);
+  formData.set("confirmPassword", NEW_PASSWORD);
+  for (const [key, value] of Object.entries(overrides)) {
+    formData.set(key, value);
+  }
+  return formData;
+}
+
+beforeEach(async () => {
   state.sessionId = "session-1";
   state.mustChangePassword = false;
   state.redirects.length = 0;
+  state.redirectTypes.length = 0;
+  state.revalidations.length = 0;
+  state.events.length = 0;
+  state.passwordHash = await hashPassword(CURRENT_PASSWORD);
 });
 
 test("ordinary authenticated users reach the workspace", async () => {
@@ -81,12 +145,106 @@ test("anonymous visitors are redirected to /login", async () => {
   expect(state.redirects).toEqual(["/login"]);
 });
 
-test("the blocking workspace layout opts out of instant validation", () => {
-  const source = readFileSync(
+test("successful password change clears mustChangePassword and returns the server-owned /dashboard destination without a Next redirect", async () => {
+  state.mustChangePassword = true;
+
+  const result = await changePasswordAction({}, authForm());
+
+  expect(result).toEqual({ success: true, destination: "/dashboard" });
+  expect(state.mustChangePassword).toBe(false);
+  expect(state.redirects).toEqual([]);
+  expect(state.redirectTypes).toEqual([]);
+  expect(state.revalidations).toEqual([{ path: "/", type: "layout" }]);
+  expect(state.events).toEqual(["revalidate:/:layout"]);
+});
+
+test("the next authenticated request after a password change reaches the workspace", async () => {
+  state.mustChangePassword = true;
+  await changePasswordAction({}, authForm());
+
+  const user = await requireUser();
+  expect(user.mustChangePassword).toBe(false);
+  expect(state.revalidations).toEqual([{ path: "/", type: "layout" }]);
+  expect(state.redirects).toEqual([]);
+});
+
+test("user-supplied redirect fields cannot influence the returned destination", async () => {
+  state.mustChangePassword = true;
+  const form = authForm({
+    destination: "https://evil.example/steal",
+    redirect: "https://evil.example/steal",
+    next: "//evil.example/steal",
+    url: "https://evil.example/steal",
+    returnTo: "https://evil.example/steal",
+  });
+
+  const result = await changePasswordAction({}, form);
+
+  expect(result).toEqual({ success: true, destination: "/dashboard" });
+  expect(state.redirects).toEqual([]);
+  expect(state.events).toEqual(["revalidate:/:layout"]);
+});
+
+test("a rejected password change returns an error only and keeps the user on the form", async () => {
+  const result = await changePasswordAction(
+    {},
+    authForm({ currentPassword: "not the current password" }),
+  );
+
+  expect(result.error).toEqual(expect.any(String));
+  expect(result.success).toBeUndefined();
+  expect(result.destination).toBeUndefined();
+  expect(state.revalidations).toEqual([]);
+  expect(state.redirects).toEqual([]);
+  expect(state.events).toEqual([]);
+});
+
+test("a password policy failure returns no destination, redirect, or invalidation", async () => {
+  const result = await changePasswordAction(
+    {},
+    authForm({ newPassword: "short", confirmPassword: "short" }),
+  );
+
+  expect(result).toEqual({ error: "Password must be at least 12 characters." });
+  expect(result.success).toBeUndefined();
+  expect(result.destination).toBeUndefined();
+  expect(state.revalidations).toEqual([]);
+  expect(state.redirects).toEqual([]);
+  expect(state.events).toEqual([]);
+});
+
+test("a mismatched confirmation does not touch the session or navigate", async () => {
+  const result = await changePasswordAction(
+    {},
+    authForm({ confirmPassword: "a different valid password" }),
+  );
+
+  expect(result).toEqual({ error: "The new passwords do not match." });
+  expect(result.success).toBeUndefined();
+  expect(result.destination).toBeUndefined();
+  expect(state.revalidations).toEqual([]);
+  expect(state.redirects).toEqual([]);
+  expect(state.events).toEqual([]);
+  expect(state.mustChangePassword).toBe(false);
+});
+
+test("successful sign-in redirects to /dashboard and leaves cache invalidation to the session cookie", async () => {
+  await expect(loginAction({}, authForm())).rejects.toThrow("test redirect");
+  expect(state.events).toEqual(["redirect:/dashboard:push"]);
+  expect(state.revalidations).toEqual([]);
+});
+
+test("the blocking workspace route opts out of instant validation", () => {
+  const layoutSource = readFileSync(
     new URL("../app/(workspace)/layout.tsx", import.meta.url),
     "utf8",
   );
-  expect(source).toContain("export const instant = false");
+  const dashboardSource = readFileSync(
+    new URL("../app/(workspace)/dashboard/page.tsx", import.meta.url),
+    "utf8",
+  );
+  expect(layoutSource).toContain("export const instant = false");
+  expect(dashboardSource).toContain("export const instant = false");
 });
 
 test("the change-password form provides a hidden browser-auth username field", () => {
@@ -100,4 +258,38 @@ test("the change-password form provides a hidden browser-auth username field", (
   expect(source).toMatch(/name="username"/);
   expect(source).toMatch(/autoComplete="username"/);
   expect(source).toMatch(/type="hidden"/);
+});
+
+test("the client form uses window.location.replace with the fixed server result, not router navigation", () => {
+  const source = readFileSync(
+    new URL(
+      "../app/(auth)/change-password/change-password-form.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  expect(source).toContain("window.location.replace");
+  expect(source).toContain("state.success");
+  expect(source).toContain("state.destination");
+  expect(source).not.toMatch(/router\.(replace|push|refresh|back)/);
+  expect(source).not.toContain("useRouter");
+  // Same-origin guard: no external, protocol-relative or backslash-normalized target.
+  expect(source).toContain("new URL(destination, window.location.origin)");
+  expect(source).toContain("target.origin !== window.location.origin");
+});
+
+test("the action owns a fixed internal destination and never reads a redirect target from input", () => {
+  const source = readFileSync(
+    new URL("../lib/auth/actions.ts", import.meta.url),
+    "utf8",
+  );
+  expect(source).toContain('const CHANGE_PASSWORD_DESTINATION = "/dashboard"');
+  expect(source).toContain("destination: CHANGE_PASSWORD_DESTINATION");
+  expect(source).not.toMatch(
+    /formData\.get\(["'](?:destination|redirect|returnTo|next|url|href)["']\)/i,
+  );
+  expect(source).not.toContain("searchParams");
+  expect(source).not.toMatch(/redirect\([^)]*destination/i);
+  // The success branch must not call Next's redirect() at all.
+  expect(source).not.toContain("RedirectType");
 });

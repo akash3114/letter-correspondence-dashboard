@@ -58,7 +58,7 @@ export function LetterFields({
         error={error("letterTypeId")}
         hint="Proposal, recommendation, observation, approval…"
         id={field("letterTypeId")}
-        label="Letter type"
+        label="Document type"
         name={field("letterTypeId")}
         options={letterTypes}
         required
@@ -67,9 +67,9 @@ export function LetterFields({
         autoComplete="off"
         defaultValue={value("referenceNo")}
         error={error("referenceNo")}
-        hint="Exactly as printed on the letter."
+        hint="Exactly as printed on the document."
         id={field("referenceNo")}
-        label="Letter reference no."
+        label="Document reference no."
         maxLength={200}
         name={field("referenceNo")}
         required
@@ -77,10 +77,10 @@ export function LetterFields({
       <TextField
         defaultValue={value("statedAmountCrore")}
         error={error("statedAmountCrore")}
-        hint="Optional. Amount mentioned in this letter, in ₹ crore excl. GST."
+        hint="Optional. Amount mentioned in this document, in ₹ crore excl. GST."
         id={field("statedAmountCrore")}
         inputMode="decimal"
-        label="Amount in letter (₹ crore)"
+        label="Amount in document (₹ crore)"
         name={field("statedAmountCrore")}
         placeholder="e.g. 4.25"
       />
@@ -88,7 +88,7 @@ export function LetterFields({
         defaultValue={value("letterDate")}
         error={error("letterDate")}
         id={field("letterDate")}
-        label="Letter date"
+        label="Document date"
         name={field("letterDate")}
         required
         type="date"
@@ -125,7 +125,7 @@ export function LetterFields({
           defaultValue={value("letterSubject")}
           error={error("letterSubject")}
           id={field("letterSubject")}
-          label="Letter subject"
+          label="Document subject"
           maxLength={500}
           name={field("letterSubject")}
           required
@@ -135,7 +135,7 @@ export function LetterFields({
         <TextAreaField
           defaultValue={value("summary")}
           error={error("summary")}
-          hint="Optional. What the letter says or asks for."
+          hint="Optional. What the document says or asks for."
           id={field("summary")}
           label="Summary"
           maxLength={5000}
@@ -171,7 +171,7 @@ export function LetterFilesField({
   return (
     <div className="space-y-1.5">
       <label className="block text-sm font-medium text-slate-800" htmlFor={id}>
-        Letter files
+        Document files
         <span aria-hidden="true" className="ml-1 text-rose-600">
           *
         </span>
@@ -205,8 +205,8 @@ export function LetterFilesField({
         </p>
       ) : (
         <p className="text-xs leading-5 text-slate-500" id={hintId}>
-          Scanned letter plus any annexures. Up to {MAX_FILES_PER_LETTER} files,{" "}
-          {MAX_FILE_BYTES / 1024 / 1024} MB each (
+          Scanned document plus any annexures. Up to {MAX_FILES_PER_LETTER}{" "}
+          files, {MAX_FILE_BYTES / 1024 / 1024} MB each (
           {ALLOWED_FILE_EXTENSIONS.join(" ")}
           ). Stored in the claim&apos;s document folder.
         </p>

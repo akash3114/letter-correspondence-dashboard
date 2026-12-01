@@ -1,9 +1,10 @@
-# Letters, Notices & Claims Dashboard
+# Claims Dashboard
 
-The app now includes the shared Super Admin workspace shell, a portfolio
-overview, and a working claims register with letter chains. Claims,
-correspondence, and administration routes are being wired up to live data;
-the same workspace is intended to adapt to each user's assigned access.
+The app includes the shared Super Admin workspace shell, a portfolio dashboard,
+and a working claims register at `/register` with document chains. `/dashboard`
+is the single sidebar Claims destination; `/claims` and `/correspondence` are
+legacy URLs that redirect to the register. Dashboard filters change the
+dashboard only, and the workspace adapts to each user's assigned access.
 
 ## Getting started
 

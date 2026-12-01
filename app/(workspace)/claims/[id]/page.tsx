@@ -25,8 +25,8 @@ import { WorkflowPanel } from "@/components/workflow/workflow-panel";
 
 const TABS = [
   { key: "timeline", label: "Timeline" },
-  { key: "correspondence", label: "Correspondence" },
-  { key: "documents", label: "Documents" },
+  { key: "correspondence", label: "Documents" },
+  { key: "documents", label: "Attachments" },
   { key: "amounts", label: "Amount history" },
   { key: "workflow", label: "Workflow history" },
   { key: "audit", label: "Audit" },
@@ -86,7 +86,7 @@ async function MatterView({
       <PageHeader
         actions={
           <>
-            <Link className={secondaryButtonClasses} href="/claims">
+            <Link className={secondaryButtonClasses} href="/register">
               All claims
             </Link>
             {!closed && (
@@ -95,7 +95,7 @@ async function MatterView({
                 href={`/claims/${matter.id}/letters/new`}
               >
                 <Plus aria-hidden="true" size={16} />
-                Add letter
+                Add document
               </Link>
             )}
           </>
@@ -128,7 +128,7 @@ async function MatterView({
 
       <MatterSummary matter={matter} />
 
-      <nav aria-label="Matter sections" className="border-b border-slate-200">
+      <nav aria-label="Claim sections" className="border-b border-slate-200">
         <ul className="flex flex-wrap gap-1">
           {tabs.map((tab) => (
             <li key={tab.key}>
@@ -242,7 +242,7 @@ function LetterChain({ matter }: { matter: MatterDetail }) {
   return (
     <section className="space-y-3">
       <h2 className="text-base font-semibold text-slate-900">
-        Timeline · Letters ({matter.correspondence.length})
+        Timeline · Documents ({matter.correspondence.length})
       </h2>
       <ol className="space-y-3">
         {matter.correspondence.map((letter) => {
@@ -381,7 +381,7 @@ function DocumentLinks({
 function CorrespondenceTable({ matter }: { matter: MatterDetail }) {
   return (
     <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <h2 className="sr-only">Correspondence</h2>
+      <h2 className="sr-only">Documents</h2>
       <table className="w-full min-w-[52rem] text-left text-sm">
         <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
           <tr>
@@ -450,11 +450,11 @@ function DocumentsTab({ matter }: { matter: MatterDetail }) {
   return (
     <section className="space-y-3">
       <h2 className="text-base font-semibold text-slate-900">
-        Documents ({documents.length})
+        Attachments ({documents.length})
       </h2>
       {documents.length === 0 ? (
         <p className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-8 text-sm text-slate-500">
-          No documents have been attached to this claim.
+          No attachments have been added to this claim.
         </p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -468,7 +468,7 @@ function DocumentsTab({ matter }: { matter: MatterDetail }) {
                   Type
                 </th>
                 <th className="px-4 py-3" scope="col">
-                  Letter
+                  Document
                 </th>
                 <th className="px-4 py-3" scope="col">
                   Scan status

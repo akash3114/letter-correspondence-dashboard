@@ -23,7 +23,7 @@ async function MasterData() {
     <div className="mx-auto max-w-5xl space-y-6">
       <PageHeader
         title="Master data"
-        description="Maintain the reference values used in claims and correspondence."
+        description="Maintain the reference values used in claims and documents."
       />
       <section
         aria-labelledby="reference-data"

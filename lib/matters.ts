@@ -8,6 +8,7 @@ import {
   scopeWhere,
 } from "@/lib/authz";
 import type { CurrentUser } from "@/lib/auth";
+import { DASHBOARD_QUERY_PREFIX } from "@/lib/dashboard-filters";
 
 export type Option = { value: string; label: string };
 
@@ -40,7 +41,7 @@ export const REGISTER_COLUMNS = [
   { key: "upload", label: "Upload" },
   { key: "from", label: "From" },
   { key: "to", label: "To" },
-  { key: "letter", label: "Letter reference" },
+  { key: "letter", label: "Document reference" },
   { key: "approved", label: "Approved Amount" },
   { key: "status", label: "Status" },
 ] as const;
@@ -91,6 +92,23 @@ export type RegisterFilters = {
 };
 
 export type SearchParams = Record<string, string | string[] | undefined>;
+
+/**
+ * Legacy /claims and /correspondence -> /register: preserve the incoming query
+ * (including repeated keys) but strip dashboard-only `df_*` state so filters
+ * never leak from the dashboard into the canonical register.
+ */
+export function registerRedirectHref(query: SearchParams): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (key.startsWith(DASHBOARD_QUERY_PREFIX)) continue;
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item) params.append(key, item);
+    }
+  }
+  const search = params.toString();
+  return search ? `/register?${search}` : "/register";
+}
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -409,9 +427,10 @@ function queryDate(
 }
 
 /**
- * Scoped, paginated, filterable register query shared by `/claims`, dashboards
- * and `/api/export`. Every query includes `scopeWhere(user, action)`, which
- * defaults to `"view"` for the register and is `"export"` for the export route.
+ * Scoped, paginated, filterable register query shared by the canonical
+ * `/register` route and `/api/export`. Every query includes
+ * `scopeWhere(user, action)`, which defaults to `"view"` for the register and
+ * is `"export"` for the export route.
  */
 function isLegacyRegisterFilters(
   value: RegisterQuery | RegisterFilters,

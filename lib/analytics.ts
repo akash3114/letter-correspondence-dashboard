@@ -1,7 +1,14 @@
 import "server-only";
 
+import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/auth";
 import { scopeWhere } from "@/lib/authz";
+import {
+  dashboardFilterWhere,
+  EMPTY_DASHBOARD_FILTERS,
+  hasActiveDashboardFilters,
+  type DashboardFilters,
+} from "@/lib/dashboard-filters";
 
 async function getDb() {
   const { db } = await import("@/lib/db");
@@ -75,6 +82,20 @@ export type DashboardSummary = {
     outstandingAmount: string;
   };
 };
+
+/**
+ * Always starts from the authorization scope. Dashboard filters are ANDed with
+ * it (never substituted for it); with no active filters the original scope
+ * object is returned so unfiltered behaviour is byte-for-byte unchanged.
+ */
+function matterWhere(
+  user: CurrentUser,
+  filters: DashboardFilters,
+): Prisma.MatterWhereInput {
+  const scope = scopeWhere(user, "view");
+  if (!hasActiveDashboardFilters(filters)) return scope;
+  return { AND: [scope, dashboardFilterWhere(filters)] };
+}
 
 /** First bucket whose inclusive [minDays, maxDays] range contains `days`. */
 export function ageingBucketForDays<T extends AgeingBucketInput>(
@@ -166,9 +187,10 @@ function lastTwelveMonths(now: Date): { key: string; label: string }[] {
 
 export async function getDashboardSummary(
   user: CurrentUser,
+  filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
 ): Promise<DashboardSummary> {
   const db = await getDb();
-  const where = scopeWhere(user, "view");
+  const where = matterWhere(user, filters);
   const [totals, statuses, byStatus] = await Promise.all([
     db.matter.aggregate({
       where,
@@ -238,9 +260,10 @@ export async function getDashboardSummary(
 export async function getAgeingDistribution(
   user: CurrentUser,
   now: Date = new Date(),
+  filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
 ): Promise<AgeingDistributionRow[]> {
   const db = await getDb();
-  const where = scopeWhere(user, "view");
+  const where = matterWhere(user, filters);
   const [buckets, statuses] = await Promise.all([
     db.ageingBucket.findMany({
       orderBy: [{ sortOrder: "asc" }, { minDays: "asc" }],
@@ -260,14 +283,18 @@ export async function getAgeingDistribution(
       }
       const totals = await db.matter.aggregate({
         where: {
-          ...where,
-          statusId: { in: openStatusIds },
-          ageingStartDate: {
-            ...(bucket.maxDays === null
-              ? {}
-              : { gte: utcDaysAgo(bucket.maxDays, now) }),
-            lte: utcDaysAgo(bucket.minDays, now),
-          },
+          AND: [
+            where,
+            { statusId: { in: openStatusIds } },
+            {
+              ageingStartDate: {
+                ...(bucket.maxDays === null
+                  ? {}
+                  : { gte: utcDaysAgo(bucket.maxDays, now) }),
+                lte: utcDaysAgo(bucket.minDays, now),
+              },
+            },
+          ],
         },
         _count: { _all: true },
         _sum: { currentClaimedAmount: true },
@@ -285,6 +312,7 @@ export async function getAgeingDistribution(
 
 async function groupScalar(
   user: CurrentUser,
+  filters: DashboardFilters,
   field:
     | "entityId"
     | "projectId"
@@ -294,7 +322,7 @@ async function groupScalar(
     | "hoHandlerUserId",
 ): Promise<{ id: string | null; count: number; amount: string }[]> {
   const db = await getDb();
-  const where = scopeWhere(user, "view");
+  const where = matterWhere(user, filters);
   const grouped = await db.matter.groupBy({
     by: [field],
     where,
@@ -352,9 +380,10 @@ async function groupLabels(
 export async function getGroupedCounts(
   user: CurrentUser,
   dimension: GroupDimension,
+  filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
 ): Promise<GroupedCount[]> {
   const db = await getDb();
-  const where = scopeWhere(user, "view");
+  const where = matterWhere(user, filters);
 
   if (dimension === "party") {
     const rows = await db.matter.findMany({
@@ -409,7 +438,7 @@ export async function getGroupedCounts(
     | "ownerUserId"
     | "hoHandlerUserId";
 
-  const grouped = await groupScalar(user, field);
+  const grouped = await groupScalar(user, filters, field);
   const labels = await groupLabels(
     dimension,
     grouped.flatMap((row) => (row.id ? [row.id] : [])),
@@ -425,9 +454,10 @@ export async function getGroupedCounts(
 export async function getMonthlyTrends(
   user: CurrentUser,
   now: Date = new Date(),
+  filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
 ): Promise<MonthlyTrendRow[]> {
   const db = await getDb();
-  const where = scopeWhere(user, "view");
+  const where = matterWhere(user, filters);
   const months = lastTwelveMonths(now);
   const rows = await db.matter.findMany({
     where,
@@ -455,9 +485,10 @@ export async function getMonthlyTrends(
 
 export async function getFinancialYearBuckets(
   user: CurrentUser,
+  filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
 ): Promise<FinancialYearRow[]> {
   const db = await getDb();
-  const where = scopeWhere(user, "view");
+  const where = matterWhere(user, filters);
   const rows = await db.matter.findMany({
     where,
     select: {
@@ -539,6 +570,19 @@ export type DashboardData = {
   };
   workload: { owner: WorkloadItem[]; hoHandler: WorkloadItem[] };
   monthlyTrends: MonthlyTrend[];
+  /**
+   * Scope-aware but dashboard-filter-free option lists. Active selections must
+   * never collapse the choices available to a user.
+   */
+  options: {
+    entity: DistributionItem[];
+    project: DistributionItem[];
+    claimType: DistributionItem[];
+    status: DistributionItem[];
+    party: DistributionItem[];
+    owner: WorkloadItem[];
+    hoHandler: WorkloadItem[];
+  };
 };
 
 function byCountDesc(
@@ -551,9 +595,12 @@ function byCountDesc(
 /** Single-query dashboard aggregation; every matter query carries scopeWhere. */
 export async function getDashboardData(
   user: CurrentUser,
+  filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
 ): Promise<DashboardData> {
   const db = await getDb();
-  const where = scopeWhere(user, "view");
+  const where = matterWhere(user, filters);
+  // Reference/option queries stay scope-aware but never carry active filters.
+  const scope = scopeWhere(user, "view");
   const now = new Date();
 
   const [
@@ -568,6 +615,13 @@ export async function getDashboardData(
     ownerGroups,
     hoHandlerGroups,
     buckets,
+    statusOptions,
+    entityOptions,
+    projectOptions,
+    claimTypeOptions,
+    partyOptions,
+    ownerOptions,
+    hoHandlerOptions,
   ] = await Promise.all([
     db.matter.aggregate({
       where,
@@ -602,17 +656,73 @@ export async function getDashboardData(
       orderBy: [{ sortOrder: "asc" }, { minDays: "asc" }],
       select: { label: true, minDays: true, maxDays: true },
     }),
+    // Option lists: scoped, unfiltered, independent of the active selections.
+    db.matter.groupBy({
+      by: ["statusId"],
+      where: scope,
+      _count: { _all: true },
+    }),
+    db.matter.groupBy({
+      by: ["entityId"],
+      where: scope,
+      _count: { _all: true },
+    }),
+    db.matter.groupBy({
+      by: ["projectId"],
+      where: scope,
+      _count: { _all: true },
+    }),
+    db.matter.groupBy({
+      by: ["claimTypeId"],
+      where: scope,
+      _count: { _all: true },
+    }),
+    db.matter.groupBy({
+      by: ["raisedById"],
+      where: scope,
+      _count: { _all: true },
+    }),
+    db.matter.groupBy({
+      by: ["ownerUserId"],
+      where: scope,
+      _count: { _all: true },
+    }),
+    db.matter.groupBy({
+      by: ["hoHandlerUserId"],
+      where: scope,
+      _count: { _all: true },
+    }),
   ]);
 
-  const statusIds = statusGroups.map((group) => group.statusId);
-  const entityIds = entityGroups.map((group) => group.entityId);
-  const projectIds = projectGroups.map((group) => group.projectId);
-  const claimTypeIds = claimTypeGroups.map((group) => group.claimTypeId);
-  const partyIds = partyGroups.map((group) => group.raisedById);
-  const userIds = [
+  const uniqueIds = (ids: (string | null)[]): string[] => [
+    ...new Set(ids.filter((id): id is string => id !== null)),
+  ];
+  const statusIds = uniqueIds([
+    ...statusGroups.map((group) => group.statusId),
+    ...statusOptions.map((group) => group.statusId),
+  ]);
+  const entityIds = uniqueIds([
+    ...entityGroups.map((group) => group.entityId),
+    ...entityOptions.map((group) => group.entityId),
+  ]);
+  const projectIds = uniqueIds([
+    ...projectGroups.map((group) => group.projectId),
+    ...projectOptions.map((group) => group.projectId),
+  ]);
+  const claimTypeIds = uniqueIds([
+    ...claimTypeGroups.map((group) => group.claimTypeId),
+    ...claimTypeOptions.map((group) => group.claimTypeId),
+  ]);
+  const partyIds = uniqueIds([
+    ...partyGroups.map((group) => group.raisedById),
+    ...partyOptions.map((group) => group.raisedById),
+  ]);
+  const userIds = uniqueIds([
     ...ownerGroups.map((group) => group.ownerUserId),
     ...hoHandlerGroups.map((group) => group.hoHandlerUserId),
-  ].filter((id): id is string => id !== null);
+    ...ownerOptions.map((group) => group.ownerUserId),
+    ...hoHandlerOptions.map((group) => group.hoHandlerUserId),
+  ]);
 
   const [statuses, entities, projects, claimTypes, parties, users] =
     await Promise.all([
@@ -801,6 +911,61 @@ export async function getDashboardData(
       .sort(byCountDesc),
   };
 
+  const options: DashboardData["options"] = {
+    entity: entityOptions
+      .filter((group) => group.entityId !== null)
+      .map((group) => ({
+        id: group.entityId as string,
+        label: entityName.get(group.entityId as string) ?? group.entityId,
+        count: group._count._all,
+      }))
+      .sort(byCountDesc),
+    project: projectOptions
+      .filter((group) => group.projectId !== null)
+      .map((group) => {
+        const project = projectInfo.get(group.projectId as string);
+        return {
+          id: group.projectId as string,
+          label: project
+            ? `${project.code} — ${project.name}`
+            : (group.projectId as string),
+          count: group._count._all,
+        };
+      })
+      .sort(byCountDesc),
+    claimType: claimTypeOptions
+      .filter((group) => group.claimTypeId !== null)
+      .map((group) => ({
+        id: group.claimTypeId as string,
+        label:
+          claimTypeName.get(group.claimTypeId as string) ?? group.claimTypeId,
+        count: group._count._all,
+      }))
+      .sort(byCountDesc),
+    status: statusOptions
+      .filter((group) => group.statusId !== null)
+      .map((group) => ({
+        id: group.statusId as string,
+        label: statusById.get(group.statusId as string)?.name ?? group.statusId,
+        count: group._count._all,
+      }))
+      .sort(byCountDesc),
+    party: partyOptions
+      .filter((group) => group.raisedById !== null)
+      .map((group) => ({
+        id: group.raisedById as string,
+        label: partyName.get(group.raisedById as string) ?? group.raisedById,
+        count: group._count._all,
+      }))
+      .sort(byCountDesc),
+    owner: ownerOptions
+      .map((group) => workloadItem(group.ownerUserId, group._count._all))
+      .sort(byCountDesc),
+    hoHandler: hoHandlerOptions
+      .map((group) => workloadItem(group.hoHandlerUserId, group._count._all))
+      .sort(byCountDesc),
+  };
+
   return {
     total: totals._count._all,
     openCount: countsByStatus
@@ -821,5 +986,6 @@ export async function getDashboardData(
     distributions,
     workload,
     monthlyTrends,
+    options,
   };
 }

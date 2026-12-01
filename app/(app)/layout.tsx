@@ -10,7 +10,7 @@ export default function ApplicationLayout({ children }: LayoutProps<"/">) {
       <header className="border-b">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-6 py-4">
           <Link className="font-semibold" href="/dashboard">
-            Letters, Notices &amp; Claims
+            Claims dashboard
           </Link>
           <nav aria-label="Main navigation" className="flex items-center gap-5">
             <Link
