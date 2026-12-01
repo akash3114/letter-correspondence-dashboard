@@ -37,7 +37,7 @@ async function Workspace({ children }: { children: ReactNode }) {
                 /
               </span>
               <span className="truncate font-semibold text-slate-900">
-                Letters dashboard
+                Claims dashboard
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-2">

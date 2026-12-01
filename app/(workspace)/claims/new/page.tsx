@@ -9,7 +9,7 @@ export default function NewClaimPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
-        description="Record a new claim or notice together with the letter that started it. You can add more letters now, or later from the claim page."
+        description="Record a new claim or notice together with the document that started it. You can add more documents now, or later from the claim page."
         eyebrow="Claims"
         title="New claim"
       />

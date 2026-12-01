@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useEffect, useActionState } from "react";
 import { changePasswordAction, type AuthActionState } from "@/lib/auth/actions";
 
 const initialState: AuthActionState = {};
@@ -10,6 +10,25 @@ export function ChangePasswordForm({ username }: { username: string }) {
     changePasswordAction,
     initialState,
   );
+
+  useEffect(() => {
+    if (!state.success || !state.destination) return;
+    const destination = state.destination;
+    // Defense in depth: the action owns this value, but only ever follow a
+    // same-origin URL. Resolving it rejects external, protocol-relative and
+    // backslash-normalized destinations (an open-redirect guard).
+    let target: URL;
+    try {
+      target = new URL(destination, window.location.origin);
+    } catch {
+      return;
+    }
+    if (target.origin !== window.location.origin) return;
+    // Full-document navigation: bypass the RSC/soft-navigation router so the
+    // stale route tree (where mustChangePassword was still true) cannot be
+    // reused to bounce the user back to /change-password.
+    window.location.replace(destination);
+  }, [state.success, state.destination]);
 
   return (
     <form action={action} className="space-y-5">

@@ -7,9 +7,7 @@ import {
   BookOpen,
   BriefcaseBusiness,
   ClipboardList,
-  FileText,
   FolderKanban,
-  Gauge,
   Settings2,
   ShieldCheck,
   Users,
@@ -25,12 +23,7 @@ type NavigationItem = {
 const navigationGroups: { label: string; items: NavigationItem[] }[] = [
   {
     label: "Workspace",
-    items: [
-      { href: "/dashboard", label: "Overview", icon: Gauge },
-      { href: "/claims", label: "Claims", icon: BriefcaseBusiness },
-      { href: "/correspondence", label: "Correspondence", icon: FileText },
-      { href: "/register", label: "Claims register", icon: ClipboardList },
-    ],
+    items: [{ href: "/dashboard", label: "Claims", icon: BriefcaseBusiness }],
   },
   {
     label: "Administration",
@@ -54,16 +47,16 @@ export function AppSidebar({ canManageUsers }: { canManageUsers: boolean }) {
   return (
     <aside className="border-b border-slate-200 bg-white xl:sticky xl:top-0 xl:flex xl:h-screen xl:w-14 xl:shrink-0 xl:flex-col xl:items-center xl:border-r xl:border-b-0">
       <Link
-        aria-label="Letters dashboard home"
+        aria-label="Claims dashboard home"
         className="flex h-10 items-center gap-2 px-3 xl:h-12 xl:w-full xl:justify-center xl:px-0"
         href="/"
-        title="Letters dashboard home"
+        title="Claims dashboard home"
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-sm shadow-teal-900/15 xl:size-8">
           <BookOpen aria-hidden="true" size={17} strokeWidth={2} />
         </span>
         <span className="truncate text-xs font-bold tracking-tight text-slate-950 xl:sr-only">
-          Letters dashboard
+          Claims dashboard
         </span>
       </Link>
 
@@ -97,10 +90,16 @@ function ActiveNavigation({ canManageUsers }: { canManageUsers: boolean }) {
       {group.items
         .filter(({ href }) => canManageUsers || !href.startsWith("/admin/"))
         .map(({ href, icon: Icon, label }) => {
+          // The single Claims destination also covers claim detail and the
+          // canonical register, which are opened as actions from the dashboard.
           const isActive =
             href === "/"
               ? pathname === "/"
-              : pathname === href || pathname.startsWith(`${href}/`);
+              : href === "/dashboard"
+                ? pathname === "/dashboard" ||
+                  pathname.startsWith("/claims") ||
+                  pathname.startsWith("/register")
+                : pathname === href || pathname.startsWith(`${href}/`);
 
           return (
             <Link

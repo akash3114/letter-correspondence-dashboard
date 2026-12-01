@@ -395,7 +395,7 @@ export async function createClaimWithLetters(
   parsedLetters.forEach((letter, index) => {
     if (!validLetterTypeIds.has(letter.letterTypeId)) {
       letterTypeErrors[`${letterPrefix(index)}letterTypeId`] =
-        "Select a letter type.";
+        "Select a document type.";
     }
   });
 
@@ -549,7 +549,7 @@ export async function addLetterToMatter(
       claimTypeId: matter.claimTypeId,
     }))
   ) {
-    return { message: "You do not have permission to add letters here." };
+    return { message: "You do not have permission to add documents here." };
   }
 
   const { parsed: letter, values } = readLetter(formData);

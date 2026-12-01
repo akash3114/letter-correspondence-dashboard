@@ -13,7 +13,7 @@ const COLUMNS: readonly { key: RegisterColumnKey; label: string }[] = [
   { key: "upload", label: "Upload" },
   { key: "from", label: "From" },
   { key: "to", label: "To" },
-  { key: "letter", label: "Letter reference" },
+  { key: "letter", label: "Document reference" },
   { key: "claimed", label: "Claimed Amount" },
   { key: "approved", label: "Approved Amount" },
   { key: "status", label: "Status" },
@@ -148,7 +148,7 @@ export function RegisterControls({
         </div>
         <div>
           <label className={labelClasses} htmlFor="register-date-from">
-            Letter from
+            Document from
           </label>
           <input
             className={inputClasses}
@@ -160,7 +160,7 @@ export function RegisterControls({
         </div>
         <div>
           <label className={labelClasses} htmlFor="register-date-to">
-            Letter to
+            Document to
           </label>
           <input
             className={inputClasses}

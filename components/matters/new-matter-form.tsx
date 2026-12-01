@@ -40,7 +40,7 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
       <FormMessage formError={errors?.form} message={state.message} />
 
       <FormSection
-        description="The claim, notice or proposal this correspondence is about. Saved once; every later letter is added under it."
+        description="The project claim or notice recorded here. Saved once; every later document is added under it."
         title="Claim details"
       >
         <div className="grid gap-5 sm:grid-cols-2">
@@ -135,11 +135,11 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
           <FormSection
             description={
               index === 0
-                ? "The letter that started this claim, with its reference number and scanned copy."
-                : "Another letter that belongs to this claim. Add as many as you need now; you can also add letters later from the claim page."
+                ? "The document that started this claim, with its reference number and scanned attachment."
+                : "Another document that belongs to this claim. Add as many as you need now; you can also add documents later from the claim page."
             }
             key={index}
-            title={letterCount === 1 ? "Letter" : `Letter ${index + 1}`}
+            title={letterCount === 1 ? "Document" : `Document ${index + 1}`}
           >
             <LetterFields
               errorPrefix={prefix}
@@ -160,8 +160,8 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-indigo-300 bg-indigo-50/70 px-4 py-3">
         <p className="text-xs leading-5 text-indigo-900/80">
           {letterCount === 1
-            ? "Did this claim start with more than one letter? Add them all now."
-            : `${letterCount} letters will be saved with this claim.`}
+            ? "Did this claim start with more than one document? Add them all now."
+            : `${letterCount} documents will be saved with this claim.`}
         </p>
         <div className="flex items-center gap-2">
           {letterCount > 1 && (
@@ -183,7 +183,7 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
             type="button"
           >
             <Plus aria-hidden="true" size={16} />
-            Add another letter
+            Add another document
           </button>
         </div>
       </div>
@@ -192,7 +192,7 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
       <div className="flex items-center justify-end gap-3">
         <Link
           className="inline-flex h-10 items-center rounded-lg px-4 text-sm font-medium text-slate-600 hover:bg-slate-100"
-          href="/claims"
+          href="/register"
         >
           Cancel
         </Link>

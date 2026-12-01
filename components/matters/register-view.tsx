@@ -15,7 +15,7 @@ import {
   type SearchParams,
 } from "@/lib/matters";
 
-/** Shared by /register (canonical) and /claims (compatible view). */
+/** The single canonical register view, served only at /register. */
 export async function RegisterView({
   basePath,
   description,

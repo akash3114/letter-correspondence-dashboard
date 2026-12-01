@@ -214,7 +214,7 @@ function renderCell(row: RegisterRow, key: RegisterColumnKey): React.ReactNode {
           className="text-teal-800 hover:underline"
           href={`/claims/${row.id}?tab=documents`}
         >
-          {row.documentCount} document{row.documentCount === 1 ? "" : "s"}
+          {row.documentCount} attachment{row.documentCount === 1 ? "" : "s"}
         </Link>
       );
     case "from":

@@ -1,0 +1,117 @@
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { registerRedirectHref } from "@/lib/matters";
+
+const source = (relative: string) =>
+  readFileSync(
+    fileURLToPath(new URL(`../${relative}`, import.meta.url)),
+    "utf8",
+  );
+
+describe("canonical routes", () => {
+  it("preserves the query on /claims -> /register without leaking dashboard filters", () => {
+    expect(registerRedirectHref({})).toBe("/register");
+    expect(
+      registerRedirectHref({
+        number: " NH48/2026 ",
+        status: ["Open", "Closed"],
+        sort: "number",
+        legacyFlag: "1",
+        df_status: ["must-not-leak"],
+        df_q: "also-must-not-leak",
+      }),
+    ).toBe(
+      "/register?number=+NH48%2F2026+&status=Open&status=Closed&sort=number&legacyFlag=1",
+    );
+    expect(registerRedirectHref({ q: ["first", "second"] })).toBe(
+      "/register?q=first&q=second",
+    );
+  });
+
+  it("redirects legacy list routes with permanentRedirect and awaited searchParams", () => {
+    for (const page of [
+      "app/(workspace)/claims/page.tsx",
+      "app/(workspace)/correspondence/page.tsx",
+    ]) {
+      const text = source(page);
+      expect(text).toContain('from "next/navigation"');
+      expect(text).toContain("permanentRedirect");
+      expect(text).toContain("return permanentRedirect(registerRedirectHref");
+      expect(text).toContain("searchParams: Promise<SearchParams>");
+      expect(text).toContain("<Suspense fallback={<PageLoading />}>");
+    }
+  });
+
+  it("keeps the legacy /matters redirect permanent and query-preserving", () => {
+    const mattersRedirect = source(
+      "app/(workspace)/matters/[[...path]]/page.tsx",
+    );
+    expect(mattersRedirect).toContain("permanentRedirect");
+    expect(mattersRedirect).toContain("searchParams");
+    expect(mattersRedirect).toContain("/claims");
+  });
+
+  it("keeps /claims/new, /claims/[id] and nested routes while exposing no /documents page", () => {
+    for (const route of [
+      "app/(workspace)/claims/new/page.tsx",
+      "app/(workspace)/claims/[id]/page.tsx",
+      "app/(workspace)/claims/[id]/letters/new/page.tsx",
+    ]) {
+      expect(
+        existsSync(fileURLToPath(new URL(`../${route}`, import.meta.url))),
+      ).toBe(true);
+    }
+    expect(
+      existsSync(
+        fileURLToPath(
+          new URL("../app/(workspace)/documents/page.tsx", import.meta.url),
+        ),
+      ),
+    ).toBe(false);
+    const catchAll = source("app/(workspace)/[...section]/page.tsx");
+    expect(catchAll).not.toMatch(
+      /^\s*(documents|correspondence|register):\s*\{/m,
+    );
+  });
+
+  it("exposes a single sidebar Claims destination and no peer register/correspondence tabs", () => {
+    const sidebar = source("components/app-sidebar.tsx");
+    const navigationGroups = sidebar.slice(
+      sidebar.indexOf("const navigationGroups"),
+      sidebar.indexOf("export function AppSidebar"),
+    );
+    expect(navigationGroups).toContain(
+      '{ href: "/dashboard", label: "Claims", icon: BriefcaseBusiness }',
+    );
+    expect(navigationGroups.match(/href:\s*"\/[^"]+"/g)).toEqual([
+      'href: "/dashboard"',
+      'href: "/admin/users"',
+      'href: "/admin/masters"',
+      'href: "/admin/workflow"',
+      'href: "/admin/roles"',
+      'href: "/admin/audit"',
+      'href: "/admin/settings"',
+    ]);
+    expect(navigationGroups).not.toMatch(/Correspondence|Documents|Register/);
+  });
+
+  it("leaves dashboard links and export independent of dashboard filter state", () => {
+    const dashboard = source("app/(workspace)/dashboard/page.tsx");
+    const exportRoute = source("app/api/export/route.ts");
+    expect(dashboard).toContain(
+      'return query ? `/register?${query}` : "/register"',
+    );
+    expect(dashboard).toContain('href="/api/export?format=xlsx"');
+    expect(dashboard).toContain('href="/api/export?format=xlsx&raw=1"');
+    expect(dashboard).not.toContain("/api/export?format=xlsx&df_");
+    for (const token of [
+      "DASHBOARD_QUERY_KEYS",
+      "parseDashboardFilters",
+      "dashboardFilterWhere",
+      "dashboardFiltersHref",
+    ]) {
+      expect(exportRoute).not.toContain(token);
+    }
+  });
+});

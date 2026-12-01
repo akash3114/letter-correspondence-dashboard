@@ -43,7 +43,7 @@ async function AddLetterView({ params }: { params: Promise<{ id: string }> }) {
       <PageHeader
         description={matter.subject}
         eyebrow={matter.number}
-        title="Add letter"
+        title="Add document"
       />
       {closed ? (
         <div
@@ -70,7 +70,7 @@ async function AddLetterFields({ matter }: { matter: MatterDetail }) {
       referenceNo: letter.referenceNo,
       letterDate: letter.letterDate.toISOString().slice(0, 10),
       subject: letter.subject,
-      letterType: letter.documents[0]?.documentType.name ?? "Letter",
+      letterType: letter.documents[0]?.documentType.name ?? "Document",
     }),
   );
   const parties: Option[] = options.parties;
