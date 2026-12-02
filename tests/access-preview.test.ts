@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { AccessPreview } from "@/app/(app)/admin/users/access-preview";
+import { AccessPreview } from "@/app/(workspace)/admin/users/access-preview";
 import type { AuthorizationUser } from "@/lib/authz";
 
 const user: AuthorizationUser = {

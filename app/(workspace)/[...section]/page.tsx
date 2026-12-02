@@ -2,19 +2,10 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { SectionPlaceholder } from "@/components/section-placeholder";
 
-// /register has a dedicated canonical page; this catch-all only hosts the
+// /register has a dedicated canonical page, and /admin/users, /admin/masters
+// and /admin/audit each have a real page: this catch-all only hosts the
 // remaining administrative placeholders.
 const sections = {
-  "admin/users": {
-    title: "Users & access",
-    description:
-      "Manage user accounts and decide which areas, records, and actions each person can access.",
-    nextSteps: [
-      "Create and manage accounts from the Super Admin workspace.",
-      "Assign role permissions and project or claim-type scope.",
-      "Preview effective access before handing the app to a user.",
-    ],
-  },
   "admin/masters": {
     title: "Master data",
     description:

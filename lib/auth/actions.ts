@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { changePassword, login, logout } from "@/lib/auth";
+import { changePassword, getCurrentUser, login, logout } from "@/lib/auth";
+import { landingPathFor } from "@/lib/authz";
 
 export type AuthActionState = {
   error?: string;
@@ -12,13 +13,6 @@ export type AuthActionState = {
   /** Internal, server-controlled destination for the client to navigate to. */
   destination?: string;
 };
-
-/**
- * The action owns this destination. It is never derived from formData, query
- * parameters, or any other user-controlled input, so it cannot be used as an
- * open-redirect vector. The client performs a full-document navigation to it.
- */
-const CHANGE_PASSWORD_DESTINATION = "/dashboard";
 
 function getString(formData: FormData, key: string) {
   const value = formData.get(key);
@@ -51,7 +45,13 @@ export async function loginAction(
     },
   );
 
-  if (result.ok) redirect("/dashboard");
+  if (result.ok) {
+    // The destination is derived from the role stored in the database session
+    // that was just created — never from form data or a query parameter — so it
+    // cannot be steered to an external site (no open-redirect surface).
+    const user = await getCurrentUser();
+    redirect(user ? landingPathFor(user) : "/login");
+  }
   if (result.reason === "locked") {
     return { error: "This account is temporarily locked. Try again later." };
   }
@@ -76,12 +76,15 @@ export async function changePasswordAction(
   }
   const result = await changePassword(currentPassword, newPassword);
   if (result.ok) {
-    // Invalidate cached auth state, then hand the fixed internal destination
-    // back to the client. Do NOT call Next's redirect() here: in a Server
-    // Action it is a client-side RSC/soft navigation that can reuse the stale
-    // route tree and bounce the user back to /change-password.
+    // Invalidate cached auth state, then hand the role-derived internal
+    // destination back to the client. Do NOT call Next's redirect() here: in a
+    // Server Action it is a client-side RSC/soft navigation that can reuse the
+    // stale route tree and bounce the user back to /change-password.
+    const user = await getCurrentUser();
     invalidateAuthState();
-    return { success: true, destination: CHANGE_PASSWORD_DESTINATION };
+    return user
+      ? { success: true, destination: landingPathFor(user) }
+      : { success: true, destination: "/login" };
   }
   if (result.reason === "policy") {
     return { error: "Password must be at least 12 characters." };

@@ -1,32 +1,36 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { redirect } from "next/navigation";
 import {
   ArrowRight,
   BriefcaseBusiness,
+  Building2,
   ChartNoAxesCombined,
+  ChartPie,
   ClipboardList,
   Download,
   FileClock,
-  Filter,
+  FolderKanban,
   Layers3,
   RefreshCw,
   ShieldCheck,
-  TrendingUp,
-  UserRound,
-  Users,
 } from "lucide-react";
 import { DashboardFilters } from "@/components/dashboard/dashboard-filters";
+import { AnalyticsPanel } from "@/components/dashboard/analytics-panel";
 import { PageLoading } from "@/components/page-header";
-import { getDashboardData } from "@/lib/analytics";
-import type {
-  DashboardData,
-  DistributionItem,
-  WorkloadItem,
+import {
+  agedOpenMatters,
+  getDashboardData,
+  type DashboardData,
+  type DistributionItem,
+  type ProjectStatusItem,
 } from "@/lib/analytics";
 import { requireUser } from "@/lib/auth";
+import { canViewDashboard } from "@/lib/authz";
 import {
   dashboardFiltersHref,
+  DEFAULT_AGEING_THRESHOLD_DAYS,
   parseDashboardFilters,
   type DashboardFilters as DashboardFilterState,
 } from "@/lib/dashboard-filters";
@@ -47,13 +51,7 @@ const focusClasses =
 
 const panelLinkClasses = `inline-flex min-h-6 items-center gap-1 text-[10px] font-semibold whitespace-nowrap text-teal-800 hover:text-teal-950 ${focusClasses}`;
 
-const sectionTabs = [
-  { id: "overview", label: "Overview" },
-  { id: "financials", label: "Financials" },
-  { id: "distribution", label: "Distribution" },
-  { id: "workload", label: "Workload" },
-  { id: "trends", label: "Trends" },
-] as const;
+const actionLinkClasses = `inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-200 px-1.5 text-[10px] font-medium text-slate-700 transition hover:bg-slate-50 ${focusClasses}`;
 
 export default function DashboardPage({
   searchParams,
@@ -74,9 +72,16 @@ async function DashboardContent({
 }) {
   await connection();
   const [user, query] = await Promise.all([requireUser(), searchParams]);
+
+  // Authorization is server-owned: only SUPER_ADMIN and HO_USER (the admin
+  // role) can open the dashboard. Everyone else — a project manager — is sent
+  // to the claims register, and no analytics query runs for them.
+  if (!canViewDashboard(user)) redirect("/register");
+
   const filters = parseDashboardFilters(query);
   const data = await getDashboardData(user, filters);
-  const aged = agedOpenMatters(data);
+  const ageDays = DEFAULT_AGEING_THRESHOLD_DAYS;
+  const aged = agedOpenMatters(data.ageingBuckets, ageDays);
   const options = filterOptions(data);
 
   const kpis = [
@@ -86,7 +91,7 @@ async function DashboardContent({
       note: "In your scope",
       href: registerHref(),
       icon: BriefcaseBusiness,
-      tone: "bg-teal-50 text-teal-700 border-teal-100",
+      tone: "bg-blue-50 text-blue-700 border-blue-200",
     },
     {
       label: "Open claims",
@@ -94,7 +99,7 @@ async function DashboardContent({
       note: "Still in progress",
       href: registerHref(),
       icon: FileClock,
-      tone: "bg-amber-50 text-amber-700 border-amber-100",
+      tone: "bg-red-50 text-red-700 border-red-200",
     },
     {
       label: "Closed claims",
@@ -102,7 +107,7 @@ async function DashboardContent({
       note: "Completed and archived",
       href: registerHref(),
       icon: ShieldCheck,
-      tone: "bg-sky-50 text-sky-700 border-sky-100",
+      tone: "bg-green-50 text-green-700 border-green-200",
     },
     {
       label: "Outstanding exposure",
@@ -110,181 +115,284 @@ async function DashboardContent({
       note: "Approved less settled",
       href: registerHref({ cols: "claimed,approved" }),
       icon: ChartNoAxesCombined,
-      tone: "bg-violet-50 text-violet-700 border-violet-100",
+      tone: "bg-violet-50/60 text-violet-700 border-violet-100",
     },
     {
-      label: "Aged 61+ days",
+      label: `Aged ${ageDays}+ days`,
       value: aged.count.toLocaleString("en-IN"),
       note: `${formatRupeesAsCrore(aged.amount)} claimed · open`,
       href: "#ageing",
       icon: Layers3,
-      tone: "bg-rose-50 text-rose-700 border-rose-100",
+      tone: "bg-rose-50/60 text-rose-700 border-rose-100",
     },
   ] as const;
 
   return (
-    // Filter rail sits beside the application icon rail on wide screens; on
-    // narrow screens it collapses into a disclosure above the KPIs. Neither
-    // strip is sticky — only the application shell is.
-    <div className="xl:grid xl:grid-cols-[212px_minmax(0,1fr)] xl:items-start xl:gap-2">
-      <div className="hidden xl:block">
-        <DashboardFilters idPrefix="rail" options={options} />
-      </div>
+    <div className="min-w-0 space-y-2">
+      <DashboardHeading filters={filters} />
 
-      <div className="min-w-0 space-y-2">
-        <Toolbar filters={filters} />
-        <ScopeRow agedCount={aged.count} />
-        <details className="rounded-md border border-slate-200 bg-white shadow-sm xl:hidden">
-          <summary
-            className={`flex min-h-9 cursor-pointer items-center gap-2 px-2.5 text-[11px] font-semibold text-slate-700 ${focusClasses}`}
-          >
-            <Filter aria-hidden="true" size={14} className="text-teal-700" />
-            Filters
-            <span className="text-[10px] font-normal text-slate-500">
-              Search or filter this claims dashboard
-            </span>
-          </summary>
-          <div className="border-t border-slate-100 p-2">
-            <DashboardFilters idPrefix="mobile" options={options} compact />
-          </div>
-        </details>
-
-        <section
-          aria-label="Claims metrics"
-          className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5"
-          id="overview"
+      {/* The filter rail is visible on every width: no filter is hidden behind
+          a disclosure. On narrow screens it sits above the KPIs; on wide
+          screens it becomes the left rail. */}
+      <div className="lg:grid lg:grid-cols-[minmax(11rem,12rem)_minmax(0,1fr)] lg:items-start lg:gap-2">
+        <aside
+          aria-label="Dashboard filters"
+          className="min-w-0 rounded-md border border-slate-200 bg-white p-2 shadow-sm"
         >
-          {kpis.map(({ href, icon: Icon, label, note, tone, value }) => (
-            <Link
-              aria-label={`${label}: ${value}. ${note}. ${href === "#ageing" ? "View ageing detail below." : "View in claims register."}`}
-              className={`group min-w-0 rounded-md border p-2 transition hover:shadow-sm hover:brightness-[0.98] ${tone} ${focusClasses}`}
-              href={href}
-              key={label}
-            >
-              <span className="flex items-start justify-between gap-1">
-                <span className="min-w-0 truncate text-[10px] font-semibold tracking-wide uppercase">
-                  {label}
-                </span>
-                <Icon aria-hidden="true" size={13} strokeWidth={2} />
-              </span>
-              <span className="mt-1 block truncate text-lg font-semibold tracking-tight text-slate-950 tabular-nums">
-                {value}
-              </span>
-              <span className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-600">
-                <span className="min-w-0 truncate">{note}</span>
-                <ArrowRight
-                  aria-hidden="true"
-                  className="ml-auto shrink-0 text-slate-400 group-hover:text-teal-700"
-                  size={12}
-                />
-              </span>
-            </Link>
-          ))}
-        </section>
+          <DashboardFilters idPrefix="filters" options={options} />
+        </aside>
 
-        <div className="grid grid-cols-1 gap-1.5 lg:grid-cols-2">
-          <div className="min-w-0 scroll-mt-2" id="financials">
-            <FinancialPanel financials={data.financials} />
-          </div>
-
-          <div className="min-w-0 scroll-mt-2" id="ageing">
-            <BarPanel
-              description="Open claims by days since ageing start, with claimed exposure."
-              items={data.ageingBuckets.map((bucket) => ({
-                id: bucket.label,
-                label: bucket.label,
-                count: bucket.count,
-                detail: formatRupeesAsCrore(BigInt(bucket.amount)),
-              }))}
-              href={registerHref()}
-              linkLabel="Open claims"
-              title="Ageing buckets"
-              icon={Layers3}
-            />
-          </div>
-
-          <div
-            className="grid min-w-0 scroll-mt-2 grid-cols-1 gap-1.5 sm:grid-cols-2 lg:col-span-2"
-            id="distribution"
+        <div className="mt-2 min-w-0 space-y-2 lg:mt-0">
+          <section
+            aria-label="Claims metrics"
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5"
+            id="overview"
           >
-            {/* Entity, party and financial-year bars have no register-native
-                equivalent, so they are not presented as register filters. */}
-            <DistributionPanel
-              items={data.distributions.entity}
-              title="By entity (SPV)"
-            />
-            <DistributionPanel
-              hrefFor={(item) =>
-                registerHref({
-                  project: item.label.split(" — ")[0] ?? item.label,
-                })
+            <h2 className="sr-only">Portfolio summary</h2>
+            {kpis.map(({ href, icon: Icon, label, note, tone, value }) => (
+              <Link
+                aria-label={`${label}: ${value}. ${note}. ${href === "#ageing" ? "View ageing detail below." : "View in claims register."}`}
+                className={`group min-w-0 rounded-md border p-2 transition hover:shadow-sm hover:brightness-[0.98] ${tone} ${focusClasses}`}
+                href={href}
+                key={label}
+              >
+                <span className="flex items-start justify-between gap-1">
+                  <span className="min-w-0 truncate text-[10px] font-semibold tracking-wide uppercase">
+                    {label}
+                  </span>
+                  <Icon aria-hidden="true" size={13} strokeWidth={2} />
+                </span>
+                <span className="mt-1 block truncate text-lg font-semibold tracking-tight tabular-nums">
+                  {value}
+                </span>
+                <span className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-600">
+                  <span className="min-w-0 truncate">{note}</span>
+                  <ArrowRight
+                    aria-hidden="true"
+                    className="ml-auto shrink-0 text-slate-400 group-hover:text-teal-700"
+                    size={12}
+                  />
+                </span>
+              </Link>
+            ))}
+          </section>
+
+          {/* Exactly four charts: entity first, then claim-type amount mix,
+              ageing, and project-wise claims. Each card keeps an sr-only table
+              and native SVG titles for assistive technology. */}
+          <section
+            aria-label="Primary charts"
+            className="grid grid-cols-1 items-start gap-1.5 lg:grid-cols-2"
+          >
+            <AnalyticsPanel
+              action={
+                <Link className={panelLinkClasses} href={registerHref()}>
+                  Open claims
+                  <ArrowRight aria-hidden="true" size={12} />
+                </Link>
               }
-              items={data.distributions.project}
-              title="By project"
-            />
-            <DistributionPanel
-              hrefFor={(item) => registerHref({ type: item.label })}
-              items={data.distributions.claimType}
-              title="By claim type"
-            />
-            <DistributionPanel
-              hrefFor={(item) => registerHref({ status: item.label })}
-              items={data.distributions.status}
-              title="By status"
-            />
-            {/* Party is raised-by on the dashboard; the register's "From"
-                filter targets the latest document sender, so no drill-down. */}
-            <DistributionPanel
-              items={data.distributions.party}
-              title="By party"
-            />
-            <DistributionPanel
-              items={data.distributions.financialYear}
-              title="By financial year"
-            />
-          </div>
+              description="Claims per entity (SPV), largest first"
+              id="distribution"
+              table={
+                <DataTable
+                  caption="Claims by entity (SPV)"
+                  columns={["Entity", "Claims", "Claimed amount"]}
+                  rows={data.distributions.entity.map((item) => [
+                    item.label,
+                    item.count.toLocaleString("en-IN"),
+                    formatRupeesAsCrore(BigInt(item.amount)),
+                  ])}
+                />
+              }
+              title={
+                <>
+                  <Building2
+                    aria-hidden="true"
+                    className="text-teal-700"
+                    size={13}
+                  />
+                  Entity (SPV)
+                </>
+              }
+            >
+              <VerticalBarPanel items={data.distributions.entity} />
+            </AnalyticsPanel>
 
-          <div className="min-w-0 scroll-mt-2" id="workload">
-            <WorkloadPanel
-              href={registerHref()}
-              title="Workload by owner"
-              items={data.workload.owner}
-              icon={UserRound}
-            />
-          </div>
-          <div className="min-w-0 scroll-mt-2" id="workload-handler">
-            <WorkloadPanel
-              href={registerHref()}
-              title="Workload by HO handler"
-              items={data.workload.hoHandler}
-              icon={Users}
-            />
-          </div>
+            <AnalyticsPanel
+              action={
+                <Link className={panelLinkClasses} href={registerHref()}>
+                  Open claims
+                  <ArrowRight aria-hidden="true" size={12} />
+                </Link>
+              }
+              description="Share of claimed amount by claim type"
+              id="share"
+              table={
+                <DataTable
+                  caption="Claimed amount by claim type"
+                  columns={["Claim type", "Claims", "Claimed amount", "Share"]}
+                  rows={amountShareRows(data.distributions.claimType)}
+                />
+              }
+              title={
+                <>
+                  <ChartPie
+                    aria-hidden="true"
+                    className="text-teal-700"
+                    size={13}
+                  />
+                  Claim type
+                </>
+              }
+            >
+              <ClaimTypeDonut
+                hrefFor={(item) => registerHref({ type: item.label })}
+                items={data.distributions.claimType}
+              />
+            </AnalyticsPanel>
 
-          <div className="min-w-0 scroll-mt-2 lg:col-span-2" id="trends">
-            <TrendPanel trends={data.monthlyTrends} />
-          </div>
+            <AnalyticsPanel
+              action={
+                <Link className={panelLinkClasses} href={registerHref()}>
+                  Open claims
+                  <ArrowRight aria-hidden="true" size={12} />
+                </Link>
+              }
+              description={`Open claims by days since ageing started · ${ageDays}+ days is aged`}
+              id="ageing"
+              table={
+                <DataTable
+                  caption="Open claims by ageing bucket"
+                  columns={["Bucket", "Claims", "Claimed amount"]}
+                  rows={data.ageingBuckets.map((bucket) => [
+                    bucket.label,
+                    bucket.count.toLocaleString("en-IN"),
+                    formatRupeesAsCrore(BigInt(bucket.amount)),
+                  ])}
+                />
+              }
+              title={
+                <>
+                  <Layers3
+                    aria-hidden="true"
+                    className="text-teal-700"
+                    size={13}
+                  />
+                  Ageing
+                </>
+              }
+            >
+              <VerticalBarPanel
+                items={data.ageingBuckets.map((bucket) => ({
+                  id: bucket.label,
+                  label: bucket.label,
+                  count: bucket.count,
+                  amount: bucket.amount,
+                }))}
+              />
+            </AnalyticsPanel>
+
+            <AnalyticsPanel
+              action={
+                <Link className={panelLinkClasses} href={registerHref()}>
+                  Register
+                  <ArrowRight aria-hidden="true" size={12} />
+                </Link>
+              }
+              description="Claims with an approved amount and claims in a closed status (can overlap)"
+              id="project"
+              table={
+                <DataTable
+                  caption="Approved and closed claims by project"
+                  columns={["Project", "Approved", "Closed"]}
+                  rows={data.distributions.projectStatus.map((item) => [
+                    item.label,
+                    item.approved.toLocaleString("en-IN"),
+                    item.closed.toLocaleString("en-IN"),
+                  ])}
+                />
+              }
+              title={
+                <>
+                  <FolderKanban
+                    aria-hidden="true"
+                    className="text-teal-700"
+                    size={13}
+                  />
+                  Project-wise claims
+                </>
+              }
+            >
+              <ProjectBarPanel
+                hrefFor={(item) => registerHref({ project: item.code })}
+                items={data.distributions.projectStatus}
+              />
+            </AnalyticsPanel>
+          </section>
         </div>
       </div>
     </div>
   );
 }
 
-/** Derives the aged KPI only from real ageing buckets already on the page. */
-function agedOpenMatters(data: DashboardData): {
-  count: number;
-  amount: bigint;
-} {
-  let count = 0;
-  let amount = 0n;
-  for (const bucket of data.ageingBuckets) {
-    const match = /^(?:over\s*)?(\d+)/i.exec(bucket.label);
-    if (match && Number(match[1]) >= 61) {
-      count += bucket.count;
-      amount += BigInt(bucket.amount);
-    }
-  }
-  return { count, amount };
+/**
+ * A compact title/action strip. The old toolbar repeated the page name, scope
+ * chips and aged count; only the page name and the page-level actions remain.
+ */
+function DashboardHeading({ filters }: { filters: DashboardFilterState }) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm">
+      <h1 className="min-w-0 truncate text-xs font-semibold text-slate-900">
+        Dashboard
+      </h1>
+      <div className="flex shrink-0 items-center gap-1">
+        <Link
+          className={actionLinkClasses}
+          href="/register"
+          title="Open claims register"
+        >
+          <ClipboardList aria-hidden="true" size={13} />
+          <span className="hidden sm:inline">Register</span>
+        </Link>
+        <Link
+          className={actionLinkClasses}
+          href={dashboardFiltersHref(filters)}
+          title="Reload dashboard data"
+        >
+          <RefreshCw aria-hidden="true" size={13} />
+          <span className="hidden sm:inline">Refresh</span>
+        </Link>
+        <Link
+          className={actionLinkClasses}
+          href="/api/export?format=xlsx&raw=1"
+          title="Export raw amounts"
+        >
+          Raw
+        </Link>
+        <Link
+          className={`inline-flex min-h-7 items-center gap-1 rounded-md bg-teal-700 px-2 text-[10px] font-semibold text-white transition hover:bg-teal-800 ${focusClasses}`}
+          href="/api/export?format=xlsx"
+        >
+          <Download aria-hidden="true" size={13} />
+          Export
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function amountShareRows(items: DistributionItem[]): string[][] {
+  const total = items.reduce((sum, item) => sum + BigInt(item.amount), 0n);
+  return items.map((item) => [
+    item.label,
+    item.count.toLocaleString("en-IN"),
+    formatRupeesAsCrore(BigInt(item.amount)),
+    total === 0n
+      ? "0%"
+      : `${(Number((BigInt(item.amount) * 10_000n) / total) / 100).toFixed(
+          1,
+        )}%`,
+  ]);
 }
 
 /** Scope-aware, filter-independent option lists for the client filter form. */
@@ -308,499 +416,391 @@ function filterOptions(data: DashboardData) {
   };
 }
 
-function Toolbar({ filters }: { filters: DashboardFilterState }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-md border border-slate-200 bg-white px-2 py-1.5 shadow-sm sm:px-2.5">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <h1 className="shrink-0 text-xs font-semibold text-slate-900">
-          Claims overview
-        </h1>
-        <nav
-          aria-label="Dashboard sections"
-          className="flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-md border border-slate-200 bg-slate-50 p-0.5"
-        >
-          {sectionTabs.map(({ id, label }, index) => (
-            <Link
-              aria-current={index === 0 ? "location" : undefined}
-              className={`inline-flex min-h-6 shrink-0 items-center rounded px-2 text-[10px] font-medium whitespace-nowrap transition ${focusClasses} ${
-                index === 0
-                  ? "bg-white text-teal-800 shadow-sm ring-1 ring-slate-200"
-                  : "text-slate-600 hover:bg-white hover:text-slate-900"
-              }`}
-              href={`#${id}`}
-              key={id}
-            >
-              {label}
-            </Link>
-          ))}
-        </nav>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <Link
-          className={`inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-200 px-1.5 text-[10px] font-medium text-slate-700 transition hover:bg-slate-50 ${focusClasses}`}
-          href="/register"
-          title="Open claims register"
-        >
-          <ClipboardList aria-hidden="true" size={13} />
-          <span className="hidden sm:inline">Register</span>
-        </Link>
-        <Link
-          className={`inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-200 px-1.5 text-[10px] font-medium text-slate-700 transition hover:bg-slate-50 ${focusClasses}`}
-          href={dashboardFiltersHref(filters)}
-          title="Reload dashboard data"
-        >
-          <RefreshCw aria-hidden="true" size={13} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Link>
-        <Link
-          className={`inline-flex min-h-7 items-center gap-1 rounded-md bg-teal-700 px-2 text-[10px] font-semibold text-white transition hover:bg-teal-800 ${focusClasses}`}
-          href="/api/export?format=xlsx"
-        >
-          <Download aria-hidden="true" size={13} />
-          Export
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function ScopeRow({ agedCount }: { agedCount: number }) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-600">
-      <span className="font-semibold text-slate-500">Dashboard scope</span>
-      <span className="rounded border border-teal-200 bg-teal-50 px-1.5 font-medium text-teal-800">
-        Claims you can view
-      </span>
-      <span className="rounded border border-slate-200 px-1.5 tabular-nums">
-        Aged 61+ days: {agedCount.toLocaleString("en-IN")}
-      </span>
-      <Link
-        className={`ml-auto inline-flex min-h-6 items-center gap-1 font-medium text-teal-800 hover:underline ${focusClasses}`}
-        href={registerHref()}
-      >
-        Open unfiltered register
-        <ArrowRight aria-hidden="true" size={11} />
-      </Link>
-    </div>
-  );
-}
-
-function FinancialPanel({
-  financials,
+/** Screen-reader-visible data table used as the chart fallback. */
+function DataTable({
+  caption,
+  columns,
+  rows,
 }: {
-  financials: {
-    claimed: string;
-    approved: string;
-    rejected: string;
-    settled: string;
-    outstanding: string;
-  };
+  caption: string;
+  columns: string[];
+  rows: string[][];
 }) {
-  const entries = [
-    { label: "Claimed", value: financials.claimed, tone: "text-teal-700" },
-    { label: "Approved", value: financials.approved, tone: "text-blue-700" },
-    { label: "Rejected", value: financials.rejected, tone: "text-rose-700" },
-    { label: "Settled", value: financials.settled, tone: "text-slate-700" },
-    {
-      label: "Outstanding",
-      value: financials.outstanding,
-      tone: "text-violet-700",
-    },
-  ];
-  const inr = new Intl.NumberFormat("en-IN");
-
   return (
-    <section className="min-w-0 rounded-md border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-2.5 py-1.5">
-        <div className="min-w-0">
-          <h2 className="truncate text-xs font-semibold text-slate-900">
-            Financial exposure
-          </h2>
-          <p className="text-[10px] text-slate-500">
-            In crore, with exact rupees
-          </p>
-        </div>
-        <Link className={panelLinkClasses} href="/api/export?format=xlsx&raw=1">
-          Raw amounts
-          <ArrowRight aria-hidden="true" size={12} />
-        </Link>
-      </div>
-      <dl className="divide-y divide-slate-100 px-2.5">
-        {entries.map(({ label, tone, value }) => (
-          <div
-            className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 py-1"
-            key={label}
-          >
-            <dt className="text-[10px] text-slate-600">{label}</dt>
-            <dd className="flex flex-wrap items-baseline justify-end gap-x-2 text-right">
-              <span
-                className={`text-[11px] font-semibold tabular-nums ${tone}`}
-              >
-                {formatRupeesAsCrore(BigInt(value))}
-              </span>
-              <span className="text-[10px] text-slate-500 tabular-nums">
-                ₹{inr.format(BigInt(value))}
-              </span>
-            </dd>
-          </div>
+    <table className="w-full text-[10px] leading-tight text-slate-700">
+      <caption className="text-left text-[10px] font-semibold text-slate-600">
+        {caption}
+      </caption>
+      <thead>
+        <tr>
+          {columns.map((column) => (
+            <th className="text-left font-medium" key={column} scope="col">
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row[0]}>
+            <th className="text-left font-medium" scope="row">
+              {row[0]}
+            </th>
+            {row.slice(1).map((cell, index) => (
+              <td className="text-right tabular-nums" key={columns[index + 1]}>
+                {cell}
+              </td>
+            ))}
+          </tr>
         ))}
-      </dl>
-    </section>
+      </tbody>
+    </table>
   );
 }
 
-type BarItem = {
-  id: string;
-  label: string;
-  count: number;
-  detail?: string;
-};
-
-function BarPanel({
-  description,
-  href,
-  icon: Icon,
-  items,
-  linkLabel,
-  title,
-}: {
-  description: string;
-  href: string;
-  icon: typeof Layers3;
-  items: BarItem[];
-  linkLabel: string;
-  title: string;
-}) {
+/** Vertical bars used for the entity and ageing charts. */
+function VerticalBarPanel({ items }: { items: DistributionItem[] }) {
+  if (items.length === 0) {
+    return (
+      <p className="px-2.5 py-4 text-center text-[11px] text-slate-500">
+        No data yet.
+      </p>
+    );
+  }
   const max = Math.max(1, ...items.map((item) => item.count));
+  const summary = items
+    .map((item) => `${item.label}: ${item.count} claims`)
+    .join(", ");
+
   return (
-    <section className="min-w-0 rounded-md border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-2.5 py-1.5">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-1 truncate text-xs font-semibold text-slate-900">
-            <Icon aria-hidden="true" className="text-teal-700" size={13} />
-            {title}
-          </h2>
-          <p className="truncate text-[10px] text-slate-500">{description}</p>
-        </div>
-        <Link className={panelLinkClasses} href={href}>
-          {linkLabel}
-          <ArrowRight aria-hidden="true" size={12} />
-        </Link>
+    <figure aria-label={summary} className="px-2.5 py-2" role="img">
+      <div aria-hidden="true" className="flex gap-1.5">
+        {items.map((item) => (
+          <span
+            className="min-w-0 flex-1 truncate text-center text-[9px] font-semibold text-slate-700 tabular-nums"
+            key={item.id}
+          >
+            {item.count.toLocaleString("en-IN")}
+          </span>
+        ))}
       </div>
-      {items.length === 0 ? (
-        <p className="px-2.5 py-4 text-center text-[11px] text-slate-500">
-          No data yet.
-        </p>
-      ) : (
-        <ul className="space-y-1 px-2.5 py-1.5">
-          {items.map((item) => (
-            <li key={item.id}>
-              <Link
-                aria-label={`${item.label}: ${item.count}${item.detail ? `, ${item.detail}` : ""}. View in claims register.`}
-                className={`block rounded py-0.5 ${focusClasses}`}
-                href={href}
-              >
-                <span className="mb-0.5 flex items-baseline justify-between gap-2 text-[10px]">
-                  <span className="min-w-0 truncate font-medium text-slate-700">
-                    {item.label}
-                  </span>
-                  <span className="shrink-0 text-slate-600 tabular-nums">
-                    <span className="font-semibold text-slate-900">
-                      {item.count.toLocaleString("en-IN")}
-                    </span>
-                    {item.detail && (
-                      <span className="ml-1.5 text-[10px] text-slate-500">
-                        {item.detail}
-                      </span>
-                    )}
-                  </span>
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="block h-1 w-full overflow-hidden rounded-full bg-slate-100"
-                >
-                  <span
-                    className="block h-full rounded-full bg-teal-600"
-                    style={{ width: `${(item.count / max) * 100}%` }}
-                  />
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+      <div
+        aria-hidden="true"
+        className="mt-1 flex h-24 items-end gap-1.5 border-b border-slate-200"
+      >
+        {items.map((item) => (
+          <span
+            className="min-w-0 flex-1 rounded-t-sm bg-teal-600"
+            key={item.id}
+            style={{
+              height: item.count === 0 ? "0%" : `${(item.count / max) * 100}%`,
+            }}
+          />
+        ))}
+      </div>
+      <div aria-hidden="true" className="mt-1 flex gap-1.5">
+        {items.map((item) => (
+          <span
+            className="min-w-0 flex-1 truncate text-center text-[9px] text-slate-600"
+            key={item.id}
+            title={item.label}
+          >
+            {item.label}
+          </span>
+        ))}
+      </div>
+    </figure>
   );
 }
 
-function DistributionPanel({
+/** Grouped vertical approved/closed bars, one group per project. */
+function ProjectBarPanel({
   hrefFor,
   items,
-  title,
 }: {
-  /** Omitted when the register has no native filter for this dimension. */
-  hrefFor?: (item: DistributionItem) => string;
-  items: DistributionItem[];
-  title: string;
+  hrefFor: (item: ProjectStatusItem) => string;
+  items: ProjectStatusItem[];
 }) {
-  const total = items.reduce((sum, item) => sum + item.count, 0);
-  return (
-    <section className="min-w-0 rounded-md border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-1 border-b border-slate-100 px-2.5 py-1.5">
-        <h2 className="min-w-0 truncate text-xs font-semibold text-slate-900">
-          {title}
-        </h2>
-        <Link
-          aria-label={`Open ${title} in claims register`}
-          className={panelLinkClasses}
-          href={registerHref()}
-        >
-          <ArrowRight aria-hidden="true" size={12} />
-        </Link>
-      </div>
-      {items.length === 0 ? (
-        <p className="px-2.5 py-4 text-center text-[11px] text-slate-500">
-          No data yet.
-        </p>
-      ) : (
-        <ul className="space-y-1 px-2.5 py-1.5">
-          {items.map((item) => {
-            const share = total === 0 ? 0 : (item.count / total) * 100;
-            const label = `${title}, ${item.label}: ${item.count} claims, ${share.toFixed(0)} percent`;
-            const content = (
-              <>
-                <span className="mb-0.5 flex items-baseline justify-between gap-2 text-[10px]">
-                  <span className="min-w-0 truncate text-slate-700">
-                    {item.label}
-                  </span>
-                  <span className="shrink-0 font-medium text-slate-900 tabular-nums">
-                    {item.count.toLocaleString("en-IN")}
-                  </span>
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="block h-1 w-full overflow-hidden rounded-full bg-slate-100"
-                >
-                  <span
-                    className="block h-full rounded-full bg-teal-600/80"
-                    style={{ width: `${share}%` }}
-                  />
-                </span>
-              </>
-            );
-            return (
-              <li key={item.id}>
-                {hrefFor ? (
-                  <Link
-                    aria-label={`${label}. Filter the register.`}
-                    className={`block rounded py-0.5 ${focusClasses}`}
-                    href={hrefFor(item)}
-                  >
-                    {content}
-                  </Link>
-                ) : (
-                  <div
-                    aria-label={label}
-                    className="block rounded py-0.5"
-                    role="group"
-                  >
-                    {content}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
+  const visible = items.filter((item) => item.approved > 0 || item.closed > 0);
+  if (visible.length === 0) {
+    return (
+      <p className="px-2.5 py-4 text-center text-[11px] text-slate-500">
+        No approved or closed claims for these filters.
+      </p>
+    );
+  }
 
-function WorkloadPanel({
-  href,
-  icon: Icon,
-  items,
-  title,
-}: {
-  href: string;
-  icon: typeof UserRound;
-  items: WorkloadItem[];
-  title: string;
-}) {
-  const max = Math.max(1, ...items.map((item) => item.count));
-  return (
-    <section className="min-w-0 rounded-md border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-2.5 py-1.5">
-        <h2 className="flex min-w-0 items-center gap-1 truncate text-xs font-semibold text-slate-900">
-          <Icon aria-hidden="true" className="text-teal-700" size={13} />
-          {title}
-        </h2>
-        <Link className={panelLinkClasses} href={href}>
-          Register
-          <ArrowRight aria-hidden="true" size={12} />
-        </Link>
-      </div>
-      {items.length === 0 ? (
-        <p className="px-2.5 py-4 text-center text-[11px] text-slate-500">
-          No assignments yet.
-        </p>
-      ) : (
-        <ul className="space-y-1 px-2.5 py-1.5">
-          {items.map((item) => (
-            <li key={item.userId ?? "unassigned"}>
-              <Link
-                aria-label={`${item.label}: ${item.count} claims in your scope. View in claims register.`}
-                className={`block rounded py-0.5 ${focusClasses}`}
-                href={href}
-              >
-                <span className="mb-0.5 flex items-baseline justify-between gap-2 text-[10px]">
-                  <span className="min-w-0 truncate text-slate-700">
-                    {item.label}
-                  </span>
-                  <span className="shrink-0 font-medium text-slate-900 tabular-nums">
-                    {item.count.toLocaleString("en-IN")}
-                  </span>
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="block h-1 w-full overflow-hidden rounded-full bg-slate-100"
-                >
-                  <span
-                    className="block h-full rounded-full bg-blue-600/80"
-                    style={{ width: `${(item.count / max) * 100}%` }}
-                  />
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function TrendPanel({
-  trends,
-}: {
-  trends: { month: string; created: number; closed: number }[];
-}) {
   const max = Math.max(
     1,
-    ...trends.flatMap((item) => [item.created, item.closed]),
+    ...visible.flatMap((item) => [item.approved, item.closed]),
   );
-  const monthLabel = (month: string) =>
-    new Intl.DateTimeFormat("en-IN", {
-      month: "short",
-      timeZone: "UTC",
-    }).format(new Date(`${month}-01T00:00:00Z`));
+  const summary = visible
+    .map(
+      (item) =>
+        `${item.label}: ${item.approved} approved, ${item.closed} closed`,
+    )
+    .join(", ");
 
   return (
-    <section className="min-w-0 rounded-md border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-2.5 py-1.5">
-        <h2 className="flex items-center gap-1 text-xs font-semibold text-slate-900">
-          <TrendingUp aria-hidden="true" className="text-teal-700" size={13} />
-          Monthly trends
-        </h2>
-        <p className="text-[10px] text-slate-500">
-          Created and closed · last 12 months
-        </p>
-      </div>
-      <figure
-        aria-label="Monthly created and closed claim counts"
-        className={`px-2.5 py-2 ${focusClasses}`}
-        tabIndex={0}
+    <figure aria-label={summary} className="px-2.5 py-2">
+      <div
+        aria-hidden="true"
+        className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] font-medium text-slate-600"
       >
-        <svg
-          aria-labelledby="trend-title trend-desc"
-          className="h-24 w-full"
-          preserveAspectRatio="none"
-          role="img"
-          viewBox="0 0 240 120"
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-[2px] bg-teal-600" />
+          Approved
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-[2px] bg-amber-500" />
+          Closed
+        </span>
+      </div>
+
+      {/* auto-fit keeps each group between 2.5rem and 4rem wide, so a crowded
+          portfolio wraps into further rows instead of squeezing labels or
+          overflowing the card horizontally. Every group shares the same scale
+          and width, and empty tracks collapse instead of reserving space. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(2.5rem,4rem))] items-stretch justify-center gap-x-1 gap-y-2">
+        {visible.map((item) => {
+          const approvedHeight =
+            item.approved > 0 ? Math.max(2, (item.approved / max) * 100) : 0;
+          const closedHeight =
+            item.closed > 0 ? Math.max(2, (item.closed / max) * 100) : 0;
+          return (
+            <div
+              className="group relative mx-auto flex w-full max-w-16 min-w-0 flex-col"
+              key={item.id}
+            >
+              <div
+                aria-hidden="true"
+                className="border-b border-slate-200 pt-4"
+              >
+                <div className="flex h-28 items-end justify-center gap-[2px] px-[1px]">
+                  {[
+                    {
+                      value: item.approved,
+                      height: approvedHeight,
+                      barClassName: "bg-teal-600",
+                      textClassName: "text-teal-800",
+                    },
+                    {
+                      value: item.closed,
+                      height: closedHeight,
+                      barClassName: "bg-amber-500",
+                      textClassName: "text-amber-700",
+                    },
+                  ].map((bar) => (
+                    <span
+                      className="relative flex h-full w-1/2 min-w-0 items-end"
+                      key={bar.barClassName}
+                    >
+                      {bar.value > 0 ? (
+                        <>
+                          <span
+                            className={`absolute inset-x-0 -translate-y-full pb-0.5 text-center text-[7px] leading-none font-semibold whitespace-nowrap tabular-nums ${bar.textClassName}`}
+                            style={{ bottom: `${bar.height}%` }}
+                          >
+                            {bar.value.toLocaleString("en-IN")}
+                          </span>
+                          <span
+                            className={`w-full rounded-t-[2px] ${bar.barClassName}`}
+                            style={{ height: `${bar.height}%` }}
+                          />
+                        </>
+                      ) : null}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                className="mt-1 block truncate text-center text-[9px] leading-3 font-medium text-slate-600"
+                title={item.label}
+              >
+                {item.code}
+              </span>
+              <Link
+                aria-label={`${item.label}: ${item.approved} approved, ${item.closed} closed. Filter the register.`}
+                className={`absolute inset-0 rounded-sm transition group-hover:bg-teal-50/50 ${focusClasses}`}
+                href={hrefFor(item)}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </figure>
+  );
+}
+
+// Darker shades keep white percentage labels above the WCAG AA contrast ratio.
+const SHARE_COLORS = [
+  "#0f766e",
+  "#1d4ed8",
+  "#6d28d9",
+  "#b45309",
+  "#be123c",
+  "#0369a1",
+  "#047857",
+  "#475569",
+  "#7e22ce",
+];
+
+type DonutInput = DistributionItem & { amountBig: bigint };
+
+function ClaimTypeDonut({
+  hrefFor,
+  items,
+}: {
+  hrefFor: (item: DistributionItem) => string;
+  items: DistributionItem[];
+}) {
+  const positive: DonutInput[] = items
+    .map((item) => ({ ...item, amountBig: BigInt(item.amount) }))
+    .filter((item) => item.amountBig > 0n);
+  const total = positive.reduce((sum, item) => sum + item.amountBig, 0n);
+
+  if (positive.length === 0 || total === 0n) {
+    return (
+      <p className="px-2.5 py-4 text-center text-[11px] text-slate-500">
+        No claimed amount yet.
+      </p>
+    );
+  }
+
+  // Keep the visible ring readable: tiny claim types are folded into one honest
+  // "Other" segment using their real summed amount. The sr-only table still
+  // lists every claim type individually.
+  const cutoff = (total * 4n) / 100n;
+  const major = positive.filter((item) => item.amountBig >= cutoff);
+  const minor = positive.filter((item) => item.amountBig < cutoff);
+  const visible =
+    major.length > 0 && minor.length > 1
+      ? [
+          ...major,
+          {
+            id: "other",
+            label: `Other (${minor.length} claim types)`,
+            count: minor.reduce((sum, item) => sum + item.count, 0),
+            amount: minor
+              .reduce((sum, item) => sum + item.amountBig, 0n)
+              .toString(),
+            amountBig: minor.reduce((sum, item) => sum + item.amountBig, 0n),
+          },
+        ]
+      : positive;
+
+  const shares = visible.map(
+    (item) => Number((item.amountBig * 10_000n) / total) / 100,
+  );
+  const offsets = shares.map((_, index) =>
+    shares.slice(0, index).reduce((sum, value) => sum + value, 0),
+  );
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+  const fontSize = visible.length > 6 ? 5.6 : 7;
+  const centerAmount = formatRupeesAsCrore(total);
+  const centerFontSize =
+    centerAmount.length > 14 ? 5.5 : centerAmount.length > 11 ? 6.5 : 7.5;
+
+  return (
+    <figure className="px-2.5 py-2">
+      <svg
+        aria-labelledby="claim-type-title claim-type-desc"
+        className="mx-auto block h-40 w-full max-w-44"
+        role="img"
+        viewBox="0 0 120 120"
+      >
+        <title id="claim-type-title">Claim type share of claimed amount</title>
+        <desc id="claim-type-desc">
+          Donut chart of the percentage of claimed amount per claim type. Each
+          segment shows its percentage on the ring; exact values are in the
+          screen-reader table.
+        </desc>
+        <circle
+          cx="60"
+          cy="60"
+          fill="none"
+          r={radius}
+          stroke="#e2e8f0"
+          strokeWidth="16"
+        />
+        {visible.map((item, index) => {
+          const share = shares[index] ?? 0;
+          const offset = offsets[index] ?? 0;
+          const label = `${item.label}: ${share.toFixed(1)} percent of claimed amount, ${formatRupeesAsCrore(item.amountBig)}`;
+          const segment = (
+            <circle
+              cx="60"
+              cy="60"
+              fill="none"
+              r={radius}
+              stroke={SHARE_COLORS[index % SHARE_COLORS.length]}
+              strokeDasharray={`${(share / 100) * circumference} ${circumference}`}
+              strokeDashoffset={-(offset / 100) * circumference}
+              strokeWidth="16"
+              transform="rotate(-90 60 60)"
+            >
+              <title>{label}</title>
+            </circle>
+          );
+          // "Other" aggregates several types, so it has no single drill-down.
+          return item.id === "other" ? (
+            <g key={item.id}>{segment}</g>
+          ) : (
+            <a
+              aria-label={`${label}. Filter the register.`}
+              href={hrefFor(item)}
+              key={item.id}
+            >
+              {segment}
+            </a>
+          );
+        })}
+        {visible.map((item, index) => {
+          const share = shares[index] ?? 0;
+          const offset = offsets[index] ?? 0;
+          const angle =
+            ((offset + share / 2) / 100) * 2 * Math.PI - Math.PI / 2;
+          const x = 60 + Math.cos(angle) * radius;
+          const y = 60 + Math.sin(angle) * radius;
+          return (
+            <text
+              dominantBaseline="central"
+              fill="#ffffff"
+              fontSize={fontSize}
+              fontWeight="700"
+              key={`${item.id}-label`}
+              textAnchor="middle"
+              x={x}
+              y={y}
+            >
+              {share < 0.5 ? "<1%" : `${Math.round(share)}%`}
+            </text>
+          );
+        })}
+        <text
+          dominantBaseline="central"
+          fill="#475569"
+          fontSize="7"
+          textAnchor="middle"
+          x="60"
+          y="57"
         >
-          <title id="trend-title">Monthly trends</title>
-          <desc id="trend-desc">
-            Grouped bars show claims created and claims closed per month. Exact
-            values follow in the data table.
-          </desc>
-          {trends.map((trend, index) => {
-            const x = index * 20;
-            const createdHeight = (trend.created / max) * 90;
-            const closedHeight = (trend.closed / max) * 90;
-            return (
-              <g key={trend.month}>
-                <rect
-                  fill="#0d9488"
-                  height={createdHeight}
-                  width="7"
-                  x={x + 3}
-                  y={100 - createdHeight}
-                >
-                  <title>{`${trend.month}: ${trend.created} created`}</title>
-                </rect>
-                <rect
-                  fill="#93c5fd"
-                  height={closedHeight}
-                  width="7"
-                  x={x + 11}
-                  y={100 - closedHeight}
-                >
-                  <title>{`${trend.month}: ${trend.closed} closed`}</title>
-                </rect>
-              </g>
-            );
-          })}
-          <line
-            stroke="#cbd5e1"
-            strokeWidth="1"
-            x1="0"
-            x2="240"
-            y1="100"
-            y2="100"
-          />
-        </svg>
-        <figcaption className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-500">
-          <span className="flex items-center gap-1.5">
-            <span
-              aria-hidden="true"
-              className="size-2 rounded-sm bg-teal-600"
-            />
-            Created
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span
-              aria-hidden="true"
-              className="size-2 rounded-sm bg-blue-300"
-            />
-            Closed
-          </span>
-        </figcaption>
-        <table className="sr-only">
-          <caption>Monthly created and closed claims</caption>
-          <thead>
-            <tr>
-              <th scope="col">Month</th>
-              <th scope="col">Created</th>
-              <th scope="col">Closed</th>
-            </tr>
-          </thead>
-          <tbody>
-            {trends.map((trend) => (
-              <tr key={trend.month}>
-                <th scope="row">{trend.month}</th>
-                <td>{trend.created}</td>
-                <td>{trend.closed}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-1 flex flex-wrap gap-x-0.5 gap-y-0.5 text-[10px] text-slate-500">
-          {trends.map((trend) => (
-            <span className="w-5 text-center" key={trend.month}>
-              {monthLabel(trend.month)}
-            </span>
-          ))}
-        </p>
-      </figure>
-    </section>
+          Claimed
+        </text>
+        <text
+          dominantBaseline="central"
+          fill="#0f172a"
+          fontSize={centerFontSize}
+          fontWeight="700"
+          textAnchor="middle"
+          x="60"
+          y="66"
+        >
+          {centerAmount}
+        </text>
+      </svg>
+    </figure>
   );
 }

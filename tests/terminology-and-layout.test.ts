@@ -53,24 +53,26 @@ describe("non-sticky dashboard chrome", () => {
 
   it("allows only the application sidebar to stay sticky on wide screens", () => {
     const sidebar = source("components/app-sidebar.tsx");
-    expect(sidebar).toContain("xl:sticky xl:top-0");
+    expect(sidebar).toContain("lg:sticky lg:top-0");
   });
 
-  it("keeps an accessible native GET filter form and responsive rail", () => {
+  it("keeps an accessible native GET filter form and always-visible rail", () => {
     const form = source("components/dashboard/dashboard-filters.tsx");
     const dashboard = source("app/(workspace)/dashboard/page.tsx");
     expect(form).toContain('action="/dashboard"');
     expect(form).toContain('method="get"');
-    expect(form).toContain("name={DASHBOARD_QUERY_KEYS[key]}");
+    expect(form).toContain("name={DASHBOARD_QUERY_KEYS[fieldKey]}");
     expect(form).toContain('type="checkbox"');
     expect(form).toContain("Remove filter: ${label}");
-    expect(form).toContain("<legend className={labelClasses}>");
     expect(form).not.toContain("key={searchParams.toString()}");
-    expect(dashboard).toContain('className="hidden xl:block"');
+    // The rail is visible at every width so no approved filter sits behind an
+    // "Advanced" disclosure.
+    expect(dashboard).toContain('aria-label="Dashboard filters"');
     expect(dashboard).toContain(
-      'className="rounded-md border border-slate-200 bg-white shadow-sm xl:hidden"',
+      "lg:grid-cols-[minmax(11rem,12rem)_minmax(0,1fr)]",
     );
-    expect(dashboard).toContain("<summary");
-    expect(dashboard).toContain('role="group"');
+    expect(dashboard).not.toContain("lg:hidden");
+    expect(form).toContain("<summary");
+    expect(dashboard).toContain('role="img"');
   });
 });

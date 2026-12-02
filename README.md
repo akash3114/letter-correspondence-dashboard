@@ -2,9 +2,13 @@
 
 The app includes the shared Super Admin workspace shell, a portfolio dashboard,
 and a working claims register at `/register` with document chains. `/dashboard`
-is the single sidebar Claims destination; `/claims` and `/correspondence` are
-legacy URLs that redirect to the register. Dashboard filters change the
-dashboard only, and the workspace adapts to each user's assigned access.
+is the sidebar Claims destination and `/register` the Register destination;
+`/claims` and `/correspondence` are legacy URLs that redirect to the register.
+Dashboard filters change the dashboard only, and the workspace adapts to each
+user's assigned access. `SUPER_ADMIN` and `HO_USER` open the dashboard;
+`PROJECT_MANAGER` lands on `/register` and is redirected there from
+`/dashboard`. The sidebar's expanded/collapsed state is persisted in a cookie so
+the first render matches the saved choice.
 
 ## Getting started
 

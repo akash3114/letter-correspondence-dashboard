@@ -16,7 +16,11 @@ const mocks = vi.hoisted(() => ({
   userFindMany: vi.fn(),
 }));
 
-vi.mock("@/lib/authz", () => ({ scopeWhere: mocks.scopeWhere }));
+vi.mock("@/lib/authz", () => ({
+  scopeWhere: mocks.scopeWhere,
+  canViewDashboard: (user: { role: { key: string } }) =>
+    user.role.key === "SUPER_ADMIN" || user.role.key === "HO_USER",
+}));
 vi.mock("@/lib/db", () => ({
   db: {
     matter: {
@@ -129,13 +133,45 @@ describe("getDashboardData", () => {
       const key = by[0] as string;
       const grouped: Record<string, unknown[]> = {
         statusId: [
-          { statusId: "s1", _count: { _all: 2 } },
-          { statusId: "s2", _count: { _all: 1 } },
+          {
+            statusId: "s1",
+            _count: { _all: 2 },
+            _sum: { currentClaimedAmount: 125n },
+          },
+          {
+            statusId: "s2",
+            _count: { _all: 1 },
+            _sum: { currentClaimedAmount: 25n },
+          },
         ],
-        entityId: [{ entityId: "e1", _count: { _all: 3 } }],
-        projectId: [{ projectId: "p1", _count: { _all: 3 } }],
-        claimTypeId: [{ claimTypeId: "c1", _count: { _all: 3 } }],
-        raisedById: [{ raisedById: "party1", _count: { _all: 3 } }],
+        entityId: [
+          {
+            entityId: "e1",
+            _count: { _all: 3 },
+            _sum: { currentClaimedAmount: 150n },
+          },
+        ],
+        projectId: [
+          {
+            projectId: "p1",
+            _count: { _all: 3 },
+            _sum: { currentClaimedAmount: 150n },
+          },
+        ],
+        claimTypeId: [
+          {
+            claimTypeId: "c1",
+            _count: { _all: 3 },
+            _sum: { currentClaimedAmount: 150n },
+          },
+        ],
+        raisedById: [
+          {
+            raisedById: "party1",
+            _count: { _all: 3 },
+            _sum: { currentClaimedAmount: 150n },
+          },
+        ],
         ownerUserId: [
           { ownerUserId: null, _count: { _all: 2 } },
           { ownerUserId: "u1", _count: { _all: 1 } },
@@ -162,14 +198,26 @@ describe("getDashboardData", () => {
           {
             createdAt: new Date("2026-11-10T10:00:00Z"),
             closedAt: new Date("2026-11-20T10:00:00Z"),
+            currentClaimedAmount: 100n,
+            projectId: "p1",
+            statusId: "s2",
+            approvedAmount: 100n,
           },
           {
             createdAt: new Date("2026-04-05T10:00:00Z"),
             closedAt: null,
+            currentClaimedAmount: 50n,
+            projectId: "p1",
+            statusId: "s1",
+            approvedAmount: 0n,
           },
           {
             createdAt: new Date("2025-12-01T10:00:00Z"),
             closedAt: new Date("2025-12-15T10:00:00Z"),
+            currentClaimedAmount: 10n,
+            projectId: "p1",
+            statusId: "s2",
+            approvedAmount: 10n,
           },
         ];
       },
@@ -252,11 +300,35 @@ describe("getDashboardData", () => {
     ]);
     expect(data.ageingBuckets[0]?.amount).toBe("100");
     expect(data.distributions.financialYear).toEqual([
-      { id: "FY2026-27", label: "FY2026-27", count: 2 },
-      { id: "FY2025-26", label: "FY2025-26", count: 1 },
+      {
+        id: "FY2026-27",
+        label: "FY2026-27",
+        count: 2,
+        amount: "150",
+      },
+      {
+        id: "FY2025-26",
+        label: "FY2025-26",
+        count: 1,
+        amount: "10",
+      },
     ]);
+    expect(data.distributions.entity[0]?.amount).toBe("150");
+    expect(data.distributions.claimType[0]?.amount).toBe("150");
+    expect(data.distributions.status[0]?.amount).toBe("125");
     expect(data.distributions.project[0]?.label).toBe("NH48 — Delhi – Mumbai");
+    expect(data.distributions.project[0]?.amount).toBe("150");
+    expect(data.distributions.projectStatus).toEqual([
+      {
+        id: "p1",
+        code: "NH48",
+        label: "NH48 — Delhi – Mumbai",
+        approved: 2,
+        closed: 2,
+      },
+    ]);
     expect(data.distributions.party[0]?.label).toBe("Contractor A");
+    expect(data.distributions.party[0]?.amount).toBe("150");
     expect(data.workload.owner.map((item) => item.label)).toEqual([
       "Unassigned",
       "Owner One",
@@ -273,5 +345,142 @@ describe("getDashboardData", () => {
       created: 1,
       closed: 1,
     });
+  });
+
+  it("keeps single-series projects and drops projects with neither series", async () => {
+    mocks.aggregate.mockResolvedValue({
+      _count: { _all: 4 },
+      _sum: {
+        currentClaimedAmount: 40n,
+        approvedAmount: 20n,
+        rejectedAmount: 0n,
+        settledAmount: 0n,
+      },
+    });
+    mocks.groupBy.mockImplementation(async ({ by }: { by: string[] }) => {
+      const key = by[0] as string;
+      const grouped: Record<string, unknown[]> = {
+        statusId: [
+          {
+            statusId: "s1",
+            _count: { _all: 3 },
+            _sum: { currentClaimedAmount: 30n },
+          },
+          {
+            statusId: "s2",
+            _count: { _all: 1 },
+            _sum: { currentClaimedAmount: 10n },
+          },
+        ],
+        entityId: [
+          {
+            entityId: "e1",
+            _count: { _all: 4 },
+            _sum: { currentClaimedAmount: 40n },
+          },
+        ],
+        projectId: ["p1", "p2", "p3", "p4"].map((projectId) => ({
+          projectId,
+          _count: { _all: 1 },
+          _sum: { currentClaimedAmount: 10n },
+        })),
+        claimTypeId: [
+          {
+            claimTypeId: "c1",
+            _count: { _all: 4 },
+            _sum: { currentClaimedAmount: 40n },
+          },
+        ],
+        raisedById: [
+          {
+            raisedById: "party1",
+            _count: { _all: 4 },
+            _sum: { currentClaimedAmount: 40n },
+          },
+        ],
+        ownerUserId: [],
+        hoHandlerUserId: [],
+      };
+      return grouped[key] ?? [];
+    });
+    mocks.matterFindMany.mockImplementation(
+      async ({ select }: { select: Record<string, boolean> }) => {
+        if ("ageingStartDate" in select) return [];
+        return [
+          {
+            createdAt: new Date("2026-11-01T10:00:00Z"),
+            closedAt: new Date("2026-11-10T10:00:00Z"),
+            currentClaimedAmount: 10n,
+            projectId: "p1",
+            statusId: "s2",
+            approvedAmount: 10n,
+          },
+          {
+            createdAt: new Date("2026-11-02T10:00:00Z"),
+            closedAt: null,
+            currentClaimedAmount: 10n,
+            projectId: "p2",
+            statusId: "s1",
+            approvedAmount: 10n,
+          },
+          {
+            createdAt: new Date("2026-11-03T10:00:00Z"),
+            closedAt: new Date("2026-11-11T10:00:00Z"),
+            currentClaimedAmount: 10n,
+            projectId: "p3",
+            statusId: "s2",
+            approvedAmount: 0n,
+          },
+          {
+            createdAt: new Date("2026-11-04T10:00:00Z"),
+            closedAt: null,
+            currentClaimedAmount: 10n,
+            projectId: "p4",
+            statusId: "s1",
+            approvedAmount: 0n,
+          },
+        ];
+      },
+    );
+    mocks.projectFindMany.mockResolvedValue([
+      { id: "p1", code: "P1", name: "One" },
+      { id: "p2", code: "P2", name: "Two" },
+      { id: "p3", code: "P3", name: "Three" },
+      { id: "p4", code: "P4", name: "Four" },
+    ]);
+    mocks.statusFindMany.mockResolvedValue([
+      { id: "s1", name: "Open", category: "OPEN", sortOrder: 1 },
+      { id: "s2", name: "Closed", category: "CLOSED", sortOrder: 2 },
+    ]);
+
+    const data = await getDashboardData(user);
+
+    expect(data.distributions.projectStatus).toEqual([
+      {
+        id: "p1",
+        code: "P1",
+        label: "P1 — One",
+        approved: 1,
+        closed: 1,
+      },
+      {
+        id: "p2",
+        code: "P2",
+        label: "P2 — Two",
+        approved: 1,
+        closed: 0,
+      },
+      {
+        id: "p3",
+        code: "P3",
+        label: "P3 — Three",
+        approved: 0,
+        closed: 1,
+      },
+    ]);
+    // P4 has neither an approved amount nor a closed status.
+    expect(
+      data.distributions.projectStatus.some((item) => item.id === "p4"),
+    ).toBe(false);
   });
 });

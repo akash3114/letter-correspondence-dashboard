@@ -10,9 +10,17 @@ import {
   dashboardFilterWhere,
   dashboardFiltersHref,
   hasActiveDashboardFilters,
+  lastNDaysDateRange,
+  parseAgeingThresholdDays,
   parseDashboardFilters,
+  parseRangeDays,
   resetDashboardFilters,
   toggleDashboardFilter,
+  DEFAULT_AGEING_THRESHOLD_DAYS,
+  DEFAULT_RANGE_DAYS,
+  MAX_AGEING_THRESHOLD_DAYS,
+  MAX_RANGE_DAYS,
+  RANGE_PRESET_DAYS,
 } from "@/lib/dashboard-filters";
 
 const filter = (overrides: Partial<typeof EMPTY_DASHBOARD_FILTERS> = {}) => ({
@@ -67,6 +75,25 @@ describe("dashboard URL filter parsing", () => {
     expect(query[DASHBOARD_QUERY_KEYS.status]).toEqual(original);
   });
 
+  it("reads the claim-number and ageing-threshold URL keys", () => {
+    const filters = parseDashboardFilters({
+      df_number: "NH48/2026",
+      df_ageDays: "90",
+    });
+    expect(filters.number).toBe("NH48/2026");
+    expect(filters.ageDays).toBe(90);
+    // The threshold adds no data predicate, and the default is never emitted.
+    expect(dashboardFilterWhere(filters)).toEqual({
+      AND: [{ number: { contains: "NH48/2026", mode: "insensitive" } }],
+    });
+    expect(
+      dashboardFilterParams(resetDashboardFilters()).has("df_ageDays"),
+    ).toBe(false);
+    expect(
+      dashboardFilterParams(resetDashboardFilters()).has("df_number"),
+    ).toBe(false);
+  });
+
   it("validates ISO createdAt bounds and swaps reversed dates", () => {
     const invalid = parseDashboardFilters({
       [DASHBOARD_QUERY_KEYS.dateFrom]: "2026-02-30",
@@ -88,14 +115,23 @@ describe("dashboard filter URL state", () => {
   it("serializes only dashboard-prefixed keys with repeated multi-select values", () => {
     const filters = filter({
       q: "notice",
-      number: "NH48/2026",
       status: ["s1", "s2"],
+      entity: ["e1", "e2"],
+      claimType: ["c1", "c2", "c3"],
       dateFrom: "2026-01-01",
     });
 
     const params = dashboardFilterParams(filters);
     expect(params.getAll(DASHBOARD_QUERY_KEYS.status)).toEqual(["s1", "s2"]);
+    expect(params.getAll(DASHBOARD_QUERY_KEYS.entity)).toEqual(["e1", "e2"]);
+    expect(params.getAll(DASHBOARD_QUERY_KEYS.claimType)).toEqual([
+      "c1",
+      "c2",
+      "c3",
+    ]);
     expect(params.get(DASHBOARD_QUERY_KEYS.q)).toBe("notice");
+    expect(params.has("df_number")).toBe(false);
+    expect(params.has("df_ageDays")).toBe(false);
     expect(
       [...params.keys()].every((key) => key.startsWith(DASHBOARD_QUERY_PREFIX)),
     ).toBe(true);
@@ -115,6 +151,28 @@ describe("dashboard filter URL state", () => {
     const withUnknown = new URLSearchParams(params);
     withUnknown.set("unexpected", "ignored");
     expect(parseDashboardFilters(withUnknown)).toEqual(filters);
+  });
+
+  it("keeps the quick range presets, custom days and the ageing threshold", () => {
+    expect(RANGE_PRESET_DAYS).toEqual([7, 30, 90]);
+    expect(DEFAULT_RANGE_DAYS).toBe(30);
+    expect(DEFAULT_AGEING_THRESHOLD_DAYS).toBe(30);
+    expect(lastNDaysDateRange(30, new Date("2026-11-27T18:45:00Z"))).toEqual({
+      from: "2026-10-29",
+      to: "2026-11-27",
+    });
+    expect(lastNDaysDateRange(7, new Date("2026-11-27T00:00:10Z"))).toEqual({
+      from: "2026-11-21",
+      to: "2026-11-27",
+    });
+    expect(parseRangeDays(["0"])).toBe(1);
+    expect(parseRangeDays(["99999"])).toBe(MAX_RANGE_DAYS);
+    expect(parseRangeDays(["abc"], 30)).toBe(30);
+    expect(parseAgeingThresholdDays([])).toBe(DEFAULT_AGEING_THRESHOLD_DAYS);
+    expect(parseAgeingThresholdDays(["0"])).toBe(1);
+    expect(parseAgeingThresholdDays(["3651"])).toBe(MAX_AGEING_THRESHOLD_DAYS);
+    expect(parseAgeingThresholdDays(["abc"])).toBe(30);
+    expect(parseAgeingThresholdDays(["9999999999"])).toBe(30);
   });
 
   it("clears one value, a whole field, and scalars without mutating state", () => {
@@ -164,7 +222,7 @@ describe("dashboard Prisma predicate", () => {
   it("ORs values within a field and ANDs across fields with createdAt bounds", () => {
     const where = dashboardFilterWhere(
       filter({
-        number: "NH48/2026",
+        q: "NH48",
         status: ["s1", "s2"],
         owner: ["u1"],
         dateFrom: "2026-01-01",
@@ -174,7 +232,21 @@ describe("dashboard Prisma predicate", () => {
 
     expect(where).toEqual({
       AND: [
-        { number: { contains: "NH48/2026", mode: "insensitive" } },
+        {
+          OR: [
+            { number: { contains: "NH48", mode: "insensitive" } },
+            { subject: { contains: "NH48", mode: "insensitive" } },
+            { remarks: { contains: "NH48", mode: "insensitive" } },
+            {
+              latestCorrespondence: {
+                OR: [
+                  { referenceNo: { contains: "NH48", mode: "insensitive" } },
+                  { subject: { contains: "NH48", mode: "insensitive" } },
+                ],
+              },
+            },
+          ],
+        },
         { OR: [{ statusId: "s1" }, { statusId: "s2" }] },
         { OR: [{ ownerUserId: "u1" }] },
         {
