@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/auth";
-import { scopeWhere } from "@/lib/authz";
+import { canViewDashboard, scopeWhere } from "@/lib/authz";
 import {
   dashboardFilterWhere,
   EMPTY_DASHBOARD_FILTERS,
@@ -112,6 +112,40 @@ export function ageingBucketForDays<T extends AgeingBucketInput>(
           (bucket.maxDays === null || days <= bucket.maxDays),
       ) ?? null
   );
+}
+
+/**
+ * Shared ageing-threshold rule used by the aged KPI and the ageing bars.
+ *
+ * A configured bucket counts as "aged" when every claim it can hold is at least
+ * `thresholdDays` old. The register derives a claim's age from the bucket
+ * minimum (the dashboard never re-reads `ageingStartDate` for a single claim),
+ * so the bucket whose range straddles the threshold — `16-30` at the default
+ * threshold of 30 — is deliberately excluded: those claims may be anywhere from
+ * 16 to 30 days old. `31-60` and older buckets use their minimum, which is
+ * always >= the threshold.
+ */
+export function isAgedAgeingBucket(
+  bucket: { minDays: number | null },
+  thresholdDays: number,
+): boolean {
+  if (bucket.minDays === null) return false;
+  return bucket.minDays >= thresholdDays;
+}
+
+/** Totals for the open claims that fall in buckets at/after the threshold. */
+export function agedOpenMatters(
+  buckets: readonly AgeingBucketCount[],
+  thresholdDays: number,
+): { count: number; amount: bigint } {
+  let count = 0;
+  let amount = 0n;
+  for (const bucket of buckets) {
+    if (!isAgedAgeingBucket(bucket, thresholdDays)) continue;
+    count += bucket.count;
+    amount += BigInt(bucket.amount);
+  }
+  return { count, amount };
 }
 
 /** Indian financial year (April–March), e.g. 2027-01-31 -> "FY2026-27". */
@@ -545,8 +579,41 @@ type Financials = {
   settled: string;
   outstanding: string;
 };
-type AgeingBucketCount = { label: string; count: number; amount: string };
-export type DistributionItem = { id: string; label: string; count: number };
+export type AgeingBucketCount = {
+  label: string;
+  /** Configured bucket bounds; null for rows outside every configured bucket. */
+  minDays: number | null;
+  maxDays: number | null;
+  count: number;
+  amount: string;
+};
+
+export type DistributionItem = {
+  id: string;
+  label: string;
+  count: number;
+  /** Claimed amount, serialized as a decimal string to keep bigint precision. */
+  amount: string;
+};
+export type OptionItem = { id: string; label: string; count: number };
+/**
+ * One project's approved-vs-closed claim counts for the project chart.
+ *
+ * The register has no `APPROVED` status: closure is the configured status
+ * taxonomy's `CLOSED` category, while approval is the real `approvedAmount`
+ * recorded on the matter. The two sets can overlap (a closed claim may also
+ * carry an approved amount), so the UI groups the bars instead of stacking
+ * them.
+ */
+export type ProjectStatusItem = {
+  id: string;
+  code: string;
+  label: string;
+  /** Claims with a positive `approvedAmount`, i.e. an approval was recorded. */
+  approved: number;
+  /** Claims whose configured status category is `CLOSED`. */
+  closed: number;
+};
 export type WorkloadItem = {
   userId: string | null;
   label: string;
@@ -563,6 +630,7 @@ export type DashboardData = {
   distributions: {
     entity: DistributionItem[];
     project: DistributionItem[];
+    projectStatus: ProjectStatusItem[];
     claimType: DistributionItem[];
     status: DistributionItem[];
     party: DistributionItem[];
@@ -575,15 +643,53 @@ export type DashboardData = {
    * never collapse the choices available to a user.
    */
   options: {
-    entity: DistributionItem[];
-    project: DistributionItem[];
-    claimType: DistributionItem[];
-    status: DistributionItem[];
-    party: DistributionItem[];
+    entity: OptionItem[];
+    project: OptionItem[];
+    claimType: OptionItem[];
+    status: OptionItem[];
+    party: OptionItem[];
     owner: WorkloadItem[];
     hoHandler: WorkloadItem[];
   };
 };
+
+/** Empty, leak-free dashboard payload for roles without dashboard access. */
+export function emptyDashboardData(): DashboardData {
+  return {
+    total: 0,
+    openCount: 0,
+    closedCount: 0,
+    countsByStatus: [],
+    financials: {
+      claimed: "0",
+      approved: "0",
+      rejected: "0",
+      settled: "0",
+      outstanding: "0",
+    },
+    ageingBuckets: [],
+    distributions: {
+      entity: [],
+      project: [],
+      projectStatus: [],
+      claimType: [],
+      status: [],
+      party: [],
+      financialYear: [],
+    },
+    workload: { owner: [], hoHandler: [] },
+    monthlyTrends: [],
+    options: {
+      entity: [],
+      project: [],
+      claimType: [],
+      status: [],
+      party: [],
+      owner: [],
+      hoHandler: [],
+    },
+  };
+}
 
 function byCountDesc(
   a: { count: number; label: string },
@@ -597,6 +703,12 @@ export async function getDashboardData(
   user: CurrentUser,
   filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
 ): Promise<DashboardData> {
+  // Defense in depth: the route gates on `canViewDashboard` before it ever calls
+  // this function. A role that cannot view the dashboard receives an empty
+  // payload instead of any scoped aggregate, so no analytics can leak through a
+  // future caller that forgets the route-level check.
+  if (!canViewDashboard(user)) return emptyDashboardData();
+
   const db = await getDb();
   const where = matterWhere(user, filters);
   // Reference/option queries stay scope-aware but never carry active filters.
@@ -633,20 +745,56 @@ export async function getDashboardData(
         settledAmount: true,
       },
     }),
-    db.matter.groupBy({ by: ["statusId"], where, _count: { _all: true } }),
+    db.matter.groupBy({
+      by: ["statusId"],
+      where,
+      _count: { _all: true },
+      _sum: { currentClaimedAmount: true },
+    }),
     db.matter.findMany({
       where: { AND: [where, { status: { category: "OPEN" } }] },
       select: { ageingStartDate: true, currentClaimedAmount: true },
     }),
     db.matter.findMany({
       where,
-      select: { createdAt: true, closedAt: true },
+      select: {
+        createdAt: true,
+        closedAt: true,
+        currentClaimedAmount: true,
+        projectId: true,
+        statusId: true,
+        approvedAmount: true,
+      },
     }),
-    db.matter.groupBy({ by: ["entityId"], where, _count: { _all: true } }),
-    db.matter.groupBy({ by: ["projectId"], where, _count: { _all: true } }),
-    db.matter.groupBy({ by: ["claimTypeId"], where, _count: { _all: true } }),
-    db.matter.groupBy({ by: ["raisedById"], where, _count: { _all: true } }),
-    db.matter.groupBy({ by: ["ownerUserId"], where, _count: { _all: true } }),
+    db.matter.groupBy({
+      by: ["entityId"],
+      where,
+      _count: { _all: true },
+      _sum: { currentClaimedAmount: true },
+    }),
+    db.matter.groupBy({
+      by: ["projectId"],
+      where,
+      _count: { _all: true },
+      _sum: { currentClaimedAmount: true },
+    }),
+    db.matter.groupBy({
+      by: ["claimTypeId"],
+      where,
+      _count: { _all: true },
+      _sum: { currentClaimedAmount: true },
+    }),
+    db.matter.groupBy({
+      by: ["raisedById"],
+      where,
+      _count: { _all: true },
+      _sum: { currentClaimedAmount: true },
+    }),
+    db.matter.groupBy({
+      by: ["ownerUserId"],
+      where,
+      _count: { _all: true },
+    }),
     db.matter.groupBy({
       by: ["hoHandlerUserId"],
       where,
@@ -799,6 +947,8 @@ export async function getDashboardData(
     const total = bucketTotals.get(bucket.label) ?? { count: 0, amount: 0n };
     return {
       label: bucket.label,
+      minDays: bucket.minDays,
+      maxDays: bucket.maxDays,
       count: total.count,
       amount: total.amount.toString(),
     };
@@ -806,6 +956,9 @@ export async function getDashboardData(
   if (unbucketed.count > 0) {
     ageingBuckets.push({
       label: "Unbucketed",
+      // Outside every configured bucket, so it is never an "aged" bucket.
+      minDays: null,
+      maxDays: null,
       count: unbucketed.count,
       amount: unbucketed.amount.toString(),
     });
@@ -823,12 +976,40 @@ export async function getDashboardData(
     users.map((item) => [item.id, item.displayName || item.username]),
   );
 
+  const statusAmounts = new Map(
+    statusGroups.map((group) => [
+      group.statusId,
+      decimal(group._sum?.currentClaimedAmount),
+    ]),
+  );
+
+  // Project-wise approved/closed split for the project chart. Approval is the
+  // real `approvedAmount` field (the register has no APPROVED status); closure
+  // is the configured status category `CLOSED`. Both can be true for one claim.
+  const approvedByProject = new Map<string, number>();
+  const closedByProject = new Map<string, number>();
+  for (const matter of datedMatters) {
+    if (matter.approvedAmount > 0n) {
+      approvedByProject.set(
+        matter.projectId,
+        (approvedByProject.get(matter.projectId) ?? 0) + 1,
+      );
+    }
+    if (statusById.get(matter.statusId)?.category === "CLOSED") {
+      closedByProject.set(
+        matter.projectId,
+        (closedByProject.get(matter.projectId) ?? 0) + 1,
+      );
+    }
+  }
+
   const distributions: DashboardData["distributions"] = {
     entity: entityGroups
       .map((group) => ({
         id: group.entityId,
         label: entityName.get(group.entityId) ?? group.entityId,
         count: group._count._all,
+        amount: decimal(group._sum?.currentClaimedAmount),
       }))
       .sort(byCountDesc),
     project: projectGroups
@@ -840,37 +1021,64 @@ export async function getDashboardData(
             ? `${project.code} — ${project.name}`
             : group.projectId,
           count: group._count._all,
+          amount: decimal(group._sum?.currentClaimedAmount),
         };
       })
       .sort(byCountDesc),
+    projectStatus: projectGroups
+      .map((group) => {
+        const project = projectInfo.get(group.projectId);
+        return {
+          id: group.projectId,
+          code: project?.code ?? group.projectId,
+          label: project
+            ? `${project.code} — ${project.name}`
+            : group.projectId,
+          approved: approvedByProject.get(group.projectId) ?? 0,
+          closed: closedByProject.get(group.projectId) ?? 0,
+        };
+      })
+      // A project with neither an approval nor a closure has nothing to draw.
+      .filter((item) => item.approved > 0 || item.closed > 0)
+      .sort(
+        (a, b) =>
+          b.approved + b.closed - (a.approved + a.closed) ||
+          a.label.localeCompare(b.label),
+      ),
     claimType: claimTypeGroups
       .map((group) => ({
         id: group.claimTypeId,
         label: claimTypeName.get(group.claimTypeId) ?? group.claimTypeId,
         count: group._count._all,
+        amount: decimal(group._sum?.currentClaimedAmount),
       }))
       .sort(byCountDesc),
     status: countsByStatus.map((status) => ({
       id: status.id,
       label: status.name,
       count: status.count,
+      amount: statusAmounts.get(status.id) ?? "0",
     })),
     party: partyGroups
       .map((group) => ({
         id: group.raisedById,
         label: partyName.get(group.raisedById) ?? group.raisedById,
         count: group._count._all,
+        amount: decimal(group._sum?.currentClaimedAmount),
       }))
       .sort(byCountDesc),
     financialYear: [],
   };
 
-  const fyCounts = new Map<string, number>();
+  const fyCounts = new Map<string, { count: number; amount: bigint }>();
   const createdByMonth = new Map<string, number>();
   const closedByMonth = new Map<string, number>();
   for (const matter of datedMatters) {
     const fy = financialYearForDate(matter.createdAt);
-    fyCounts.set(fy, (fyCounts.get(fy) ?? 0) + 1);
+    const fyTotal = fyCounts.get(fy) ?? { count: 0, amount: 0n };
+    fyTotal.count += 1;
+    fyTotal.amount += matter.currentClaimedAmount ?? 0n;
+    fyCounts.set(fy, fyTotal);
     const created = monthKey(matter.createdAt);
     createdByMonth.set(created, (createdByMonth.get(created) ?? 0) + 1);
     if (matter.closedAt) {
@@ -879,7 +1087,12 @@ export async function getDashboardData(
     }
   }
   distributions.financialYear = [...fyCounts]
-    .map(([label, count]) => ({ id: label, label, count }))
+    .map(([label, total]) => ({
+      id: label,
+      label,
+      count: total.count,
+      amount: total.amount.toString(),
+    }))
     .sort((a, b) => b.label.localeCompare(a.label));
 
   const monthlyTrends: MonthlyTrend[] = [];

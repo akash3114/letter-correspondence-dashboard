@@ -17,7 +17,11 @@ const mocks = vi.hoisted(() => ({
   userFindMany: vi.fn(),
 }));
 
-vi.mock("@/lib/authz", () => ({ scopeWhere: mocks.scopeWhere }));
+vi.mock("@/lib/authz", () => ({
+  scopeWhere: mocks.scopeWhere,
+  canViewDashboard: (user: { role: { key: string } }) =>
+    user.role.key === "SUPER_ADMIN" || user.role.key === "HO_USER",
+}));
 vi.mock("@/lib/db", () => ({
   db: {
     matter: {
@@ -49,7 +53,11 @@ import {
   type DashboardFilters,
 } from "@/lib/dashboard-filters";
 
-const user = { id: "user-1" } as never;
+const user = {
+  id: "user-1",
+  role: { id: "role-1", key: "SUPER_ADMIN", name: "Admin", permissions: [] },
+  scopeGrants: [],
+} as never;
 const filters: DashboardFilters = {
   ...resetDashboardFilters(),
   status: [FILTER_VALUE],

@@ -109,6 +109,38 @@ export function canManageUsers(user: AuthorizationUser): boolean {
   return user.role.key === "SUPER_ADMIN" && can(user, "configure");
 }
 
+/**
+ * Roles that may open the analytics dashboard. `HO_USER` is the Head Office
+ * admin role; `PROJECT_MANAGER` works only in the claims register. Only these
+ * three role keys exist (prisma/seed/roles.ts), so an exhaustive list keeps the
+ * intent explicit and fails to compile when a role is added.
+ */
+export const DASHBOARD_ROLES = [
+  "SUPER_ADMIN",
+  "HO_USER",
+] as const satisfies readonly RoleKey[];
+
+/** Minimal role shape shared by `AuthorizationUser` and the session user. */
+type RoleHolder = { role: { key: RoleKey } };
+
+/**
+ * Pure dashboard capability. Authorization for the dashboard route and for
+ * `getDashboardData` is derived from the session role only — never from request
+ * input — so a project manager cannot reach analytics by URL alone.
+ */
+export function canViewDashboard(user: RoleHolder): boolean {
+  return (DASHBOARD_ROLES as readonly RoleKey[]).includes(user.role.key);
+}
+
+/**
+ * Server-owned landing destination for a signed-in user. The role comes from
+ * the database session, so it cannot be influenced by form data, query strings
+ * or any other request input (no open-redirect surface).
+ */
+export function landingPathFor(user: RoleHolder): string {
+  return canViewDashboard(user) ? "/dashboard" : "/register";
+}
+
 function grantWhere(
   grant: AuthorizationUser["scopeGrants"][number],
 ): Prisma.MatterWhereInput {

@@ -75,17 +75,21 @@ describe("canonical routes", () => {
     );
   });
 
-  it("exposes a single sidebar Claims destination and no peer register/correspondence tabs", () => {
+  it("exposes a single sidebar Claims destination plus the canonical register", () => {
     const sidebar = source("components/app-sidebar.tsx");
     const navigationGroups = sidebar.slice(
       sidebar.indexOf("const navigationGroups"),
-      sidebar.indexOf("export function AppSidebar"),
+      sidebar.indexOf("const NAV_ID"),
     );
     expect(navigationGroups).toContain(
       '{ href: "/dashboard", label: "Claims", icon: BriefcaseBusiness }',
     );
+    expect(navigationGroups).toContain(
+      '{ href: "/register", label: "Register", icon: ClipboardList }',
+    );
     expect(navigationGroups.match(/href:\s*"\/[^"]+"/g)).toEqual([
       'href: "/dashboard"',
+      'href: "/register"',
       'href: "/admin/users"',
       'href: "/admin/masters"',
       'href: "/admin/workflow"',
@@ -93,7 +97,10 @@ describe("canonical routes", () => {
       'href: "/admin/audit"',
       'href: "/admin/settings"',
     ]);
-    expect(navigationGroups).not.toMatch(/Correspondence|Documents|Register/);
+    // No peer tabs for the legacy /claims and /correspondence routes, and no
+    // separate /documents page: they all redirect to the canonical register.
+    expect(navigationGroups).not.toMatch(/Correspondence|Documents/);
+    expect(navigationGroups).not.toContain('href: "/claims"');
   });
 
   it("leaves dashboard links and export independent of dashboard filter state", () => {

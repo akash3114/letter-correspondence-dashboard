@@ -4,13 +4,43 @@ Sign in at `/login`. A seeded or reset account must set a new password at
 `/change-password` before the workspace opens. Sessions end after 30 minutes of
 inactivity (configurable) and lock after 5 failed logins for 15 minutes.
 
-The sidebar has a single **Claims** destination (`/dashboard`) with the KPIs,
-charts, workload and trends. Actions on that page open the canonical claims
-register at `/register` or a claim workspace at `/claims/[id]`; the old `/claims`
-and `/correspondence` URLs redirect to `/register`. Dashboard filters affect the
-dashboard only and are never carried to the register. Administration screens
-appear only for Super Admins. What you can see in each list is limited to your
+The sidebar has a single **Claims** destination (`/dashboard`) with the KPIs and
+four charts, plus the **Register** destination (`/register`).
+Actions on the dashboard open the canonical claims register at `/register` or a
+claim workspace at `/claims/[id]`; the old `/claims` and `/correspondence` URLs
+redirect to `/register`. Dashboard filters affect the dashboard only and are
+never carried to the register. Administration screens appear only for Super
+Admins (the audit log also appears for anyone holding `view_audit`). The sidebar
+remembers whether it is expanded or collapsed in a cookie, so navigation names
+stay visible without a click. Only **Super Admin** and **HO User** (head office)
+open the dashboard; **Project Managers** land on `/register` and are redirected
+there from `/dashboard`. What you can see in each list is limited to your
 assigned entity / project / claim-type scope.
+
+### Dashboard controls
+
+- **Primary board:** five compact KPI tiles and exactly four charts. The KPI
+  row shows Total, Open, Closed, Outstanding Exposure, and Aged 30+ claims.
+  The 2x2 chart grid contains an entity (SPV) bar chart, a claim-type donut
+  showing the share of claimed amount, ageing vertical bars, and project-wise
+  grouped vertical bars (approved vs closed). Each chart keeps a
+  screen-reader-only data table and native titles; there are no visible detail
+  tables beneath the charts.
+- **Project-wise claims:** each project gets a grouped vertical bar pair —
+  teal for claims with a recorded approved amount, amber for claims in a
+  closed-status category (a closed claim may also be approved). Projects with
+  neither are omitted, exact counts sit above the bars, and the compact legend
+  above the chart names both series. On narrow screens the groups wrap into
+  additional rows rather than shrinking labels or scrolling horizontally; the
+  project code under each group links to the register filtered to that project.
+- **Filters:** every approved filter is a directly visible multi-select
+  dropdown — entity, project, claim type, status, party, owner and HO handler —
+  alongside free-text search and explicit created-from/created-to dates. There
+  is no "Advanced" or "More filters" disclosure.
+- **Ageing:** the aged KPI and ageing bars use the fixed 30-day default. A claim
+  counts as aged when its whole ageing bucket is at least that old, so `31-60`,
+  `61-90` and `over 90` count at 30 days while `16-30` does not. The dashboard
+  no longer exposes a threshold control.
 
 ## SUPER_ADMIN
 
@@ -51,9 +81,9 @@ assigned entity / project / claim-type scope.
 
 ## HO_USER (head office)
 
-- **Claims dashboard / register:** monitor open claims, ageing buckets, financial
-  exposure and workload; filter the dashboard for your own analysis, then open
-  the unfiltered register to reach a matter.
+- **Claims dashboard / register:** monitor open claims, ageing buckets, entity
+  and claim-type amounts and project-wise claims; filter the dashboard for your
+  own analysis, then open the unfiltered register to reach a matter.
 - **Claims workspace** (`/claims/[id]`): review the header, timeline, document
   chain, amount history and workflow history. Add documents and attachments
   while the matter is open.
@@ -72,6 +102,9 @@ assigned entity / project / claim-type scope.
 
 ## PROJECT_MANAGER
 
+- **Register first:** you sign in straight into the claims register at
+  `/register`; the analytics dashboard is not available to your role, and
+  `/dashboard` redirects to the register.
 - **Claims:** create a claim from **New claim** (`/claims/new`) with its first
   document and scanned attachment, then track it in the Claims workspace. Add
   follow-up documents from the matter via **Add document**

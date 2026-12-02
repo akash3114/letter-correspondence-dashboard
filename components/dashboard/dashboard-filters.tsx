@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef } from "react";
-import { Filter, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Filter, X } from "lucide-react";
 import {
   clearDashboardFilter,
   dashboardFiltersHref,
@@ -53,45 +53,162 @@ const fieldLabelFor = Object.fromEntries(
 ) as Record<DashboardMultiKey, string>;
 
 /**
- * Accessible, URL-backed dashboard filter form. Native GET submission works
- * without JavaScript; with JavaScript, navigation is client-side so Back and
- * Forward keep working. Repeated checkbox keys become repeated URL keys, which
- * the server reads with getAll().
+ * A line-item multi-select dropdown. The closed control shows the field name and
+ * a count; the panel holds the checkbox choices. Native checkbox inputs keep the
+ * form's GET fallback intact, while JavaScript selection navigates in place so
+ * Back and Forward continue to work.
+ */
+function MultiSelect({
+  idPrefix,
+  fieldKey,
+  label,
+  options,
+  selected,
+  onClear,
+  onToggle,
+}: {
+  idPrefix: string;
+  fieldKey: DashboardMultiKey;
+  label: string;
+  options: FilterOption[];
+  selected: string[];
+  onClear: () => void;
+  onToggle: (value: string, checked: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const active = selected.length;
+
+  return (
+    <details
+      className="relative min-w-0"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      open={open}
+    >
+      <summary
+        aria-label={`${label}, ${active} selected`}
+        className={`flex min-h-8 cursor-pointer list-none items-center gap-1 rounded border bg-white px-1.5 text-[11px] transition hover:bg-slate-50 [&::-webkit-details-marker]:hidden ${
+          active > 0
+            ? "border-teal-300 text-teal-900"
+            : "border-slate-200 text-slate-700"
+        } ${focusClasses}`}
+      >
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {active > 0 && (
+          <span className="shrink-0 rounded bg-teal-50 px-1 text-[10px] font-semibold text-teal-800 tabular-nums">
+            {active}
+          </span>
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          className={`shrink-0 text-slate-400 transition ${open ? "rotate-180" : ""}`}
+          size={12}
+        />
+      </summary>
+      <div
+        aria-label={`${label} options`}
+        className="absolute inset-x-0 z-20 mt-1 min-w-0 rounded border border-slate-200 bg-white p-1 shadow-lg"
+        role="group"
+      >
+        <div className="flex items-center justify-between gap-1 border-b border-slate-100 pb-1">
+          <span className="text-[10px] font-semibold text-slate-600">
+            {label}
+          </span>
+          {active > 0 && (
+            <button className={actionClasses} onClick={onClear} type="button">
+              Reset
+            </button>
+          )}
+        </div>
+        {options.length === 0 ? (
+          <p className="px-1 py-2 text-[10px] text-slate-500">
+            No options in scope.
+          </p>
+        ) : (
+          <ul className="max-h-52 space-y-0.5 overflow-y-auto p-1">
+            {options.map((option) => {
+              const id = `${idPrefix}-${fieldKey}-${option.id}`;
+              const checked = selected.includes(option.id);
+              return (
+                <li key={option.id}>
+                  <label
+                    className={`flex min-h-6 cursor-pointer items-center gap-1.5 rounded px-1 text-[10px] ${
+                      checked
+                        ? "bg-teal-50 font-medium text-teal-900"
+                        : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                    htmlFor={id}
+                  >
+                    <input
+                      checked={checked}
+                      className="size-3 shrink-0 accent-teal-700"
+                      id={id}
+                      name={DASHBOARD_QUERY_KEYS[fieldKey]}
+                      onChange={(event) =>
+                        onToggle(option.id, event.target.checked)
+                      }
+                      type="checkbox"
+                      value={option.id}
+                    />
+                    <span className="min-w-0 truncate">{option.label}</span>
+                    {checked && <span className="sr-only">selected</span>}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/**
+ * Accessible, URL-backed dashboard filter form. Every allowed filter is a
+ * directly visible line item — nothing is hidden behind a disclosure.
+ * Native GET submission works without JavaScript; with JavaScript, navigation
+ * is client-side so Back and Forward keep working. Repeated checkbox keys become
+ * repeated URL keys, which the server reads with getAll().
  */
 export function DashboardFilters({
   idPrefix,
   options,
-  compact = false,
 }: {
   idPrefix: string;
   options: DashboardFilterOptions;
-  compact?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const filters = parseDashboardFilters(searchParams);
   const active = hasActiveDashboardFilters(filters);
 
-  // Keep uncontrolled text inputs in sync with URL state without remounting
-  // the form, so keyboard focus survives checkbox/router navigation.
+  // Keep uncontrolled text inputs in sync with URL state without remounting the
+  // form, so keyboard focus survives checkbox/router navigation.
   const qRef = useRef<HTMLInputElement>(null);
-  const numberRef = useRef<HTMLInputElement>(null);
   const fromRef = useRef<HTMLInputElement>(null);
   const toRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const fields = [
       [qRef, filters.q],
-      [numberRef, filters.number],
       [fromRef, filters.dateFrom],
       [toRef, filters.dateTo],
     ] as const;
     for (const [ref, value] of fields) {
       if (ref.current && ref.current.value !== value) ref.current.value = value;
     }
-  }, [filters.q, filters.number, filters.dateFrom, filters.dateTo]);
+  }, [filters.q, filters.dateFrom, filters.dateTo]);
+
+  /** Keep unsaved text/date edits when a dropdown or chip triggers navigation. */
+  function withLiveInputs(next: DashboardFilters): DashboardFilters {
+    return {
+      ...next,
+      q: (qRef.current?.value ?? next.q).trim(),
+      dateFrom: fromRef.current?.value ?? next.dateFrom,
+      dateTo: toRef.current?.value ?? next.dateTo,
+    };
+  }
 
   function navigate(next: DashboardFilters) {
-    const href = dashboardFiltersHref(next);
+    const href = dashboardFiltersHref(withLiveInputs(next));
     router.push(href, { scroll: false });
   }
 
@@ -123,12 +240,10 @@ export function DashboardFilters({
         )}
       </div>
 
-      {!compact && (
-        <p className="text-[10px] leading-4 text-slate-500">
-          Filters apply to every chart on this page. They are not carried to the
-          register.
-        </p>
-      )}
+      <p className="text-[10px] leading-4 text-slate-500">
+        Filters apply to every chart on this page and are never carried to the
+        register.
+      </p>
 
       {active && (
         <ul
@@ -141,14 +256,6 @@ export function DashboardFilters({
               idPrefix={idPrefix}
               label={`Search: ${filters.q}`}
               onRemove={() => navigate(clearDashboardFilter(filters, "q"))}
-            />
-          )}
-          {filters.number && (
-            <FilterChip
-              id="number"
-              idPrefix={idPrefix}
-              label={`Claim number: ${filters.number}`}
-              onRemove={() => navigate(clearDashboardFilter(filters, "number"))}
             />
           )}
           {DASHBOARD_MULTI_FIELDS.flatMap(({ key }) =>
@@ -206,82 +313,22 @@ export function DashboardFilters({
         />
       </div>
 
-      <div>
-        <label className={labelClasses} htmlFor={`${idPrefix}-number`}>
-          Claim number
-        </label>
-        <input
-          className={inputClasses}
-          defaultValue={filters.number}
-          id={`${idPrefix}-number`}
-          maxLength={200}
-          ref={numberRef}
-          name={DASHBOARD_QUERY_KEYS.number}
-          placeholder="e.g. NH48/2026"
-          type="text"
+      {DASHBOARD_MULTI_FIELDS.map(({ key }) => (
+        <MultiSelect
+          fieldKey={key}
+          idPrefix={idPrefix}
+          key={key}
+          label={fieldLabelFor[key]}
+          onClear={() => navigate(clearDashboardFilter(filters, key))}
+          onToggle={(value, checked) =>
+            navigate(toggleDashboardFilter(filters, key, value, checked))
+          }
+          options={options[optionKeyForField[key]]}
+          selected={filters[key]}
         />
-      </div>
+      ))}
 
-      {DASHBOARD_MULTI_FIELDS.map(({ key }) => {
-        const choices = options[optionKeyForField[key]];
-        return (
-          <fieldset className="min-w-0" key={key}>
-            <legend className={labelClasses}>{fieldLabelFor[key]}</legend>
-            {filters[key].length > 0 && (
-              <div className="flex justify-end">
-                <button
-                  className={actionClasses}
-                  onClick={() => navigate(clearDashboardFilter(filters, key))}
-                  type="button"
-                >
-                  Reset
-                </button>
-              </div>
-            )}
-            {choices.length === 0 ? (
-              <p className="text-[10px] text-slate-500">No options in scope.</p>
-            ) : (
-              <ul className="max-h-24 space-y-0.5 overflow-y-auto rounded border border-slate-100 p-1">
-                {choices.map((option) => {
-                  const id = `${idPrefix}-${key}-${option.id}`;
-                  const checked = filters[key].includes(option.id);
-                  return (
-                    <li key={option.id}>
-                      <label
-                        className={`flex min-h-6 cursor-pointer items-center gap-1.5 rounded px-1 text-[10px] text-slate-700 hover:bg-slate-50 ${checked ? "bg-teal-50 font-medium text-teal-900" : ""}`}
-                        htmlFor={id}
-                      >
-                        <input
-                          checked={checked}
-                          className="size-3 shrink-0 accent-teal-700"
-                          id={id}
-                          name={DASHBOARD_QUERY_KEYS[key]}
-                          onChange={(event) =>
-                            navigate(
-                              toggleDashboardFilter(
-                                filters,
-                                key,
-                                option.id,
-                                event.target.checked,
-                              ),
-                            )
-                          }
-                          type="checkbox"
-                          value={option.id}
-                        />
-                        <span className="min-w-0 truncate">{option.label}</span>
-                        {checked && <span className="sr-only">selected</span>}
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </fieldset>
-        );
-      })}
-
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-1 gap-1.5">
         <div className="min-w-0">
           <label className={labelClasses} htmlFor={`${idPrefix}-date-from`}>
             Created from

@@ -17,11 +17,13 @@ export type DashboardFilters = {
   handler: string[];
   dateFrom: string;
   dateTo: string;
+  /** Ageing threshold in days for the aged KPI, ageing bars and scope summary. */
+  ageDays: number;
 };
 
 export type DashboardMultiKey = Exclude<
   keyof DashboardFilters,
-  "q" | "number" | "dateFrom" | "dateTo"
+  "q" | "number" | "dateFrom" | "dateTo" | "ageDays"
 >;
 
 export type RawDashboardQuery = Record<string, string | string[] | undefined>;
@@ -44,11 +46,27 @@ export const DASHBOARD_QUERY_KEYS = {
   handler: "df_handler",
   dateFrom: "df_dateFrom",
   dateTo: "df_dateTo",
+  ageDays: "df_ageDays",
 } as const satisfies Record<keyof DashboardFilters, string>;
 
 const MAX_TEXT_LENGTH = 200;
 const MAX_ID_LENGTH = 128;
 export const MAX_VALUES_PER_FIELD = 20;
+
+/**
+ * Ageing threshold used by the aged KPI, the ageing bars and the dashboard scope
+ * summary. 30 days means "claims aged 30 days or more", which with the seeded
+ * buckets includes `31-60`, `61-90` and `over 90` and excludes `16-30`.
+ */
+export const DEFAULT_AGEING_THRESHOLD_DAYS = 30;
+export const MIN_AGEING_THRESHOLD_DAYS = 1;
+export const MAX_AGEING_THRESHOLD_DAYS = 3650;
+
+/** Quick date-range presets for the "created between" filter. */
+export const DEFAULT_RANGE_DAYS = 30;
+export const RANGE_PRESET_DAYS = [7, 30, 90] as const;
+export const MIN_RANGE_DAYS = 1;
+export const MAX_RANGE_DAYS = 3650;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_ID = /^[A-Za-z0-9_.:-]+$/;
@@ -66,6 +84,7 @@ export const EMPTY_DASHBOARD_FILTERS: Readonly<DashboardFilters> =
     handler: [],
     dateFrom: "",
     dateTo: "",
+    ageDays: DEFAULT_AGEING_THRESHOLD_DAYS,
   });
 
 /** Multi-select URL keys, their visible labels and the matching Matter fields. */
@@ -78,7 +97,7 @@ export const DASHBOARD_MULTI_FIELDS: readonly {
   { key: "project", label: "Project", matterField: "projectId" },
   { key: "claimType", label: "Claim type", matterField: "claimTypeId" },
   { key: "status", label: "Status", matterField: "statusId" },
-  { key: "party", label: "Raised by party", matterField: "raisedById" },
+  { key: "party", label: "Party", matterField: "raisedById" },
   { key: "owner", label: "Owner", matterField: "ownerUserId" },
   { key: "handler", label: "HO handler", matterField: "hoHandlerUserId" },
 ];
@@ -96,7 +115,54 @@ export function resetDashboardFilters(): DashboardFilters {
     handler: [],
     dateFrom: "",
     dateTo: "",
+    ageDays: DEFAULT_AGEING_THRESHOLD_DAYS,
   };
+}
+
+/** Inclusive UTC bounds for the "last N days" quick range preset. */
+export function lastNDaysDateRange(
+  days: number,
+  now: Date = new Date(),
+): { from: string; to: string } {
+  const clamped = Math.min(
+    MAX_RANGE_DAYS,
+    Math.max(MIN_RANGE_DAYS, Math.trunc(days)),
+  );
+  const end = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  const start = new Date(end.getTime() - (clamped - 1) * 86_400_000);
+  return {
+    from: start.toISOString().slice(0, 10),
+    to: end.toISOString().slice(0, 10),
+  };
+}
+
+/** Clamps an untrusted threshold to the supported day range. */
+export function parseAgeingThresholdDays(
+  values: readonly string[],
+  fallback: number = DEFAULT_AGEING_THRESHOLD_DAYS,
+): number {
+  const raw = (values[0] ?? "").trim();
+  if (!/^\d{1,5}$/.test(raw)) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed)) return fallback;
+  return Math.min(
+    MAX_AGEING_THRESHOLD_DAYS,
+    Math.max(MIN_AGEING_THRESHOLD_DAYS, parsed),
+  );
+}
+
+/** Clamps an untrusted quick-range day count to the supported range. */
+export function parseRangeDays(
+  values: readonly string[],
+  fallback: number = DEFAULT_RANGE_DAYS,
+): number {
+  const raw = (values[0] ?? "").trim();
+  if (!/^\d{1,5}$/.test(raw)) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed)) return fallback;
+  return Math.min(MAX_RANGE_DAYS, Math.max(MIN_RANGE_DAYS, parsed));
 }
 
 function valuesFor(
@@ -164,6 +230,9 @@ export function parseDashboardFilters(
   }
   filters.dateFrom = isoDate(valuesFor(query, DASHBOARD_QUERY_KEYS.dateFrom));
   filters.dateTo = isoDate(valuesFor(query, DASHBOARD_QUERY_KEYS.dateTo));
+  filters.ageDays = parseAgeingThresholdDays(
+    valuesFor(query, DASHBOARD_QUERY_KEYS.ageDays),
+  );
   if (filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo) {
     const earlier = filters.dateFrom;
     filters.dateFrom = filters.dateTo;
@@ -175,7 +244,11 @@ export function parseDashboardFilters(
 export function hasActiveDashboardFilters(filters: DashboardFilters): boolean {
   return (
     Boolean(
-      filters.q || filters.number || filters.dateFrom || filters.dateTo,
+      filters.q ||
+      filters.number ||
+      filters.dateFrom ||
+      filters.dateTo ||
+      filters.ageDays !== DEFAULT_AGEING_THRESHOLD_DAYS,
     ) || DASHBOARD_MULTI_FIELDS.some(({ key }) => filters[key].length > 0)
   );
 }
@@ -194,6 +267,9 @@ export function dashboardFilterParams(
   if (filters.dateFrom)
     params.set(DASHBOARD_QUERY_KEYS.dateFrom, filters.dateFrom);
   if (filters.dateTo) params.set(DASHBOARD_QUERY_KEYS.dateTo, filters.dateTo);
+  if (filters.ageDays !== DEFAULT_AGEING_THRESHOLD_DAYS) {
+    params.set(DASHBOARD_QUERY_KEYS.ageDays, String(filters.ageDays));
+  }
   return params;
 }
 
@@ -214,14 +290,23 @@ export function clearDashboardFilter(
   const next = resetDashboardFilters();
   Object.assign(next, filters);
   if (value === undefined) {
-    // Scalar fields reset to empty; multi-select fields reset to [].
-    (next[key] as string | string[]) = Array.isArray(filters[key]) ? [] : "";
+    // The ageing threshold is numeric, so it restores its default rather than
+    // an empty string; every other scalar resets to "" and multi-selects to [].
+    if (key === "ageDays") {
+      next.ageDays = DEFAULT_AGEING_THRESHOLD_DAYS;
+      return next;
+    }
+    if (Array.isArray(filters[key])) {
+      next[key] = [] as never;
+      return next;
+    }
+    next[key] = "" as never;
     return next;
   }
   if (Array.isArray(next[key])) {
-    (next[key] as string[]) = (filters[key] as string[]).filter(
+    next[key] = (filters[key] as string[]).filter(
       (item) => item !== value,
-    );
+    ) as never;
   }
   return next;
 }
@@ -253,8 +338,10 @@ function insensitive(value: string): { contains: string; mode: "insensitive" } {
 /**
  * Pure Prisma predicate: OR within each field, AND across fields. Text search
  * uses an internal OR; dates bound Matter.createdAt (inclusive, end of day for
- * the upper bound). No authorization predicate is created here — callers must
- * AND the result with their scope predicate.
+ * the upper bound). The ageing threshold is presentational — it never narrows
+ * the data set — so it deliberately contributes no predicate. No authorization
+ * predicate is created here — callers must AND the result with their scope
+ * predicate.
  */
 export function dashboardFilterWhere(
   filters: DashboardFilters,

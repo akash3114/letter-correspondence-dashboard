@@ -8,6 +8,7 @@ const NEW_PASSWORD = "another valid password";
 const state = vi.hoisted(() => ({
   sessionId: "session-1" as string | null,
   mustChangePassword: false,
+  roleKey: "HO_USER" as string,
   passwordHash: "",
   redirects: [] as string[],
   redirectTypes: [] as string[],
@@ -54,7 +55,7 @@ vi.mock("@/lib/db", () => ({
           mustChangePassword: state.mustChangePassword,
           role: {
             id: "role-1",
-            key: "HO_USER",
+            key: state.roleKey,
             name: "HO User",
             permissions: [],
           },
@@ -113,6 +114,7 @@ function authForm(overrides: Record<string, string> = {}) {
 beforeEach(async () => {
   state.sessionId = "session-1";
   state.mustChangePassword = false;
+  state.roleKey = "HO_USER";
   state.redirects.length = 0;
   state.redirectTypes.length = 0;
   state.revalidations.length = 0;
@@ -234,6 +236,38 @@ test("successful sign-in redirects to /dashboard and leaves cache invalidation t
   expect(state.revalidations).toEqual([]);
 });
 
+test("successful sign-in lands a project manager on the claims register", async () => {
+  state.roleKey = "PROJECT_MANAGER";
+  await expect(loginAction({}, authForm())).rejects.toThrow("test redirect");
+  expect(state.events).toEqual(["redirect:/register:push"]);
+});
+
+test("successful sign-in ignores every user-supplied redirect target", async () => {
+  const form = authForm({
+    destination: "https://evil.example/steal",
+    redirect: "https://evil.example/steal",
+    next: "//evil.example/steal",
+    url: "https://evil.example/steal",
+    returnTo: "https://evil.example/steal",
+  });
+  await expect(loginAction({}, form)).rejects.toThrow("test redirect");
+  expect(state.redirects).toEqual(["/dashboard"]);
+  expect(state.events.some((event) => event.includes("evil.example"))).toBe(
+    false,
+  );
+});
+
+test("a password change returns the register destination for a project manager", async () => {
+  state.mustChangePassword = true;
+  state.roleKey = "PROJECT_MANAGER";
+
+  const result = await changePasswordAction({}, authForm());
+
+  expect(result).toEqual({ success: true, destination: "/register" });
+  expect(state.redirects).toEqual([]);
+  expect(state.revalidations).toEqual([{ path: "/", type: "layout" }]);
+});
+
 test("the blocking workspace route opts out of instant validation", () => {
   const layoutSource = readFileSync(
     new URL("../app/(workspace)/layout.tsx", import.meta.url),
@@ -283,8 +317,10 @@ test("the action owns a fixed internal destination and never reads a redirect ta
     new URL("../lib/auth/actions.ts", import.meta.url),
     "utf8",
   );
-  expect(source).toContain('const CHANGE_PASSWORD_DESTINATION = "/dashboard"');
-  expect(source).toContain("destination: CHANGE_PASSWORD_DESTINATION");
+  // The destination is derived from the session role through the pure helper —
+  // never from form data, query parameters or any other request input.
+  expect(source).toContain("destination: landingPathFor(user)");
+  expect(source).toContain('redirect(user ? landingPathFor(user) : "/login")');
   expect(source).not.toMatch(
     /formData\.get\(["'](?:destination|redirect|returnTo|next|url|href)["']\)/i,
   );
@@ -292,4 +328,24 @@ test("the action owns a fixed internal destination and never reads a redirect ta
   expect(source).not.toMatch(/redirect\([^)]*destination/i);
   // The success branch must not call Next's redirect() at all.
   expect(source).not.toContain("RedirectType");
+});
+
+test("the landing helper is pure and role-only", () => {
+  const source = readFileSync(
+    new URL("../lib/authz.ts", import.meta.url),
+    "utf8",
+  );
+  expect(source).toContain("export function landingPathFor(");
+  expect(source).toContain(
+    'return canViewDashboard(user) ? "/dashboard" : "/register";',
+  );
+  expect(source).toContain("export const DASHBOARD_ROLES = [");
+  expect(source).toContain('"SUPER_ADMIN",');
+  expect(source).toContain('"HO_USER",');
+  // No PROJECT_MANAGER in the dashboard role set.
+  const roleSet = source.slice(
+    source.indexOf("export const DASHBOARD_ROLES"),
+    source.indexOf("export function canViewDashboard"),
+  );
+  expect(roleSet).not.toContain("PROJECT_MANAGER");
 });

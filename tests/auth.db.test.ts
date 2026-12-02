@@ -1,4 +1,4 @@
-﻿import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { db } from "./support/test-db";
 import { hashPassword } from "@/lib/auth/password";
@@ -211,7 +211,7 @@ test("admin password reset revokes sessions and records the change", async () =>
     form.set("userId", target.id);
     form.set("password", "new temporary password");
     const { resetUserPasswordAction } =
-      await import("@/app/(app)/admin/users/actions");
+      await import("@/app/(workspace)/admin/users/actions");
     await expect(resetUserPasswordAction({}, form)).resolves.toEqual({
       ok: true,
     });
@@ -306,7 +306,7 @@ function formOf(values: Record<string, string | string[]>) {
 const auditCount = () => db.auditEvent.count({ where: { userId } });
 
 test("rejected user-access changes return an error and write nothing", async () => {
-  const actions = await import("@/app/(app)/admin/users/actions");
+  const actions = await import("@/app/(workspace)/admin/users/actions");
   const entities = await Promise.all(
     ["a", "b"].map((key) =>
       db.entity.create({
@@ -383,7 +383,8 @@ test("rejected user-access changes return an error and write nothing", async () 
 });
 
 test("the last active Super Admin cannot be deactivated", async () => {
-  const { updateUserAction } = await import("@/app/(app)/admin/users/actions");
+  const { updateUserAction } =
+    await import("@/app/(workspace)/admin/users/actions");
   await asSuperAdmin(async () => {
     const otherAdmins = await db.user.findMany({
       where: {

@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
+import { cookies } from "next/headers";
 import { AppSidebar } from "@/components/app-sidebar";
 import { requireUser } from "@/lib/auth";
-import { canManageUsers } from "@/lib/authz";
+import { canAny, canManageUsers, canViewDashboard } from "@/lib/authz";
 import { logoutAction } from "@/lib/auth/actions";
+import { parseSidebarState, SIDEBAR_STATE_COOKIE } from "@/lib/ui/preferences";
 
 // requireUser() reads the session and redirects mustChangePassword users to
 // /change-password. That request-time guard cannot produce an instant UI for
@@ -22,12 +24,24 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
 
 async function Workspace({ children }: { children: ReactNode }) {
   const user = await requireUser();
+  // The persisted sidebar state is read here (inside the Suspense boundary) so
+  // the first server render already matches the user's choice: no post-paint
+  // correction and no flash between the icon rail and the labelled rail.
+  const sidebarExpanded =
+    parseSidebarState((await cookies()).get(SIDEBAR_STATE_COOKIE)?.value) ===
+    "expanded";
+
   return (
-    // Compact console shell: the icon rail is persistent, and the remaining
-    // chrome is deliberately short so analytics start near the top of the
-    // viewport. Pages own their internal density.
-    <div className="min-h-screen bg-[#f4f6f9] xl:flex">
-      <AppSidebar canManageUsers={canManageUsers(user)} />
+    // Compact console shell: the rail is persistent, and the remaining chrome
+    // is deliberately short so analytics start near the top of the viewport.
+    // Pages own their internal density.
+    <div className="min-h-screen bg-[#f4f6f9] lg:flex">
+      <AppSidebar
+        canManageUsers={canManageUsers(user)}
+        canViewAudit={canAny(user, "view_audit")}
+        canViewDashboard={canViewDashboard(user)}
+        sidebarExpanded={sidebarExpanded}
+      />
       <div className="min-w-0 flex-1">
         <header className="border-b border-slate-200/80 bg-white">
           <div className="mx-auto flex h-10 max-w-[1600px] items-center justify-between gap-3 px-3 sm:px-4">
