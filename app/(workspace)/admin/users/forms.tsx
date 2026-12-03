@@ -158,9 +158,10 @@ export function ScopeGrantForm({
     >
       <input name="userId" type="hidden" value={userId} />
       <p className="text-muted-foreground text-sm">
-        An allow assigns this scope to all of the user&apos;s role permissions;
-        the selected actions add permissions. A deny restricts only the selected
-        actions.
+        Personal scope grants apply only to this user. An allow assigns this
+        scope to all of the user&apos;s effective role permissions; the selected
+        actions add permissions. A matching deny overrides allows for the
+        selected actions.
       </p>
       <div className="grid gap-3 md:grid-cols-4">
         <label className="grid gap-1.5 text-sm">

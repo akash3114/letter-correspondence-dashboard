@@ -382,6 +382,72 @@ test("rejected user-access changes return an error and write nothing", async () 
   }
 });
 
+test("saving access assigns one custom role and one department atomically", async () => {
+  const { updateUserAction } =
+    await import("@/app/(workspace)/admin/users/actions");
+  const customRole = await db.customRole.create({
+    data: { key: `access-role-${suffix}`, name: "Access role" },
+  });
+  const department = await db.department.create({
+    data: {
+      name: `Access department ${suffix}`,
+      code: `AD-${suffix}`,
+    },
+  });
+  try {
+    await asSuperAdmin(async () => {
+      const roleId = (
+        await db.user.findUniqueOrThrow({ where: { id: userId } })
+      ).roleId;
+      const updatedBefore = await db.auditEvent.count({
+        where: { userId, entityId: userId, action: "user.updated" },
+      });
+      const contextBefore = await db.auditEvent.count({
+        where: { userId, entityId: userId, action: "user.context_updated" },
+      });
+
+      expect(
+        await updateUserAction(
+          {},
+          formOf({
+            userId,
+            roleId,
+            customRoleId: customRole.id,
+            departmentId: department.id,
+            isActive: "on",
+          }),
+        ),
+      ).toEqual({ ok: true });
+
+      const saved = await db.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { customRoleId: true, departmentId: true },
+      });
+      expect(saved).toEqual({
+        customRoleId: customRole.id,
+        departmentId: department.id,
+      });
+      expect(
+        await db.auditEvent.count({
+          where: { userId, entityId: userId, action: "user.updated" },
+        }),
+      ).toBe(updatedBefore + 1);
+      expect(
+        await db.auditEvent.count({
+          where: { userId, entityId: userId, action: "user.context_updated" },
+        }),
+      ).toBe(contextBefore + 1);
+    });
+  } finally {
+    await db.user.update({
+      where: { id: userId },
+      data: { customRoleId: null, departmentId: null },
+    });
+    await db.department.delete({ where: { id: department.id } });
+    await db.customRole.delete({ where: { id: customRole.id } });
+  }
+});
+
 test("the last active Super Admin cannot be deactivated", async () => {
   const { updateUserAction } =
     await import("@/app/(workspace)/admin/users/actions");

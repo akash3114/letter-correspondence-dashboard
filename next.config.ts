@@ -41,6 +41,18 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      {
+        // Config redirects run before the filesystem and return a raw 308, so
+        // the browser inherits the original fragment. The page-level
+        // permanentRedirect remains as a fallback but streams a meta refresh.
+        source: "/admin/roles",
+        destination: "/admin/users?tab=roles",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     const headers: { key: string; value: string }[] = [
       { key: "X-Content-Type-Options", value: "nosniff" },

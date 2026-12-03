@@ -28,6 +28,26 @@ describe("visible terminology", () => {
     expect(actions).toContain("referencedCorrespondenceIds");
   });
 
+  it("describes the scope-grant form as personal", () => {
+    const forms = source("app/(workspace)/admin/users/forms.tsx");
+    expect(forms).toContain("Personal scope grants apply only to this user.");
+    expect(forms).toContain("effective role permissions");
+    expect(forms.replace(/\s+/g, " ")).toContain(
+      "A matching deny overrides allows for the selected actions.",
+    );
+  });
+
+  it("points roles and departments at the unified users page", () => {
+    const guide = source("docs/user-guides.md");
+    const readme = source("README.md");
+    expect(guide).toContain("/admin/users?tab=roles");
+    expect(guide).not.toContain("(`/admin/roles`)");
+    expect(readme).toContain("/admin/users?tab=roles");
+    expect(readme).not.toContain(
+      "custom roles and departments are at `/admin/roles`",
+    );
+  });
+
   it("updates stale navigation guidance in the user guide", () => {
     const guide = source("docs/user-guides.md");
     expect(guide).not.toContain("**Correspondence** (`/correspondence`)");

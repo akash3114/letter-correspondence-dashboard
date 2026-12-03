@@ -1,14 +1,13 @@
 "use client";
 
 import { useActionState } from "react";
-import { SelectField, TextField } from "@/components/form-fields";
+import { TextField } from "@/components/form-fields";
 import { primaryButtonClasses } from "@/components/page-header";
 import {
-  assignUserContext,
   saveCustomRole,
   saveDepartment,
   type RoleFormState,
-} from "@/app/(workspace)/admin/roles/actions";
+} from "@/app/(workspace)/admin/users/role-actions";
 import { ACTIONS } from "@/lib/authz";
 
 export function DepartmentForm({
@@ -175,63 +174,6 @@ export function CustomRoleForm({
       )}
       <button className={primaryButtonClasses} disabled={pending} type="submit">
         Save custom role
-      </button>
-    </form>
-  );
-}
-
-export function UserContextForm({
-  users,
-  customRoles,
-  departments,
-}: {
-  users: { id: string; displayName: string }[];
-  customRoles: { value: string; label: string }[];
-  departments: { value: string; label: string }[];
-}) {
-  const [state, action, pending] = useActionState<RoleFormState, FormData>(
-    (previous, formData) => assignUserContext(previous, formData),
-    {},
-  );
-  return (
-    <form
-      action={action}
-      className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
-    >
-      <h3 className="font-medium text-slate-900">Assign user context</h3>
-      <p className="text-sm text-slate-600">
-        Adds a custom role and department without changing the stable system
-        role key.
-      </p>
-      <SelectField
-        id="context-user"
-        label="User"
-        name="userId"
-        options={users.map((user) => ({
-          value: user.id,
-          label: user.displayName,
-        }))}
-        required
-      />
-      <SelectField
-        id="context-role"
-        label="Custom role"
-        name="customRoleId"
-        options={customRoles}
-      />
-      <SelectField
-        id="context-dept"
-        label="Department"
-        name="departmentId"
-        options={departments}
-      />
-      {state.message && (
-        <p className="text-sm text-teal-900" role="status">
-          {state.message}
-        </p>
-      )}
-      <button className={primaryButtonClasses} disabled={pending} type="submit">
-        Save context
       </button>
     </form>
   );

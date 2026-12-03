@@ -17,6 +17,63 @@ export const ACTIONS = [
   "configure",
 ] as const satisfies readonly Action[];
 
+export type AccessGrant = {
+  effect: "ALLOW" | "DENY";
+  entityId: string | null;
+  projectId: string | null;
+  claimTypeId: string | null;
+  actions: Action[];
+};
+
+export type EffectiveAccessInput = {
+  rolePermissions: readonly { action: Action }[];
+  personalScopeGrants: readonly AccessGrant[];
+  customRole: {
+    id: string;
+    isActive: boolean;
+    permissions: readonly { action: Action }[];
+    scopeGrants: readonly AccessGrant[];
+  } | null;
+};
+
+export type EffectiveAccess = {
+  permissions: { action: Action }[];
+  scopeGrants: AccessGrant[];
+  customRoleId: string | null;
+};
+
+export function mergeEffectiveAccess(
+  input: EffectiveAccessInput,
+): EffectiveAccess {
+  const customRole = input.customRole?.isActive ? input.customRole : null;
+  const permissions = [...input.rolePermissions];
+
+  if (customRole) {
+    for (const permission of customRole.permissions) {
+      if (
+        permission.action !== "configure" &&
+        !permissions.some((existing) => existing.action === permission.action)
+      ) {
+        permissions.push(permission);
+      }
+    }
+  }
+
+  const customGrants = (customRole?.scopeGrants ?? []).map((grant) => ({
+    effect: grant.effect,
+    entityId: grant.entityId,
+    projectId: grant.projectId,
+    claimTypeId: grant.claimTypeId,
+    actions: grant.actions.filter((action) => action !== "configure"),
+  }));
+
+  return {
+    permissions,
+    scopeGrants: [...input.personalScopeGrants, ...customGrants],
+    customRoleId: customRole?.id ?? null,
+  };
+}
+
 export type AuthorizationScope = {
   entityId?: string;
   projectId?: string;

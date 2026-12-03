@@ -5,8 +5,10 @@ import {
   canAny,
   canManageUsers,
   claimTypeScopeWhere,
+  mergeEffectiveAccess,
   projectScopeWhere,
   scopeWhere,
+  type AccessGrant,
   type AuthorizationUser,
 } from "@/lib/authz";
 
@@ -544,5 +546,149 @@ describe("claimTypeScopeWhere", () => {
     expect(
       claimTypeScopeWhere(user({ role: "SUPER_ADMIN" }), "create"),
     ).toEqual({});
+  });
+});
+
+describe("mergeEffectiveAccess", () => {
+  test("adds active custom-role permissions once and keeps system order", () => {
+    const result = mergeEffectiveAccess({
+      rolePermissions: [{ action: "view" }, { action: "edit" }],
+      personalScopeGrants: [],
+      customRole: {
+        id: "custom-reviewer",
+        isActive: true,
+        permissions: [{ action: "view" }, { action: "approve" }],
+        scopeGrants: [],
+      },
+    });
+
+    expect(result.permissions).toEqual([
+      { action: "view" },
+      { action: "edit" },
+      { action: "approve" },
+    ]);
+    expect(result.customRoleId).toBe("custom-reviewer");
+  });
+
+  test("ignores an inactive custom role but keeps personal grants", () => {
+    const personalGrant: AccessGrant = {
+      effect: "ALLOW",
+      entityId: null,
+      projectId: "project-a",
+      claimTypeId: null,
+      actions: ["view"],
+    };
+    const result = mergeEffectiveAccess({
+      rolePermissions: [{ action: "view" }],
+      personalScopeGrants: [personalGrant],
+      customRole: {
+        id: "custom-reviewer",
+        isActive: false,
+        permissions: [{ action: "approve" }],
+        scopeGrants: [
+          {
+            effect: "ALLOW",
+            entityId: null,
+            projectId: "project-b",
+            claimTypeId: null,
+            actions: ["approve"],
+          },
+        ],
+      },
+    });
+
+    expect(result.permissions).toEqual([{ action: "view" }]);
+    expect(result.scopeGrants).toEqual([personalGrant]);
+    expect(result.customRoleId).toBeNull();
+  });
+
+  test("filters configure from custom-role permissions and grants", () => {
+    const result = mergeEffectiveAccess({
+      rolePermissions: [{ action: "view" }],
+      personalScopeGrants: [],
+      customRole: {
+        id: "custom-reviewer",
+        isActive: true,
+        permissions: [{ action: "configure" }, { action: "approve" }],
+        scopeGrants: [
+          {
+            effect: "ALLOW",
+            entityId: null,
+            projectId: "project-a",
+            claimTypeId: null,
+            actions: ["configure", "view"],
+          },
+          {
+            effect: "DENY",
+            entityId: null,
+            projectId: "project-b",
+            claimTypeId: null,
+            actions: ["configure"],
+          },
+        ],
+      },
+    });
+
+    expect(result.permissions).toEqual([
+      { action: "view" },
+      { action: "approve" },
+    ]);
+    expect(result.scopeGrants).toEqual([
+      {
+        effect: "ALLOW",
+        entityId: null,
+        projectId: "project-a",
+        claimTypeId: null,
+        actions: ["view"],
+      },
+      {
+        effect: "DENY",
+        entityId: null,
+        projectId: "project-b",
+        claimTypeId: null,
+        actions: [],
+      },
+    ]);
+  });
+
+  test("appends custom-role grants after personal grants and keeps denies effective", () => {
+    const personalGrant: AccessGrant = {
+      effect: "ALLOW",
+      entityId: null,
+      projectId: "project-a",
+      claimTypeId: null,
+      actions: ["view"],
+    };
+    const result = mergeEffectiveAccess({
+      rolePermissions: [{ action: "view" }],
+      personalScopeGrants: [personalGrant],
+      customRole: {
+        id: "custom-reviewer",
+        isActive: true,
+        permissions: [],
+        scopeGrants: [
+          {
+            effect: "DENY",
+            entityId: null,
+            projectId: "project-a",
+            claimTypeId: null,
+            actions: ["view"],
+          },
+        ],
+      },
+    });
+
+    expect(result.scopeGrants).toHaveLength(2);
+    expect(result.scopeGrants[0]).toEqual(personalGrant);
+    expect(
+      can(
+        {
+          role: { key: "HO_USER", permissions: result.permissions },
+          scopeGrants: result.scopeGrants,
+        },
+        "view",
+        { projectId: "project-a" },
+      ),
+    ).toBe(false);
   });
 });
