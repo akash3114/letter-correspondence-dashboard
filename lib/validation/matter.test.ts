@@ -74,6 +74,66 @@ describe("matter validation", () => {
     }
   });
 
+  it("accepts claimed with optional approved and received amounts", () => {
+    const result = matterCreateSchema.parse({
+      ...validMatter,
+      claimedAmountCrore: "1.25",
+      approvedAmountCrore: "",
+      receivedAmountCrore: "",
+    });
+
+    expect(result.claimedAmountCrore).toBe(BigInt(12_500_000));
+    expect(result.approvedAmountCrore).toBeUndefined();
+    expect(result.receivedAmountCrore).toBeUndefined();
+  });
+
+  it("rejects received above claimed and approved above claimed", () => {
+    const base = {
+      ...validMatter,
+      claimedAmountCrore: "1",
+      approvedAmountCrore: "",
+      receivedAmountCrore: "",
+    };
+
+    expect(
+      matterCreateSchema.safeParse({ ...base, receivedAmountCrore: "1.1" })
+        .success,
+    ).toBe(false);
+    expect(
+      matterCreateSchema.safeParse({ ...base, approvedAmountCrore: "1.1" })
+        .success,
+    ).toBe(false);
+    expect(
+      matterCreateSchema.safeParse({
+        ...base,
+        approvedAmountCrore: "0.5",
+        receivedAmountCrore: "0.6",
+      }).success,
+    ).toBe(false);
+    expect(
+      matterCreateSchema.safeParse({ ...base, receivedAmountCrore: "0.5" })
+        .success,
+    ).toBe(true);
+  });
+
+  it("keeps the financial-rule balance non-negative when approved is absent", () => {
+    const result = matterFinancialsSchema.safeParse({
+      currentClaimedAmount: "1000",
+      settledAmount: "1001",
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(["settledAmount"]);
+    }
+    expect(
+      matterFinancialsSchema.safeParse({
+        currentClaimedAmount: "1000",
+        settledAmount: "500",
+      }).success,
+    ).toBe(true);
+  });
+
   it("requires a reason for amount revisions", () => {
     expect(
       amountRevisionSchema.safeParse({

@@ -135,11 +135,12 @@ export function LetterFields({
         <TextAreaField
           defaultValue={value("summary")}
           error={error("summary")}
-          hint="Optional. What the document says or asks for."
+          hint="What the document says or asks for."
           id={field("summary")}
           label="Summary"
           maxLength={5000}
           name={field("summary")}
+          required
         />
       </div>
       <div className="sm:col-span-2">

@@ -19,6 +19,15 @@ export type MatterFormOptions = {
   letterTypes: Option[];
 };
 
+/** Access-scoped choices for the register filter form; values match server filters. */
+export type RegisterFilterOptions = {
+  projects: Option[];
+  claimTypes: Option[];
+  statuses: Option[];
+  fromParties: Option[];
+  toParties: Option[];
+};
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -81,8 +90,6 @@ export type RegisterFilters = {
   status: string;
   from: string;
   to: string;
-  dateFrom: string;
-  dateTo: string;
   q: string;
   sort: RegisterSortKey;
   dir: RegisterDirection;
@@ -110,19 +117,8 @@ export function registerRedirectHref(query: SearchParams): string {
   return search ? `/register?${search}` : "/register";
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 function firstValue(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
-}
-
-function asDate(value: string): string {
-  if (!ISO_DATE.test(value)) return "";
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isNaN(date.getTime()) ||
-    date.toISOString().slice(0, 10) !== value
-    ? ""
-    : value;
 }
 
 function textValue(value: string, maxLength: number): string {
@@ -150,8 +146,6 @@ export function parseRegisterFilters(query: SearchParams): RegisterFilters {
     status: textValue(firstValue(query.status), 200),
     from: textValue(firstValue(query.from), 200),
     to: textValue(firstValue(query.to), 200),
-    dateFrom: asDate(firstValue(query.dateFrom)),
-    dateTo: asDate(firstValue(query.dateTo)),
     q: textValue(firstValue(query.q), 200),
     sort: (REGISTER_SORT_KEYS as readonly string[]).includes(sort)
       ? (sort as RegisterSortKey)
@@ -207,36 +201,48 @@ export function buildRegisterWhere(
     conditions.push({ number: insensitive(filters.number) });
   }
   if (filters.project) {
-    conditions.push({
-      OR: [
-        { project: { code: insensitive(filters.project) } },
-        { project: { name: insensitive(filters.project) } },
-      ],
-    });
+    conditions.push(
+      isUuid(filters.project)
+        ? { projectId: filters.project }
+        : {
+            OR: [
+              { project: { code: insensitive(filters.project) } },
+              { project: { name: insensitive(filters.project) } },
+            ],
+          },
+    );
   }
   if (filters.type) {
-    conditions.push({ claimType: { name: insensitive(filters.type) } });
+    conditions.push(
+      isUuid(filters.type)
+        ? { claimTypeId: filters.type }
+        : { claimType: { name: insensitive(filters.type) } },
+    );
   }
   if (filters.status) {
-    conditions.push({ status: { name: insensitive(filters.status) } });
+    conditions.push(
+      isUuid(filters.status)
+        ? { statusId: filters.status }
+        : { status: { name: insensitive(filters.status) } },
+    );
   }
 
+  // Dropdown filters submit ids; legacy links and bookmarks may still submit
+  // names/codes, so both forms remain supported without weakening the scope.
   const letterFilters: Prisma.CorrespondenceWhereInput[] = [];
   if (filters.from) {
-    letterFilters.push({ fromParty: { name: insensitive(filters.from) } });
+    letterFilters.push(
+      isUuid(filters.from)
+        ? { fromPartyId: filters.from }
+        : { fromParty: { name: insensitive(filters.from) } },
+    );
   }
   if (filters.to) {
-    letterFilters.push({ toParty: { name: insensitive(filters.to) } });
-  }
-  if (filters.dateFrom) {
-    letterFilters.push({
-      letterDate: { gte: new Date(`${filters.dateFrom}T00:00:00.000Z`) },
-    });
-  }
-  if (filters.dateTo) {
-    letterFilters.push({
-      letterDate: { lte: new Date(`${filters.dateTo}T00:00:00.000Z`) },
-    });
+    letterFilters.push(
+      isUuid(filters.to)
+        ? { toPartyId: filters.to }
+        : { toParty: { name: insensitive(filters.to) } },
+    );
   }
   if (letterFilters.length > 0) {
     conditions.push({ latestCorrespondence: { AND: letterFilters } });
@@ -298,8 +304,6 @@ export function registerParams(filters: RegisterFilters): URLSearchParams {
     "status",
     "from",
     "to",
-    "dateFrom",
-    "dateTo",
     "q",
   ] as const;
 
@@ -326,16 +330,11 @@ export function registerHref(
   return query ? `${basePath}?${query}` : basePath;
 }
 
-/**
- * The export route uses its own canonical names (`from`/`to` are dates). Map the
- * selected view onto those names so the exported rows match the visible view.
- */
+/** URL query shared with the export route; the register no longer exposes a date range. */
 export function registerExportParams(
   filters: RegisterFilters,
 ): URLSearchParams {
   const params = new URLSearchParams();
-  if (filters.dateFrom) params.set("from", filters.dateFrom);
-  if (filters.dateTo) params.set("to", filters.dateTo);
   if (filters.q) params.set("q", filters.q);
   if (filters.sort !== "number") params.set("sort", filters.sort);
   if (filters.dir !== "asc") params.set("dir", filters.dir);
@@ -438,8 +437,6 @@ function isLegacyRegisterFilters(
   const candidate = value as RegisterFilters;
   return (
     typeof candidate.number === "string" ||
-    typeof candidate.dateFrom === "string" ||
-    typeof candidate.dateTo === "string" ||
     typeof candidate.status === "string" ||
     typeof candidate.project === "string"
   );
@@ -489,8 +486,6 @@ export async function listRegisterMatters(
         status: "",
         from: "",
         to: "",
-        dateFrom: queryDate(query.from) ? query.from! : "",
-        dateTo: queryDate(query.to, true) ? query.to! : "",
         q: query.q ?? "",
         sort: querySortKey(query.sort),
         dir: query.dir === "desc" ? "desc" : "asc",
@@ -711,6 +706,125 @@ export async function getMatterFormOptions(
       value: id,
       label: name,
     })),
+  };
+}
+
+/**
+ * Dropdown choices for the canonical register. These are convenience lists
+ * only: `scopeWhere(user, "view")` still authorizes every row on the server,
+ * and `buildRegisterWhere` owns the actual filtering. When a project filter is
+ * active, dependent choices are narrowed to that project (if it is in scope).
+ */
+export async function getRegisterFilterOptions(
+  user: CurrentUser,
+  projectFilter = "",
+): Promise<RegisterFilterOptions> {
+  const { db } = await import("@/lib/db");
+  const selectedProject = projectFilter.trim();
+
+  const [projects, project] = await Promise.all([
+    db.project.findMany({
+      where: {
+        AND: [
+          { isActive: true, entity: { isActive: true } },
+          projectScopeWhere(user, "view"),
+        ],
+      },
+      orderBy: { code: "asc" },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        entity: { select: { code: true } },
+      },
+    }),
+    selectedProject
+      ? db.project.findFirst({
+          where: {
+            AND: [
+              isUuid(selectedProject)
+                ? { id: selectedProject }
+                : {
+                    OR: [{ code: selectedProject }, { name: selectedProject }],
+                  },
+              projectScopeWhere(user, "view"),
+            ],
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const projectsWithValues = projects.map((item) => ({
+    value: item.id,
+    label: `${item.code} — ${item.name} (${item.entity.code})`,
+  }));
+
+  // A project that is filtered but not visible to this user contributes no
+  // dependent choices at all. Falling back to every scoped matter would expose
+  // party, type and status values outside the selected project.
+  if (selectedProject && !project) {
+    return {
+      projects: projectsWithValues,
+      claimTypes: [],
+      statuses: [],
+      fromParties: [],
+      toParties: [],
+    };
+  }
+
+  const matterScope: Prisma.MatterWhereInput = {
+    AND: [
+      scopeWhere(user, "view"),
+      ...(project ? [{ projectId: project.id }] : []),
+    ],
+  };
+
+  const [matters, fromParties, toParties] = await Promise.all([
+    db.matter.findMany({
+      where: matterScope,
+      // Option lists are a convenience, not a data source: cap the scan so a
+      // large register does not load every in-scope matter just to fill selects.
+      take: 5000,
+      select: {
+        claimType: { select: { id: true, name: true } },
+        status: { select: { id: true, name: true } },
+      },
+    }),
+    // Parties come from every correspondence in scope, not just each matter's
+    // latest letter: an older letter still makes its From/To party relevant.
+    db.party.findMany({
+      where: { sentLetters: { some: { matter: matterScope } } },
+      orderBy: { name: "asc" },
+      take: 5000,
+      select: { id: true, name: true },
+    }),
+    db.party.findMany({
+      where: { receivedLetters: { some: { matter: matterScope } } },
+      orderBy: { name: "asc" },
+      take: 5000,
+      select: { id: true, name: true },
+    }),
+  ]);
+
+  const choices = (
+    items: ({ id: string; name: string } | null | undefined)[],
+  ): Option[] => {
+    const byId = new Map<string, string>();
+    for (const item of items) {
+      if (item) byId.set(item.id, item.name);
+    }
+    return [...byId.entries()]
+      .sort((left, right) => left[1].localeCompare(right[1]))
+      .map(([value, label]) => ({ value, label }));
+  };
+
+  return {
+    projects: projectsWithValues,
+    claimTypes: choices(matters.map((matter) => matter.claimType)),
+    statuses: choices(matters.map((matter) => matter.status)),
+    fromParties: choices(fromParties),
+    toParties: choices(toParties),
   };
 }
 

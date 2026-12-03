@@ -36,6 +36,7 @@ describe("register filter helpers", () => {
       dir: "sideways",
       cols: "number,unknown,status",
       dateFrom: "2026-02-30",
+      dateTo: "2026-03-01",
       q: "  road  ",
     });
 
@@ -44,7 +45,8 @@ describe("register filter helpers", () => {
     expect(filters.sort).toBe("number");
     expect(filters.dir).toBe("asc");
     expect(filters.columns).toEqual(["number", "status"]);
-    expect(filters.dateFrom).toBe("");
+    expect(filters).not.toHaveProperty("dateFrom");
+    expect(filters).not.toHaveProperty("dateTo");
     expect(filters.q).toBe("road");
   });
 
@@ -80,9 +82,11 @@ describe("register filter helpers", () => {
       }),
     );
     const serialized = JSON.stringify(where);
-    expect(serialized).toContain("2026-01-01T00:00:00.000Z");
-    expect(serialized).toContain("2026-12-31T00:00:00.000Z");
     expect(serialized).toContain("service road");
+    // The register no longer exposes a document date range.
+    expect(serialized).not.toContain("2026-01-01T00:00:00.000Z");
+    expect(serialized).not.toContain("2026-12-31T00:00:00.000Z");
+    expect(serialized).not.toContain("letterDate");
   });
 
   it("clamps pagination and computes page counts", () => {
@@ -118,7 +122,7 @@ describe("register filter helpers", () => {
     expect(registerParams(filters).get("cols")).toBe("number,status");
   });
 
-  it("maps the view onto export-route filter names", () => {
+  it("exports the remaining view filters without a document date range", () => {
     const filters = parseRegisterFilters({
       dateFrom: "2026-01-01",
       dateTo: "2026-12-31",
@@ -129,8 +133,8 @@ describe("register filter helpers", () => {
     });
     const params = registerExportParams(filters);
 
-    expect(params.get("from")).toBe("2026-01-01");
-    expect(params.get("to")).toBe("2026-12-31");
+    expect(params.get("from")).toBeNull();
+    expect(params.get("to")).toBeNull();
     expect(params.get("q")).toBe("road");
     expect(params.get("sort")).toBe("claimed");
     expect(params.get("dir")).toBe("desc");

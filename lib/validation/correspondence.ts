@@ -17,7 +17,7 @@ export const correspondenceSchema = z
     fromPartyId: requiredIdSchema,
     toPartyId: requiredIdSchema,
     subject: requiredTextSchema(500),
-    summary: optionalTextSchema(5_000),
+    summary: requiredTextSchema(5_000),
     remarks: optionalTextSchema(4_000),
     statedAmountCrore: optionalCroreSchema,
     referencedCorrespondenceIds: z.array(requiredIdSchema).max(100),

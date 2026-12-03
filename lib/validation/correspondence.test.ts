@@ -11,7 +11,7 @@ const validCorrespondence = {
   fromPartyId: "party-1",
   toPartyId: "party-2",
   subject: "Notice of claim",
-  summary: "",
+  summary: "Notice of claim for the service road works.",
   remarks: "",
   statedAmountCrore: "",
   referencedCorrespondenceIds: ["letter-1"],
@@ -40,6 +40,25 @@ describe("correspondence validation", () => {
         "letterTypeId",
         "referenceNo",
       ]);
+    }
+  });
+
+  it("requires a non-blank document summary", () => {
+    const blank = correspondenceSchema.safeParse({
+      ...validCorrespondence,
+      summary: "   ",
+    });
+    const long = correspondenceSchema.safeParse({
+      ...validCorrespondence,
+      summary: "x".repeat(5_001),
+    });
+
+    expect(blank.success).toBe(false);
+    expect(long.success).toBe(false);
+    if (!blank.success) {
+      expect(blank.error.issues.map((issue) => issue.path[0])).toContain(
+        "summary",
+      );
     }
   });
 

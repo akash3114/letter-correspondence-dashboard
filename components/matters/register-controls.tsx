@@ -1,7 +1,17 @@
 "use client";
 
+import { useRef, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { RegisterColumnKey, RegisterFilters } from "@/lib/matters";
+import type {
+  RegisterColumnKey,
+  RegisterFilterOptions,
+  RegisterFilters,
+} from "@/lib/matters";
+import {
+  changeRegisterControl,
+  registerControlValues,
+  registerFilterHref,
+} from "@/lib/register-filter-state";
 
 const COLUMNS: readonly { key: RegisterColumnKey; label: string }[] = [
   { key: "number", label: "Number" },
@@ -23,19 +33,95 @@ const inputClasses =
   "min-h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-900 outline-none focus-visible:border-teal-700 focus-visible:ring-2 focus-visible:ring-teal-700/15";
 const labelClasses = "block text-xs font-medium text-slate-600";
 
+function FilterSelect({
+  id,
+  label,
+  name,
+  options,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  name: string;
+  options: readonly { value: string; label: string }[];
+  value: string;
+  onChange?: (value: string) => void;
+}) {
+  // Keep a legacy, partial or out-of-scope URL value selectable: hiding it
+  // would show "All" while the server is still filtering on the hidden value.
+  const allOptions =
+    value && !options.some((option) => option.value === value)
+      ? [{ value, label: `${value} (current filter)` }, ...options]
+      : options;
+
+  return (
+    <div>
+      <label className={labelClasses} htmlFor={id}>
+        {label}
+      </label>
+      <select
+        className={inputClasses}
+        defaultValue={value}
+        id={id}
+        name={name}
+        onChange={
+          onChange ? (event) => onChange(event.target.value) : undefined
+        }
+      >
+        <option value="">All</option>
+        {allOptions.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 /**
  * URL-backed filter form and column chooser. The server owns the query and the
- * scope check; this component only edits the shared URL state.
+ * scope check; this component only edits the shared URL state. Dropdown choices
+ * are a convenience: they narrow the form, never authorize the server query.
  */
 export function RegisterControls({
   basePath,
   filters,
+  options,
 }: {
   basePath: string;
   filters: RegisterFilters;
+  options?: RegisterFilterOptions;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const choices = options ?? {
+    projects: [],
+    claimTypes: [],
+    statuses: [],
+    fromParties: [],
+    toParties: [],
+  };
+  const formRef = useRef<HTMLFormElement>(null);
+
+  function setDependentSelect(name: string, value: string) {
+    const control = formRef.current?.elements.namedItem(name);
+    if (control instanceof HTMLSelectElement) control.value = value;
+  }
+
+  // The server renders party options for the applied project. Clear both party
+  // selects as soon as the project changes so a stale value cannot be submitted
+  // with the new project when the form is applied.
+  function changeProject(value: string) {
+    const next = changeRegisterControl(
+      registerControlValues(filters),
+      "project",
+      value,
+    );
+    setDependentSelect("from", next.from);
+    setDependentSelect("to", next.to);
+  }
 
   function toggleColumn(key: RegisterColumnKey, checked: boolean) {
     const selected = new Set(filters.columns);
@@ -57,8 +143,26 @@ export function RegisterControls({
     router.push(query ? `${basePath}?${query}` : basePath, { scroll: false });
   }
 
+  // Apply filters in place: serialize the live form (not the URL from the last
+  // render) and let the router fetch the new server view without a full reload.
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const href = registerFilterHref(
+      basePath,
+      new FormData(event.currentTarget),
+      filters.columns,
+    );
+    router.replace(href, { scroll: false });
+  }
+
   return (
-    <form action={basePath} className="space-y-3" method="get">
+    <form
+      action={basePath}
+      className="space-y-3"
+      method="get"
+      onSubmit={applyFilters}
+      ref={formRef}
+    >
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3 lg:grid-cols-6">
         <div>
           <label className={labelClasses} htmlFor="register-q">
@@ -86,90 +190,42 @@ export function RegisterControls({
             name="number"
           />
         </div>
-        <div>
-          <label className={labelClasses} htmlFor="register-project">
-            Project
-          </label>
-          <input
-            className={inputClasses}
-            defaultValue={filters.project}
-            id="register-project"
-            maxLength={200}
-            name="project"
-          />
-        </div>
-        <div>
-          <label className={labelClasses} htmlFor="register-type">
-            Claim type
-          </label>
-          <input
-            className={inputClasses}
-            defaultValue={filters.type}
-            id="register-type"
-            maxLength={200}
-            name="type"
-          />
-        </div>
-        <div>
-          <label className={labelClasses} htmlFor="register-status">
-            Status
-          </label>
-          <input
-            className={inputClasses}
-            defaultValue={filters.status}
-            id="register-status"
-            maxLength={200}
-            name="status"
-          />
-        </div>
-        <div>
-          <label className={labelClasses} htmlFor="register-from-party">
-            From party
-          </label>
-          <input
-            className={inputClasses}
-            defaultValue={filters.from}
-            id="register-from-party"
-            maxLength={200}
-            name="from"
-          />
-        </div>
-        <div>
-          <label className={labelClasses} htmlFor="register-to-party">
-            To party
-          </label>
-          <input
-            className={inputClasses}
-            defaultValue={filters.to}
-            id="register-to-party"
-            maxLength={200}
-            name="to"
-          />
-        </div>
-        <div>
-          <label className={labelClasses} htmlFor="register-date-from">
-            Document from
-          </label>
-          <input
-            className={inputClasses}
-            defaultValue={filters.dateFrom}
-            id="register-date-from"
-            name="dateFrom"
-            type="date"
-          />
-        </div>
-        <div>
-          <label className={labelClasses} htmlFor="register-date-to">
-            Document to
-          </label>
-          <input
-            className={inputClasses}
-            defaultValue={filters.dateTo}
-            id="register-date-to"
-            name="dateTo"
-            type="date"
-          />
-        </div>
+        <FilterSelect
+          id="register-project"
+          label="Project"
+          name="project"
+          onChange={changeProject}
+          options={choices.projects}
+          value={filters.project}
+        />
+        <FilterSelect
+          id="register-type"
+          label="Claim type"
+          name="type"
+          options={choices.claimTypes}
+          value={filters.type}
+        />
+        <FilterSelect
+          id="register-status"
+          label="Status"
+          name="status"
+          options={choices.statuses}
+          value={filters.status}
+        />
+        <FilterSelect
+          id="register-from-party"
+          label="From party"
+          name="from"
+          options={choices.fromParties}
+          value={filters.from}
+        />
+        <FilterSelect
+          id="register-to-party"
+          label="To party"
+          name="to"
+          options={choices.toParties}
+          value={filters.to}
+        />
         <div>
           <label className={labelClasses} htmlFor="register-page-size">
             Rows per page
@@ -189,6 +245,7 @@ export function RegisterControls({
         </div>
         <input name="sort" type="hidden" value={filters.sort} />
         <input name="dir" type="hidden" value={filters.dir} />
+        <input name="cols" type="hidden" value={filters.columns.join(",")} />
         <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3">
           <button
             className="inline-flex h-9 items-center rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800"

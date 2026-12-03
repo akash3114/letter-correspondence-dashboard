@@ -12,6 +12,7 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    ".opencode/**",
     "generated/prisma/**",
     "generated/prisma8/**",
   ]),
