@@ -156,6 +156,7 @@ function validCreateForm(
   form.set("letters.0.fromPartyId", ID.partyA);
   form.set("letters.0.toPartyId", ID.partyB);
   form.set("letters.0.letterSubject", "Notice");
+  form.set("letters.0.summary", "Notice of claim for the service road works.");
   form.set("letters.0.statedAmountCrore", "1.5");
   form.set(
     "files.0",

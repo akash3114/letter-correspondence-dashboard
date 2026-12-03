@@ -117,6 +117,19 @@ describe("amount validation rules", () => {
       /Settled amount cannot exceed/,
     );
   });
+
+  it("keeps the claimed-minus-received balance non-negative", () => {
+    expect(validateAmountRules(current, "settledAmount", BigInt(101))).toMatch(
+      /Received amount cannot exceed the claimed amount/,
+    );
+    expect(
+      validateAmountRules(
+        { ...current, approvedAmount: BigInt(0), settledAmount: BigInt(20) },
+        "currentClaimedAmount",
+        BigInt(15),
+      ),
+    ).toMatch(/Received amount cannot exceed the claimed amount/);
+  });
 });
 
 describe("reviseAmount", () => {

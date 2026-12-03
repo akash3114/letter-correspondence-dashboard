@@ -46,7 +46,5 @@ next-env.d.ts
 
 # local uploaded documents (dev storage stub)
 /storage/
-
-# Remove opencode settings
 /.opencode
 /artifacts

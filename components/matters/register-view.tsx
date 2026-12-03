@@ -9,6 +9,7 @@ import {
 } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import {
+  getRegisterFilterOptions,
   listRegisterMatters,
   parseRegisterFilters,
   registerExportParams,
@@ -28,7 +29,10 @@ export async function RegisterView({
   const query = await searchParams;
   const filters = parseRegisterFilters(query);
   const user = await requireUser();
-  const result = await listRegisterMatters(user, filters);
+  const [result, options] = await Promise.all([
+    listRegisterMatters(user, filters),
+    getRegisterFilterOptions(user, filters.project),
+  ]);
   const params = registerExportParams(filters).toString();
   const exportHref = params ? `/api/export?${params}` : "/api/export";
 
@@ -51,7 +55,11 @@ export async function RegisterView({
         eyebrow="Workspace"
         title="Claims register"
       />
-      <RegisterControls basePath={basePath} filters={filters} />
+      <RegisterControls
+        basePath={basePath}
+        filters={filters}
+        options={options}
+      />
       <RegisterTable basePath={basePath} result={result} />
     </div>
   );

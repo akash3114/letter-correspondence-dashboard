@@ -7,7 +7,7 @@ const source = (relative: string) =>
   readFileSync(
     fileURLToPath(new URL(`../${relative}`, import.meta.url)),
     "utf8",
-  ).replace(/\r\n/g, "\n"); // Normalise line endings for CRLF checkouts.
+  ).replaceAll("\r\n", "\n");
 
 const sidebar = source("components/app-sidebar.tsx");
 const layout = source("app/(workspace)/layout.tsx");

@@ -36,6 +36,19 @@ export function formatRupeesAsCrore(
   return `${formattedAmount} crore`;
 }
 
+/** Exact rupee → crore decimal string, without trailing zeros (for form values). */
+export function formatRupeesAsCroreInput(amount: bigint): string {
+  const sign = amount < BigInt(0) ? "-" : "";
+  const absolute = amount < BigInt(0) ? -amount : amount;
+  const whole = absolute / RUPEES_PER_CRORE;
+  const fraction = (absolute % RUPEES_PER_CRORE)
+    .toString()
+    .padStart(7, "0")
+    .replace(/0+$/, "");
+
+  return `${sign}${whole}${fraction ? `.${fraction}` : ""}`;
+}
+
 export function convertCroreToRupees(value: string): bigint {
   const match = /^([+-]?)(\d+)(?:\.(\d{1,7}))?$/.exec(value.trim());
 

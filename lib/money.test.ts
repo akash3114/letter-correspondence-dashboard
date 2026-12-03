@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { convertCroreToRupees, formatRupeesAsCrore } from "./money";
+import {
+  convertCroreToRupees,
+  formatRupeesAsCrore,
+  formatRupeesAsCroreInput,
+} from "./money";
 
 describe("rupee and crore conversion", () => {
   it("formats rupees as Indian-grouped crore values", () => {
@@ -33,5 +37,12 @@ describe("rupee and crore conversion", () => {
   it("rejects values that cannot be represented as whole rupees", () => {
     expect(() => convertCroreToRupees("1.00000001")).toThrow(RangeError);
     expect(() => convertCroreToRupees("1,000")).toThrow(RangeError);
+  });
+
+  it("formats whole-rupee balances as short crore input values", () => {
+    expect(formatRupeesAsCroreInput(BigInt(12_500_000))).toBe("1.25");
+    expect(formatRupeesAsCroreInput(BigInt(20_000_000))).toBe("2");
+    expect(formatRupeesAsCroreInput(BigInt(1))).toBe("0.0000001");
+    expect(formatRupeesAsCroreInput(BigInt(-5_000_000))).toBe("-0.5");
   });
 });

@@ -48,6 +48,10 @@ const MATTER_FIELDS = [
   "remarks",
   "raisedById",
   "raisedAgainstId",
+  "claimedAmountCrore",
+  "approvedAmountCrore",
+  "receivedAmountCrore",
+  // Legacy alias accepted for older saved form state and direct posts.
   "initialClaimedAmountCrore",
 ] as const;
 
@@ -293,6 +297,9 @@ export async function createClaimWithLetters(
   const matterRaw: Record<string, string> = Object.fromEntries(
     MATTER_FIELDS.map((field) => [field, readText(formData, field)]),
   );
+  // The UI posts `claimedAmountCrore`; older forms posted the initial field.
+  matterRaw.claimedAmountCrore =
+    matterRaw.claimedAmountCrore || matterRaw.initialClaimedAmountCrore;
   const matter = matterCreateSchema.safeParse(matterRaw);
   const letterCount = readLetterCount(formData);
   const letters = Array.from({ length: letterCount }, (_, index) =>
@@ -403,6 +410,11 @@ export async function createClaimWithLetters(
     return invalid(values, letterTypeErrors);
   }
 
+  const claimedAmount =
+    matter.data.claimedAmountCrore ?? matter.data.initialClaimedAmountCrore!;
+  const approvedAmount = matter.data.approvedAmountCrore ?? BigInt(0);
+  const receivedAmount = matter.data.receivedAmountCrore ?? BigInt(0);
+
   const year = new Date().getFullYear();
   const prefix = matterNumberPrefix(project.code, year);
   const ageingStartDate = toUtcDate(
@@ -441,8 +453,10 @@ export async function createClaimWithLetters(
               raisedAgainstId: matter.data.raisedAgainstId,
               statusId: initialStatus.id,
               ageingStartDate,
-              initialClaimedAmount: matter.data.initialClaimedAmountCrore,
-              currentClaimedAmount: matter.data.initialClaimedAmountCrore,
+              initialClaimedAmount: claimedAmount,
+              currentClaimedAmount: claimedAmount,
+              approvedAmount: approvedAmount,
+              settledAmount: receivedAmount,
               createdBy: user.id,
               updatedBy: user.id,
             },

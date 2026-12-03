@@ -21,6 +21,7 @@ import {
   textValue,
 } from "@/components/matters/letter-fields";
 import type { MatterFormOptions } from "@/lib/matters";
+import { convertCroreToRupees, formatRupeesAsCroreInput } from "@/lib/money";
 
 const initialState: FormState = {};
 const MAX_LETTERS = 10;
@@ -34,6 +35,33 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
   const errors = state.fieldErrors;
   const values = state.values;
   const letterIndexes = Array.from({ length: letterCount }, (_, i) => i);
+  const [claimedAmount, setClaimedAmount] = useState(
+    textValue(values, "claimedAmountCrore") ??
+      textValue(values, "initialClaimedAmountCrore") ??
+      "",
+  );
+  const [receivedAmount, setReceivedAmount] = useState(
+    textValue(values, "receivedAmountCrore") ?? "",
+  );
+
+  // Balance claimed is derived in the browser only; it is never posted or
+  // stored. Invalid/incomplete input shows a placeholder until it is editable.
+  function balanceClaimed(): { value: string; invalid: boolean } {
+    try {
+      const claimed = convertCroreToRupees(claimedAmount);
+      const received = receivedAmount.trim()
+        ? convertCroreToRupees(receivedAmount)
+        : BigInt(0);
+      const balance = claimed - received;
+      if (balance < BigInt(0)) {
+        return { value: "0", invalid: true };
+      }
+      return { value: formatRupeesAsCroreInput(balance), invalid: false };
+    } catch {
+      return { value: "—", invalid: false };
+    }
+  }
+  const balance = balanceClaimed();
 
   return (
     <form action={formAction} className="space-y-6">
@@ -94,16 +122,62 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
             required
           />
           <TextField
-            defaultValue={textValue(values, "initialClaimedAmountCrore")}
-            error={errors?.initialClaimedAmountCrore}
+            error={
+              errors?.claimedAmountCrore ?? errors?.initialClaimedAmountCrore
+            }
             hint="₹ crore excl. GST, up to 7 decimals."
-            id="initialClaimedAmountCrore"
+            id="claimedAmountCrore"
             inputMode="decimal"
             label="Claimed amount (₹ crore)"
-            name="initialClaimedAmountCrore"
+            name="claimedAmountCrore"
+            onChange={(event) => setClaimedAmount(event.target.value)}
             placeholder="e.g. 12.5"
             required
+            value={claimedAmount}
           />
+          <TextField
+            defaultValue={textValue(values, "approvedAmountCrore")}
+            error={errors?.approvedAmountCrore}
+            hint="Optional. Approved claim, in ₹ crore excl. GST."
+            id="approvedAmountCrore"
+            inputMode="decimal"
+            label="Approved claim (₹ crore)"
+            name="approvedAmountCrore"
+            placeholder="e.g. 10"
+          />
+          <TextField
+            error={errors?.receivedAmountCrore}
+            hint="Optional. Amount received against this claim, in ₹ crore."
+            id="receivedAmountCrore"
+            inputMode="decimal"
+            label="Received claim (₹ crore)"
+            name="receivedAmountCrore"
+            onChange={(event) => setReceivedAmount(event.target.value)}
+            placeholder="e.g. 2.5"
+            value={receivedAmount}
+          />
+          <div className="sm:col-span-2">
+            <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              <span className="font-medium text-slate-800">
+                Balance claimed (₹ crore)
+              </span>
+              <span aria-live="polite" className="ml-2 tabular-nums">
+                {balance.value}
+              </span>
+              <span
+                className={
+                  balance.invalid
+                    ? "ml-2 text-xs font-medium text-rose-700"
+                    : "ml-2 text-xs text-slate-500"
+                }
+                role={balance.invalid ? "alert" : undefined}
+              >
+                {balance.invalid
+                  ? "Received claim cannot exceed claimed amount."
+                  : "Claimed minus received. Calculated automatically."}
+              </span>
+            </p>
+          </div>
           <div className="sm:col-span-2">
             <TextAreaField
               defaultValue={textValue(values, "description")}
