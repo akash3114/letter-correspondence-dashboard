@@ -9,6 +9,7 @@ import {
   hasActiveDashboardFilters,
   type DashboardFilters,
 } from "@/lib/dashboard-filters";
+import { nonNegativeBalance } from "@/lib/money";
 
 async function getDb() {
   const { db } = await import("@/lib/db");
@@ -614,6 +615,68 @@ export type ProjectStatusItem = {
   /** Claims whose configured status category is `CLOSED`. */
   closed: number;
 };
+/**
+ * Filtered financial roll-up for one project. `received` is the settled amount;
+ * `balance` is approved less received and is clamped at zero so the summary
+ * never presents a negative receivable.
+ */
+export type ProjectSummaryItem = {
+  id: string;
+  code: string;
+  label: string;
+  claims: number;
+  claimed: string;
+  approved: string;
+  rejected: string;
+  received: string;
+  balance: string;
+};
+
+export type ProjectSummaryMatter = {
+  projectId: string;
+  currentClaimedAmount?: bigint | null;
+  approvedAmount?: bigint | null;
+  rejectedAmount?: bigint | null;
+  settledAmount?: bigint | null;
+};
+
+export type ProjectSummaryLabel = {
+  id: string;
+  code: string;
+  name: string;
+};
+
+/**
+ * One filtered claim in the project-summary detail sheet. Amounts stay as
+ * decimal strings so BigInt precision survives serialization; `description`
+ * uses the subject → remarks → claim-number fallback.
+ */
+export type ProjectSummaryClaim = {
+  id: string;
+  projectId: string;
+  projectCode: string;
+  project: string;
+  number: string;
+  description: string;
+  claimed: string;
+  approved: string;
+  rejected: string;
+  received: string;
+  balance: string;
+};
+
+export type ProjectSummaryClaimMatter = {
+  id: string;
+  number: string;
+  subject?: string | null;
+  remarks?: string | null;
+  projectId: string;
+  currentClaimedAmount?: bigint | null;
+  approvedAmount?: bigint | null;
+  rejectedAmount?: bigint | null;
+  settledAmount?: bigint | null;
+};
+
 export type WorkloadItem = {
   userId: string | null;
   label: string;
@@ -626,6 +689,8 @@ export type DashboardData = {
   closedCount: number;
   countsByStatus: StatusCount[];
   financials: Financials;
+  projectSummary: ProjectSummaryItem[];
+  projectClaims: ProjectSummaryClaim[];
   ageingBuckets: AgeingBucketCount[];
   distributions: {
     entity: DistributionItem[];
@@ -648,8 +713,6 @@ export type DashboardData = {
     claimType: OptionItem[];
     status: OptionItem[];
     party: OptionItem[];
-    owner: WorkloadItem[];
-    hoHandler: WorkloadItem[];
   };
 };
 
@@ -667,6 +730,8 @@ export function emptyDashboardData(): DashboardData {
       settled: "0",
       outstanding: "0",
     },
+    projectSummary: [],
+    projectClaims: [],
     ageingBuckets: [],
     distributions: {
       entity: [],
@@ -685,8 +750,6 @@ export function emptyDashboardData(): DashboardData {
       claimType: [],
       status: [],
       party: [],
-      owner: [],
-      hoHandler: [],
     },
   };
 }
@@ -696,6 +759,193 @@ function byCountDesc(
   b: { count: number; label: string },
 ) {
   return b.count - a.count || a.label.localeCompare(b.label);
+}
+
+function projectSummaryLabel(
+  project: ProjectSummaryLabel | undefined,
+  id: string,
+): { code: string; label: string } {
+  return {
+    code: project?.code ?? id,
+    label: project ? `${project.code} — ${project.name}` : id,
+  };
+}
+
+/**
+ * Pure project financial roll-up shared by the dashboard payload and the XLSX
+ * export. Rows arrive already filtered and scoped, so this only sums by project.
+ */
+export function buildProjectSummary(
+  matters: readonly ProjectSummaryMatter[],
+  projects: readonly ProjectSummaryLabel[],
+): ProjectSummaryItem[] {
+  const projectInfo = new Map(projects.map((project) => [project.id, project]));
+  const totals = new Map<
+    string,
+    {
+      claims: number;
+      claimed: bigint;
+      approved: bigint;
+      rejected: bigint;
+      received: bigint;
+    }
+  >();
+
+  for (const matter of matters) {
+    const entry = totals.get(matter.projectId) ?? {
+      claims: 0,
+      claimed: 0n,
+      approved: 0n,
+      rejected: 0n,
+      received: 0n,
+    };
+    entry.claims += 1;
+    entry.claimed += matter.currentClaimedAmount ?? 0n;
+    entry.approved += matter.approvedAmount ?? 0n;
+    entry.rejected += matter.rejectedAmount ?? 0n;
+    entry.received += matter.settledAmount ?? 0n;
+    totals.set(matter.projectId, entry);
+  }
+
+  return [...totals.entries()]
+    .map(([id, total]) => {
+      const { code, label } = projectSummaryLabel(projectInfo.get(id), id);
+      return {
+        id,
+        code,
+        label,
+        claims: total.claims,
+        claimed: total.claimed.toString(),
+        approved: total.approved.toString(),
+        rejected: total.rejected.toString(),
+        received: total.received.toString(),
+        balance: nonNegativeBalance(total.approved, total.received).toString(),
+      };
+    })
+    .sort((a, b) => b.claims - a.claims || a.label.localeCompare(b.label));
+}
+
+/** Filtered project summary for the focused XLSX export route. */
+export async function getProjectSummary(
+  user: CurrentUser,
+  filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
+): Promise<ProjectSummaryItem[]> {
+  // Defense in depth: callers still gate on `canViewDashboard`, but a future
+  // caller that forgets must not receive any scoped aggregate.
+  if (!canViewDashboard(user)) return [];
+
+  const db = await getDb();
+  const matters = await db.matter.findMany({
+    where: matterWhere(user, filters),
+    select: {
+      projectId: true,
+      currentClaimedAmount: true,
+      approvedAmount: true,
+      rejectedAmount: true,
+      settledAmount: true,
+    },
+  });
+  const projectIds = [...new Set(matters.map((matter) => matter.projectId))];
+  const projects =
+    projectIds.length === 0
+      ? []
+      : await db.project.findMany({
+          where: { id: { in: projectIds } },
+          select: { id: true, code: true, name: true },
+        });
+  return buildProjectSummary(matters, projects);
+}
+
+/** Subject → remarks → "Claim {number}" fallback for an individual claim. */
+export function claimDescription(
+  subject: string | null | undefined,
+  remarks: string | null | undefined,
+  number: string,
+): string {
+  const subjectText = subject?.trim();
+  if (subjectText) return subjectText;
+  const remarksText = remarks?.trim();
+  if (remarksText) return remarksText;
+  return `Claim ${number}`;
+}
+
+/**
+ * Pure individual-claim mapping shared by the dashboard payload and the XLSX
+ * detail sheet. Matters arrive already filtered and scoped. Rows are grouped by
+ * project label, then claim number, so the detail section reads predictably.
+ */
+export function buildProjectClaims(
+  matters: readonly ProjectSummaryClaimMatter[],
+  projects: readonly ProjectSummaryLabel[],
+): ProjectSummaryClaim[] {
+  const projectInfo = new Map(projects.map((project) => [project.id, project]));
+
+  return matters
+    .map((matter) => {
+      const { code, label } = projectSummaryLabel(
+        projectInfo.get(matter.projectId),
+        matter.projectId,
+      );
+      const approved = matter.approvedAmount ?? 0n;
+      const received = matter.settledAmount ?? 0n;
+      return {
+        id: matter.id,
+        projectId: matter.projectId,
+        projectCode: code,
+        project: label,
+        number: matter.number,
+        description: claimDescription(
+          matter.subject,
+          matter.remarks,
+          matter.number,
+        ),
+        claimed: (matter.currentClaimedAmount ?? 0n).toString(),
+        approved: approved.toString(),
+        rejected: (matter.rejectedAmount ?? 0n).toString(),
+        received: received.toString(),
+        balance: nonNegativeBalance(approved, received).toString(),
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.project.localeCompare(b.project) ||
+        a.number.localeCompare(b.number, undefined, { numeric: true }),
+    );
+}
+
+/** Filtered individual claim detail for the focused XLSX export route. */
+export async function getProjectSummaryClaims(
+  user: CurrentUser,
+  filters: DashboardFilters = EMPTY_DASHBOARD_FILTERS,
+): Promise<ProjectSummaryClaim[]> {
+  // Defense in depth: callers still gate on `canViewDashboard`, but a future
+  // caller that forgets must not receive any scoped claim rows.
+  if (!canViewDashboard(user)) return [];
+
+  const db = await getDb();
+  const matters = await db.matter.findMany({
+    where: matterWhere(user, filters),
+    select: {
+      id: true,
+      number: true,
+      subject: true,
+      remarks: true,
+      projectId: true,
+      currentClaimedAmount: true,
+      approvedAmount: true,
+      rejectedAmount: true,
+      settledAmount: true,
+    },
+  });
+  const projectIds = [...new Set(matters.map((matter) => matter.projectId))];
+  const projects =
+    projectIds.length === 0
+      ? []
+      : await db.project.findMany({
+          where: { id: { in: projectIds } },
+          select: { id: true, code: true, name: true },
+        });
+  return buildProjectClaims(matters, projects);
 }
 
 /** Single-query dashboard aggregation; every matter query carries scopeWhere. */
@@ -732,8 +982,6 @@ export async function getDashboardData(
     projectOptions,
     claimTypeOptions,
     partyOptions,
-    ownerOptions,
-    hoHandlerOptions,
   ] = await Promise.all([
     db.matter.aggregate({
       where,
@@ -758,12 +1006,18 @@ export async function getDashboardData(
     db.matter.findMany({
       where,
       select: {
+        id: true,
+        number: true,
+        subject: true,
+        remarks: true,
         createdAt: true,
         closedAt: true,
         currentClaimedAmount: true,
         projectId: true,
         statusId: true,
         approvedAmount: true,
+        rejectedAmount: true,
+        settledAmount: true,
       },
     }),
     db.matter.groupBy({
@@ -830,16 +1084,6 @@ export async function getDashboardData(
       where: scope,
       _count: { _all: true },
     }),
-    db.matter.groupBy({
-      by: ["ownerUserId"],
-      where: scope,
-      _count: { _all: true },
-    }),
-    db.matter.groupBy({
-      by: ["hoHandlerUserId"],
-      where: scope,
-      _count: { _all: true },
-    }),
   ]);
 
   const uniqueIds = (ids: (string | null)[]): string[] => [
@@ -868,8 +1112,6 @@ export async function getDashboardData(
   const userIds = uniqueIds([
     ...ownerGroups.map((group) => group.ownerUserId),
     ...hoHandlerGroups.map((group) => group.hoHandlerUserId),
-    ...ownerOptions.map((group) => group.ownerUserId),
-    ...hoHandlerOptions.map((group) => group.hoHandlerUserId),
   ]);
 
   const [statuses, entities, projects, claimTypes, parties, users] =
@@ -968,6 +1210,8 @@ export async function getDashboardData(
     entities.map((entity) => [entity.id, entity.name]),
   );
   const projectInfo = new Map(projects.map((project) => [project.id, project]));
+  const projectSummary = buildProjectSummary(datedMatters, projects);
+  const projectClaims = buildProjectClaims(datedMatters, projects);
   const claimTypeName = new Map(
     claimTypes.map((claimType) => [claimType.id, claimType.name]),
   );
@@ -1171,12 +1415,6 @@ export async function getDashboardData(
         count: group._count._all,
       }))
       .sort(byCountDesc),
-    owner: ownerOptions
-      .map((group) => workloadItem(group.ownerUserId, group._count._all))
-      .sort(byCountDesc),
-    hoHandler: hoHandlerOptions
-      .map((group) => workloadItem(group.hoHandlerUserId, group._count._all))
-      .sort(byCountDesc),
   };
 
   return {
@@ -1195,6 +1433,8 @@ export async function getDashboardData(
       settled: settled.toString(),
       outstanding: outstanding.toString(),
     },
+    projectSummary,
+    projectClaims,
     ageingBuckets,
     distributions,
     workload,

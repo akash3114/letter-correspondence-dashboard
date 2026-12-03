@@ -95,13 +95,58 @@ function worksheetXml(
   return `${XML_DECLARATION}<worksheet xmlns="${SPREADSHEET_NS}"><dimension ref="A1:${lastColumn}${rows.length + 1}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData><row r="1">${header}</row>${body}</sheetData></worksheet>`;
 }
 
-const CONTENT_TYPES_XML = `${XML_DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`;
+function contentTypesXml(sheetCount: number): string {
+  const sheets = Array.from(
+    { length: sheetCount },
+    (_, index) =>
+      `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+  ).join("");
+  return `${XML_DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets}<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`;
+}
 
 const ROOT_RELS_XML = `${XML_DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RELATIONSHIP_NS}/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="${RELATIONSHIP_NS}/extended-properties" Target="docProps/app.xml"/></Relationships>`;
 
-const WORKBOOK_XML = `${XML_DECLARATION}<workbook xmlns="${SPREADSHEET_NS}" xmlns:r="${RELATIONSHIP_NS}"><sheets><sheet name="Register" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+function sheetName(value: string): string {
+  const cleaned = value
+    .replace(/[:\\/?*[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 31);
+  return cleaned || "Sheet1";
+}
 
-const WORKBOOK_RELS_XML = `${XML_DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RELATIONSHIP_NS}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`;
+/** Excel sheet names are case-insensitive and capped at 31 characters. */
+function uniqueSheetName(value: string, used: Set<string>, index: number) {
+  const base = sheetName(value || `Sheet${index + 1}`);
+  let candidate = base;
+  let suffix = 2;
+  while (used.has(candidate.toLowerCase())) {
+    const tag = ` (${suffix})`;
+    candidate = `${base.slice(0, 31 - tag.length).trimEnd()}${tag}`;
+    suffix += 1;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function workbookXml(names: string[]): string {
+  const sheets = names
+    .map(
+      (name, index) =>
+        `<sheet name="${escapeXml(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
+    )
+    .join("");
+  return `${XML_DECLARATION}<workbook xmlns="${SPREADSHEET_NS}" xmlns:r="${RELATIONSHIP_NS}"><sheets>${sheets}</sheets></workbook>`;
+}
+
+function workbookRelsXml(sheetCount: number): string {
+  const relationships = Array.from(
+    { length: sheetCount },
+    (_, index) =>
+      `<Relationship Id="rId${index + 1}" Type="${RELATIONSHIP_NS}/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`,
+  ).join("");
+  return `${XML_DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationships}</Relationships>`;
+}
 
 const APP_XML = `${XML_DECLARATION}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Letter Correspondence Dashboard</Application></Properties>`;
 
@@ -174,31 +219,59 @@ function writeZip(entries: ZipEntry[]): Buffer {
   return Buffer.concat([...localParts, ...centralParts, end]);
 }
 
+export type XlsxSheet = {
+  name: string;
+  rows: Array<Record<string, string>>;
+  columns: Array<{ header: string; key: string }>;
+};
+
 /**
- * Builds a valid .xlsx package using only Node.js built-ins. Cells are inline
- * strings so no sharedStrings part is required.
+ * Builds a valid multi-sheet .xlsx package using only Node.js built-ins. Cells
+ * are inline strings so no sharedStrings part is required.
  */
-export function buildRegisterXlsx(
-  rows: Array<Record<string, string>>,
-  columns: Array<{ header: string; key: string }>,
-): Uint8Array {
+export function buildXlsxWorkbook(sheets: readonly XlsxSheet[]): Uint8Array {
+  if (sheets.length === 0) {
+    throw new RangeError("At least one worksheet is required.");
+  }
+
+  const used = new Set<string>();
+  const names = sheets.map((sheet, index) =>
+    uniqueSheetName(sheet.name, used, index),
+  );
   const entries: ZipEntry[] = [
     {
       name: "[Content_Types].xml",
-      data: Buffer.from(CONTENT_TYPES_XML, "utf8"),
+      data: Buffer.from(contentTypesXml(sheets.length), "utf8"),
     },
     { name: "_rels/.rels", data: Buffer.from(ROOT_RELS_XML, "utf8") },
-    { name: "xl/workbook.xml", data: Buffer.from(WORKBOOK_XML, "utf8") },
+    {
+      name: "xl/workbook.xml",
+      data: Buffer.from(workbookXml(names), "utf8"),
+    },
     {
       name: "xl/_rels/workbook.xml.rels",
-      data: Buffer.from(WORKBOOK_RELS_XML, "utf8"),
+      data: Buffer.from(workbookRelsXml(sheets.length), "utf8"),
     },
-    {
-      name: "xl/worksheets/sheet1.xml",
-      data: Buffer.from(worksheetXml(rows, columns), "utf8"),
-    },
+    ...sheets.map((sheet, index) => ({
+      name: `xl/worksheets/sheet${index + 1}.xml`,
+      data: Buffer.from(worksheetXml(sheet.rows, sheet.columns), "utf8"),
+    })),
     { name: "docProps/app.xml", data: Buffer.from(APP_XML, "utf8") },
   ];
 
   return new Uint8Array(writeZip(entries));
+}
+
+/**
+ * Single-sheet convenience wrapper used by the register export. Kept separate
+ * so its existing call sites and sheet-name option stay unchanged.
+ */
+export function buildRegisterXlsx(
+  rows: Array<Record<string, string>>,
+  columns: Array<{ header: string; key: string }>,
+  options: { sheetName?: string } = {},
+): Uint8Array {
+  return buildXlsxWorkbook([
+    { name: options.sheetName ?? "Register", rows, columns },
+  ]);
 }

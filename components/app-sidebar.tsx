@@ -49,7 +49,7 @@ const navigationGroups: { label: string; items: NavigationItem[] }[] = [
 const NAV_ID = "app-sidebar-navigation";
 
 const focusClasses =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
 
 /**
  * Persistent navigation rail. It is expanded by default so every destination is
@@ -85,22 +85,26 @@ export function AppSidebar({
   return (
     <aside
       className={cn(
-        "border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:shrink-0 lg:flex-col lg:items-center lg:border-r lg:border-b-0",
-        expanded ? "lg:w-44" : "lg:w-14",
+        "border-line bg-surface border-b lg:sticky lg:top-0 lg:flex lg:h-screen lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0",
+        expanded ? "lg:w-60" : "lg:w-16",
       )}
     >
       <Link
         aria-label="Claims dashboard home"
-        className="flex h-10 items-center gap-2 px-3 lg:h-12 lg:w-full lg:justify-center lg:px-0"
+        className={cn(
+          "flex h-14 items-center gap-3 rounded-lg px-4 lg:h-16",
+          expanded ? "lg:px-4" : "lg:justify-center lg:px-0",
+          focusClasses,
+        )}
         href="/"
         title="Claims dashboard home"
       >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-sm shadow-teal-900/15 lg:size-8">
-          <BookOpen aria-hidden="true" size={17} strokeWidth={2} />
+        <span className="bg-brand shadow-brand/20 flex size-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm lg:size-10">
+          <BookOpen aria-hidden="true" size={19} strokeWidth={2} />
         </span>
         <span
           className={cn(
-            "truncate text-xs font-bold tracking-tight text-slate-950",
+            "text-ink truncate text-sm font-bold tracking-tight",
             expanded ? "lg:min-w-0" : "lg:sr-only",
           )}
         >
@@ -112,21 +116,21 @@ export function AppSidebar({
         aria-controls={NAV_ID}
         aria-expanded={expanded}
         className={cn(
-          "mx-1.5 hidden min-h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-950 lg:flex lg:w-10 lg:justify-center lg:px-0",
-          expanded && "lg:w-full lg:justify-start",
+          "border-line text-muted-ink hover:bg-canvas hover:text-ink mx-2 mt-1 hidden min-h-9 items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold transition hover:border-stone-300 lg:flex lg:w-12 lg:justify-center lg:px-0",
+          expanded && "lg:w-auto lg:justify-start lg:px-3",
           focusClasses,
         )}
         onClick={toggle}
         title={toggleLabel}
         type="button"
       >
-        <CollapseIcon aria-hidden="true" size={15} />
+        <CollapseIcon aria-hidden="true" size={16} />
         <span className={cn(!expanded && "lg:sr-only")}>{toggleLabel}</span>
       </button>
 
       <nav
         aria-label="Main navigation"
-        className="flex gap-0.5 overflow-x-auto px-1.5 py-1.5 lg:flex-1 lg:flex-col lg:items-stretch lg:gap-1 lg:overflow-y-auto lg:px-1.5 lg:py-2"
+        className="flex gap-1 overflow-x-auto px-2 py-2 lg:flex-1 lg:flex-col lg:items-stretch lg:gap-0.5 lg:overflow-y-auto lg:px-2 lg:py-3"
         id={NAV_ID}
       >
         <Suspense fallback={<NavigationSkeleton />}>
@@ -139,13 +143,26 @@ export function AppSidebar({
         </Suspense>
       </nav>
 
-      <div className="hidden border-t border-slate-100 p-2 lg:block">
-        <span
-          aria-label="Setup phase"
-          className="mx-auto block size-2 rounded-full bg-amber-400"
-          role="img"
-          title="Setup phase"
-        />
+      <div className="border-line hidden border-t p-3 lg:block">
+        <div
+          className={cn(
+            "bg-canvas flex items-center gap-2 rounded-lg px-2.5 py-2",
+            !expanded && "justify-center px-0",
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="size-2 shrink-0 rounded-full bg-amber-500"
+          />
+          <span
+            className={cn(
+              "text-muted-ink text-xs font-medium",
+              !expanded && "lg:sr-only",
+            )}
+          >
+            Setup phase
+          </span>
+        </div>
       </div>
     </aside>
   );
@@ -172,8 +189,18 @@ function ActiveNavigation({
   };
 
   return navigationGroups.map((group) => (
-    <div className="flex shrink-0 gap-0.5 lg:flex-col" key={group.label}>
-      <p className="sr-only">{group.label}</p>
+    <div
+      className="flex shrink-0 gap-1 lg:flex-col lg:gap-0.5"
+      key={group.label}
+    >
+      <p
+        className={cn(
+          "hidden px-2 pt-3 pb-1 text-[11px] font-semibold text-stone-500 lg:block",
+          !expanded && "lg:sr-only",
+        )}
+      >
+        {group.label}
+      </p>
       {group.items
         .filter(({ href }) => gateFor(href))
         .map(({ href, icon: Icon, label }) => {
@@ -191,27 +218,21 @@ function ActiveNavigation({
               aria-current={isActive ? "page" : undefined}
               aria-label={label}
               className={cn(
-                "relative flex h-9 items-center gap-2 rounded-lg px-2 text-[11px] font-medium transition-colors lg:h-10 lg:w-10 lg:justify-center lg:px-0",
-                expanded && "lg:w-full lg:justify-start lg:px-2",
+                "relative flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors lg:w-12 lg:justify-center lg:px-0",
+                expanded && "lg:w-auto lg:justify-start lg:px-3",
                 isActive
-                  ? "bg-teal-50 text-teal-800"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-950",
+                  ? "bg-brand shadow-brand/20 text-white shadow-sm"
+                  : "text-muted-ink hover:bg-canvas hover:text-ink",
                 focusClasses,
               )}
               href={href}
               key={href}
               title={label}
             >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1.5 bottom-1.5 left-0 hidden w-0.5 rounded-r bg-teal-700 lg:block"
-                />
-              )}
               <Icon
                 aria-hidden="true"
-                className={isActive ? "text-teal-700" : "text-slate-500"}
-                size={18}
+                className={isActive ? "text-white" : "text-stone-500"}
+                size={19}
                 strokeWidth={isActive ? 2.1 : 1.8}
               />
               <span
@@ -234,7 +255,7 @@ function NavigationSkeleton() {
     <div aria-hidden="true" className="flex gap-1 lg:flex-col lg:gap-2">
       {[0, 1, 2, 3].map((item) => (
         <div
-          className="h-9 w-16 shrink-0 animate-pulse rounded-lg bg-slate-100 lg:h-10 lg:w-10"
+          className="h-10 w-20 shrink-0 animate-pulse rounded-lg bg-stone-100 lg:h-10 lg:w-12"
           key={item}
         />
       ))}

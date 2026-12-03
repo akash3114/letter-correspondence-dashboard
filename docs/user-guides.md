@@ -19,28 +19,31 @@ assigned entity / project / claim-type scope.
 
 ### Dashboard controls
 
-- **Primary board:** five compact KPI tiles and exactly four charts. The KPI
-  row shows Total, Open, Closed, Outstanding Exposure, and Aged 30+ claims.
-  The 2x2 chart grid contains an entity (SPV) bar chart, a claim-type donut
-  showing the share of claimed amount, ageing vertical bars, and project-wise
-  grouped vertical bars (approved vs closed). Each chart keeps a
-  screen-reader-only data table and native titles; there are no visible detail
-  tables beneath the charts.
-- **Project-wise claims:** each project gets a grouped vertical bar pair —
-  teal for claims with a recorded approved amount, amber for claims in a
-  closed-status category (a closed claim may also be approved). Projects with
-  neither are omitted, exact counts sit above the bars, and the compact legend
-  above the chart names both series. On narrow screens the groups wrap into
-  additional rows rather than shrinking labels or scrolling horizontally; the
-  project code under each group links to the register filtered to that project.
-- **Filters:** every approved filter is a directly visible multi-select
-  dropdown — entity, project, claim type, status, party, owner and HO handler —
-  alongside free-text search and explicit created-from/created-to dates. There
-  is no "Advanced" or "More filters" disclosure.
-- **Ageing:** the aged KPI and ageing bars use the fixed 30-day default. A claim
-  counts as aged when its whole ageing bucket is at least that old, so `31-60`,
-  `61-90` and `over 90` count at 30 days while `16-30` does not. The dashboard
-  no longer exposes a threshold control.
+- **Primary board:** exactly four financial KPI cards across the full content
+  width: **Total claimed** (the claimed amount), **Approved claim** (the
+  approved amount), **Received amount** (the settled amount), and **Balance
+  claim** (approved minus received, never shown below zero). Below them, one
+  combined panel ranks entities (SPV) beside a claim-type donut and compact
+  legend, and a project panel ranks projects with approved and closed counts.
+  The ageing comparison sits last as a full-width compact row list. Each view
+  keeps a screen-reader-only data table and native titles; there are no visible
+  detail tables beneath the charts.
+- **Project-wise claims:** projects are ranked by combined approved and closed
+  activity in a compact list. Teal marks claims with a recorded approved
+  amount and amber marks claims in a closed-status category (a closed claim may
+  also be approved). The first six projects are shown; **Show all** reveals the
+  rest. Every project row links to the register filtered to that project, and
+  the full list remains in the screen-reader table.
+- **Filters:** use the **Filters** button beside the dashboard title to open a
+  compact drawer. It shows an active-filter count and a clear action, and holds
+  the same URL-backed multi-selects — entity, project, claim type, status and
+  party — plus free-text search and created-from/created-to dates. Closing the
+  drawer reserves no page column; the charts keep the full width.
+- **Ageing:** the compact bucket rows use the fixed 30-day default to mark a
+  bucket as aged. A claim counts as aged when its whole ageing bucket is at
+  least that old, so `31-60`, `61-90` and `over 90` count at 30 days while
+  `16-30` does not. Each row shows the bucket, claim count and claimed amount.
+  The dashboard no longer exposes a threshold control.
 
 ## SUPER_ADMIN
 

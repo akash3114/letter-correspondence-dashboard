@@ -196,6 +196,10 @@ describe("getDashboardData", () => {
         }
         return [
           {
+            id: "m1",
+            number: "NH48/001",
+            subject: "Bridge repair",
+            remarks: null,
             createdAt: new Date("2026-11-10T10:00:00Z"),
             closedAt: new Date("2026-11-20T10:00:00Z"),
             currentClaimedAmount: 100n,
@@ -204,6 +208,10 @@ describe("getDashboardData", () => {
             approvedAmount: 100n,
           },
           {
+            id: "m2",
+            number: "NH48/002",
+            subject: "",
+            remarks: "Drainage clearing",
             createdAt: new Date("2026-04-05T10:00:00Z"),
             closedAt: null,
             currentClaimedAmount: 50n,
@@ -212,6 +220,10 @@ describe("getDashboardData", () => {
             approvedAmount: 0n,
           },
           {
+            id: "m3",
+            number: "NH48/003",
+            subject: "   ",
+            remarks: "",
             createdAt: new Date("2025-12-01T10:00:00Z"),
             closedAt: new Date("2025-12-15T10:00:00Z"),
             currentClaimedAmount: 10n,
@@ -327,6 +339,25 @@ describe("getDashboardData", () => {
         closed: 2,
       },
     ]);
+    expect(data.projectSummary).toEqual([
+      {
+        id: "p1",
+        code: "NH48",
+        label: "NH48 — Delhi – Mumbai",
+        claims: 3,
+        claimed: "160",
+        approved: "110",
+        rejected: "0",
+        received: "0",
+        balance: "110",
+      },
+    ]);
+    expect(data.projectClaims.map((claim) => claim.description)).toEqual([
+      "Bridge repair",
+      "Drainage clearing",
+      "Claim NH48/003",
+    ]);
+    expect(data.projectClaims[0]?.project).toBe("NH48 — Delhi – Mumbai");
     expect(data.distributions.party[0]?.label).toBe("Contractor A");
     expect(data.distributions.party[0]?.amount).toBe("150");
     expect(data.workload.owner.map((item) => item.label)).toEqual([
@@ -408,6 +439,10 @@ describe("getDashboardData", () => {
         if ("ageingStartDate" in select) return [];
         return [
           {
+            id: "m1",
+            number: "P1/001",
+            subject: "Claim one",
+            remarks: null,
             createdAt: new Date("2026-11-01T10:00:00Z"),
             closedAt: new Date("2026-11-10T10:00:00Z"),
             currentClaimedAmount: 10n,
@@ -416,6 +451,10 @@ describe("getDashboardData", () => {
             approvedAmount: 10n,
           },
           {
+            id: "m2",
+            number: "P2/001",
+            subject: "Claim two",
+            remarks: null,
             createdAt: new Date("2026-11-02T10:00:00Z"),
             closedAt: null,
             currentClaimedAmount: 10n,
@@ -424,6 +463,10 @@ describe("getDashboardData", () => {
             approvedAmount: 10n,
           },
           {
+            id: "m3",
+            number: "P3/001",
+            subject: "Claim three",
+            remarks: null,
             createdAt: new Date("2026-11-03T10:00:00Z"),
             closedAt: new Date("2026-11-11T10:00:00Z"),
             currentClaimedAmount: 10n,
@@ -432,6 +475,10 @@ describe("getDashboardData", () => {
             approvedAmount: 0n,
           },
           {
+            id: "m4",
+            number: "P4/001",
+            subject: "Claim four",
+            remarks: null,
             createdAt: new Date("2026-11-04T10:00:00Z"),
             closedAt: null,
             currentClaimedAmount: 10n,
@@ -482,5 +529,20 @@ describe("getDashboardData", () => {
     expect(
       data.distributions.projectStatus.some((item) => item.id === "p4"),
     ).toBe(false);
+    // The project summary is financial, so it keeps every project with claims,
+    // including the one that has no approved/closed activity to chart.
+    expect(
+      data.projectSummary.map((item) => ({
+        code: item.code,
+        claims: item.claims,
+        approved: item.approved,
+        balance: item.balance,
+      })),
+    ).toEqual([
+      { code: "P1", claims: 1, approved: "10", balance: "10" },
+      { code: "P2", claims: 1, approved: "10", balance: "10" },
+      { code: "P3", claims: 1, approved: "0", balance: "0" },
+      { code: "P4", claims: 1, approved: "0", balance: "0" },
+    ]);
   });
 });

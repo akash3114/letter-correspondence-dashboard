@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { AppSidebar } from "@/components/app-sidebar";
+import { WorkspaceBreadcrumb } from "@/components/workspace-breadcrumb";
 import { requireUser } from "@/lib/auth";
 import { canAny, canManageUsers, canViewDashboard } from "@/lib/authz";
 import { logoutAction } from "@/lib/auth/actions";
@@ -30,12 +31,23 @@ async function Workspace({ children }: { children: ReactNode }) {
   const sidebarExpanded =
     parseSidebarState((await cookies()).get(SIDEBAR_STATE_COOKIE)?.value) ===
     "expanded";
+  const initials = user.displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
 
   return (
-    // Compact console shell: the rail is persistent, and the remaining chrome
-    // is deliberately short so analytics start near the top of the viewport.
-    // Pages own their internal density.
-    <div className="min-h-screen bg-[#f4f6f9] lg:flex">
+    // The rail is persistent; the top bar carries identity and session actions
+    // while pages own their internal hierarchy and density.
+    <div className="bg-canvas min-h-screen lg:flex">
+      <a
+        className="bg-brand focus:outline-brand-strong sr-only z-50 rounded-lg px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:outline-2 focus:outline-offset-2"
+        href="#main-content"
+      >
+        Skip to content
+      </a>
       <AppSidebar
         canManageUsers={canManageUsers(user)}
         canViewAudit={canAny(user, "view_audit")}
@@ -43,24 +55,27 @@ async function Workspace({ children }: { children: ReactNode }) {
         sidebarExpanded={sidebarExpanded}
       />
       <div className="min-w-0 flex-1">
-        <header className="border-b border-slate-200/80 bg-white">
-          <div className="mx-auto flex h-10 max-w-[1600px] items-center justify-between gap-3 px-3 sm:px-4">
-            <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
-              <span className="font-medium text-slate-500">Workspace</span>
-              <span aria-hidden="true" className="text-slate-300">
-                /
+        <header className="border-line bg-surface border-b">
+          <div className="mx-auto flex h-16 max-w-[1500px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <WorkspaceBreadcrumb />
+            <div className="flex shrink-0 items-center gap-2.5">
+              <span className="border-line bg-canvas text-muted-ink hidden max-w-36 truncate rounded-full border px-2.5 py-1 text-xs font-medium md:inline">
+                {user.role.name}
               </span>
-              <span className="truncate font-semibold text-slate-900">
-                Claims dashboard
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <span className="hidden text-[11px] font-medium text-slate-700 sm:inline">
-                {user.displayName}
+              <span className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="bg-brand-soft text-brand-strong flex size-8 items-center justify-center rounded-full text-xs font-bold"
+                >
+                  {initials || "U"}
+                </span>
+                <span className="text-ink hidden max-w-40 truncate text-sm font-semibold sm:inline">
+                  {user.displayName}
+                </span>
               </span>
               <form action={logoutAction}>
                 <button
-                  className="inline-flex h-7 items-center rounded-md border border-slate-300 px-2 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                  className="border-line bg-surface text-ink focus-visible:outline-brand inline-flex h-9 items-center rounded-lg border px-3 text-xs font-semibold transition hover:border-stone-300 hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2"
                   type="submit"
                 >
                   Sign out
@@ -69,7 +84,10 @@ async function Workspace({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[1600px] min-w-0 px-3 py-3 sm:px-4">
+        <main
+          className="mx-auto w-full max-w-[1500px] min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
+          id="main-content"
+        >
           {children}
         </main>
       </div>

@@ -55,20 +55,28 @@ describe("visible terminology", () => {
     expect(guide).toContain("**Claims** destination (`/dashboard`)");
     expect(guide).toContain("Attachments tab");
   });
+
+  it("documents the four financial KPI measures", () => {
+    const guide = source("docs/user-guides.md").replace(/\s+/g, " ");
+    for (const label of [
+      "Total claimed",
+      "Approved claim",
+      "Received amount",
+      "Balance claim",
+    ]) {
+      expect(guide).toContain(label);
+    }
+    expect(guide).not.toContain("five KPI");
+    expect(guide).not.toContain("Outstanding Exposure");
+  });
 });
 
 describe("non-sticky dashboard chrome", () => {
-  it("keeps the dashboard toolbar and filter rail static", () => {
-    for (const file of [
-      "app/(workspace)/dashboard/page.tsx",
-      "components/dashboard/dashboard-filters.tsx",
-    ]) {
-      const text = source(file);
-      // The word appears only in an explanatory comment, never in a class.
-      expect(text).not.toMatch(/className="[^"]*\bsticky\b/);
-      expect(text).not.toMatch(/className="[^"]*\bfixed\b/);
-      expect(text).not.toMatch(/sticky top|fixed top/);
-    }
+  it("keeps the dashboard page toolbar static", () => {
+    const text = source("app/(workspace)/dashboard/page.tsx");
+    expect(text).not.toMatch(/className="[^"]*\bsticky\b/);
+    expect(text).not.toMatch(/className="[^"]*\bfixed\b/);
+    expect(text).not.toMatch(/sticky top|fixed top/);
   });
 
   it("allows only the application sidebar to stay sticky on wide screens", () => {
@@ -76,7 +84,7 @@ describe("non-sticky dashboard chrome", () => {
     expect(sidebar).toContain("lg:sticky lg:top-0");
   });
 
-  it("keeps an accessible native GET filter form and always-visible rail", () => {
+  it("keeps an accessible native GET filter form in an on-demand drawer", () => {
     const form = source("components/dashboard/dashboard-filters.tsx");
     const dashboard = source("app/(workspace)/dashboard/page.tsx");
     expect(form).toContain('action="/dashboard"');
@@ -85,13 +93,14 @@ describe("non-sticky dashboard chrome", () => {
     expect(form).toContain('type="checkbox"');
     expect(form).toContain("Remove filter: ${label}");
     expect(form).not.toContain("key={searchParams.toString()}");
-    // The rail is visible at every width so no approved filter sits behind an
-    // "Advanced" disclosure.
-    expect(dashboard).toContain('aria-label="Dashboard filters"');
-    expect(dashboard).toContain(
-      "lg:grid-cols-[minmax(11rem,12rem)_minmax(0,1fr)]",
-    );
-    expect(dashboard).not.toContain("lg:hidden");
+    // Filters are reachable on demand; the page reserves no filter rail.
+    expect(dashboard).toContain("<DashboardFilters");
+    expect(dashboard).not.toContain("lg:grid-cols-[minmax(11rem,13rem)");
+    expect(form).toContain('aria-haspopup="dialog"');
+    expect(form).toContain("aria-controls={filterPanelId}");
+    expect(form).toContain("<dialog");
+    // The drawer is the one intentional fixed overlay on this page.
+    expect(form).toContain("fixed");
     expect(form).toContain("<summary");
     expect(dashboard).toContain('role="img"');
   });
