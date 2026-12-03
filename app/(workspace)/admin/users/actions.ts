@@ -21,6 +21,13 @@ function rawField(formData: FormData, key: string) {
   return typeof value === "string" ? value : "";
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string) {
+  return UUID_PATTERN.test(value);
+}
+
 function selectedActions(formData: FormData): Action[] {
   const values = formData
     .getAll("actions")
@@ -128,6 +135,8 @@ export async function updateUserAction(
   const { db } = await import("@/lib/db");
   const userId = field(formData, "userId");
   const roleId = field(formData, "roleId");
+  const customRoleId = field(formData, "customRoleId") || null;
+  const departmentId = field(formData, "departmentId") || null;
   const isActive = formData.get("isActive") === "on";
 
   return submit(() =>
@@ -139,6 +148,15 @@ export async function updateUserAction(
         WHERE "Role"."key" = 'SUPER_ADMIN' AND "User"."isActive" = TRUE
         FOR UPDATE OF "User"
       `;
+      if (!isUuid(userId)) throw new UserFacingError("Select a user.");
+      if (!isUuid(roleId)) throw new UserFacingError("Select a system role.");
+      if (customRoleId && !isUuid(customRoleId)) {
+        throw new UserFacingError("Select an existing custom role.");
+      }
+      if (departmentId && !isUuid(departmentId)) {
+        throw new UserFacingError("Select an existing department.");
+      }
+
       const [target, nextRole] = await Promise.all([
         tx.user.findUniqueOrThrow({
           where: { id: userId },
@@ -146,6 +164,24 @@ export async function updateUserAction(
         }),
         tx.role.findUniqueOrThrow({ where: { id: roleId } }),
       ]);
+      if (customRoleId) {
+        const customRole = await tx.customRole.findUnique({
+          where: { id: customRoleId },
+          select: { id: true },
+        });
+        if (!customRole) {
+          throw new UserFacingError("Select an existing custom role.");
+        }
+      }
+      if (departmentId) {
+        const department = await tx.department.findUnique({
+          where: { id: departmentId },
+          select: { id: true },
+        });
+        if (!department) {
+          throw new UserFacingError("Select an existing department.");
+        }
+      }
 
       const removesActiveAdmin =
         target.isActive &&
@@ -168,7 +204,7 @@ export async function updateUserAction(
 
       await tx.user.update({
         where: { id: target.id },
-        data: { roleId: nextRole.id, isActive },
+        data: { roleId: nextRole.id, isActive, customRoleId, departmentId },
       });
       if (!isActive) {
         await tx.session.deleteMany({ where: { userId: target.id } });
@@ -186,6 +222,22 @@ export async function updateUserAction(
           role: nextRole.key,
           isActive,
           ...(isActive ? {} : { activeSessionsRevoked: true }),
+        },
+      });
+      await logAudit(tx, {
+        userId: actor.id,
+        action: "user.context_updated",
+        entityType: "User",
+        entityId: target.id,
+        before: {
+          id: target.id,
+          customRoleId: target.customRoleId,
+          departmentId: target.departmentId,
+        },
+        after: {
+          id: target.id,
+          customRoleId,
+          departmentId,
         },
       });
     }),

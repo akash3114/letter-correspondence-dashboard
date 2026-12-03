@@ -1,360 +1,68 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { RoleKey } from "@/generated/prisma/client";
-import { requireUser } from "@/lib/auth";
-import { ACTIONS, canManageUsers } from "@/lib/authz";
-import { AccessPreview } from "./access-preview";
+import { PageHeader } from "@/components/page-header";
 import {
-  createScopeGrantAction,
-  createUserAction,
-  deleteScopeGrantAction,
-  resetUserPasswordAction,
-  updateRolePermissionsAction,
-  updateUserAction,
-} from "./actions";
-import { ActionForm, ScopeGrantForm } from "./forms";
+  adminUsersHref,
+  parseAdminTab,
+  type AdminSearchParams,
+} from "@/lib/admin-access";
+import { requireUser } from "@/lib/auth";
+import { canManageUsers } from "@/lib/authz";
+import { PeopleSection } from "./people-section";
+import { RolesSection } from "./roles-section";
 
 export const instant = false;
 
-const roleLabels: Record<RoleKey, string> = {
-  SUPER_ADMIN: "Super Admin",
-  HO_USER: "HO User",
-  PROJECT_MANAGER: "Project Manager",
-};
-
-function Field({
-  label,
-  name,
-  type = "text",
-  required = false,
-  minLength,
-  pattern,
-  title,
+export default async function UsersPage({
+  searchParams,
 }: {
-  label: string;
-  name: string;
-  type?: string;
-  required?: boolean;
-  minLength?: number;
-  pattern?: string;
-  title?: string;
+  searchParams: Promise<AdminSearchParams>;
 }) {
-  return (
-    <label className="grid gap-1.5 text-sm">
-      <span className="font-medium">{label}</span>
-      <input
-        className="bg-background rounded-md border px-3 py-2"
-        minLength={minLength}
-        name={name}
-        pattern={pattern}
-        required={required}
-        title={title}
-        type={type}
-      />
-    </label>
-  );
-}
-
-export default async function UsersPage() {
   const actor = await requireUser();
   if (!canManageUsers(actor)) notFound();
 
-  const { db } = await import("@/lib/db");
-  const [users, roles, entities, projects, claimTypes] = await Promise.all([
-    db.user.findMany({
-      orderBy: { username: "asc" },
-      select: {
-        id: true,
-        username: true,
-        displayName: true,
-        email: true,
-        isActive: true,
-        mustChangePassword: true,
-        role: {
-          select: {
-            id: true,
-            key: true,
-            permissions: { select: { action: true } },
-          },
-        },
-        scopeGrants: {
-          orderBy: { id: "asc" },
-          select: {
-            id: true,
-            effect: true,
-            entityId: true,
-            projectId: true,
-            claimTypeId: true,
-            actions: true,
-          },
-        },
-      },
-    }),
-    db.role.findMany({
-      orderBy: { key: "asc" },
-      include: { permissions: { orderBy: { action: "asc" } } },
-    }),
-    db.entity.findMany({
-      orderBy: { code: "asc" },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        isActive: true,
-      },
-    }),
-    db.project.findMany({
-      orderBy: { code: "asc" },
-      select: {
-        id: true,
-        entityId: true,
-        code: true,
-        name: true,
-        isActive: true,
-      },
-    }),
-    db.claimType.findMany({
-      orderBy: { code: "asc" },
-      select: { id: true, code: true, name: true, isActive: true },
-    }),
-  ]);
+  const tab = parseAdminTab((await searchParams).tab);
 
   return (
-    <div className="space-y-10">
-      <header className="space-y-2">
-        <p className="text-muted-foreground text-sm font-medium">
-          Administration
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">User access</h1>
-        <p className="text-muted-foreground max-w-3xl text-sm leading-6">
-          Create accounts, assign roles, and configure action permissions and
-          scope grants. Temporary passwords must be changed on first sign-in.
-        </p>
-      </header>
+    <div className="mx-auto max-w-6xl space-y-6">
+      <PageHeader
+        eyebrow="Administration"
+        title="Users & access"
+        description="Create accounts, assign roles, and configure action permissions and scope grants. Temporary passwords must be changed on first sign-in."
+      />
 
-      <section className="space-y-4 rounded-lg border p-5">
-        <h2 className="text-lg font-semibold">Create user</h2>
-        <ActionForm
-          action={createUserAction}
-          className="grid gap-4 md:grid-cols-2"
-          submitLabel="Create account"
-          submitWrapperClassName="flex items-end"
-        >
-          <Field
-            label="Username"
-            name="username"
-            pattern="[A-Za-z0-9._\-]{3,64}"
-            required
-            title="3–64 characters: letters, numbers, . _ -"
-          />
-          <Field label="Display name" name="displayName" required />
-          <Field label="Email" name="email" type="email" />
-          <Field
-            label="Temporary password (12+ characters)"
-            minLength={12}
-            name="password"
-            type="password"
-            required
-          />
-          <label className="grid gap-1.5 text-sm">
-            <span className="font-medium">Role</span>
-            <select
-              className="bg-background rounded-md border px-3 py-2"
-              name="roleId"
-              required
+      <nav aria-label="User access views" className="border-b border-slate-200">
+        <ul className="flex flex-wrap gap-1">
+          <li>
+            <Link
+              aria-current={tab === "people" ? "page" : undefined}
+              className={`inline-flex h-10 items-center border-b-2 px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                tab === "people"
+                  ? "border-teal-700 text-teal-800"
+                  : "border-transparent text-slate-600 hover:text-slate-950"
+              }`}
+              href={adminUsersHref("people")}
             >
-              {roles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {roleLabels[role.key]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </ActionForm>
-      </section>
+              People
+            </Link>
+          </li>
+          <li>
+            <Link
+              aria-current={tab === "roles" ? "page" : undefined}
+              className={`inline-flex h-10 items-center border-b-2 px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                tab === "roles"
+                  ? "border-teal-700 text-teal-800"
+                  : "border-transparent text-slate-600 hover:text-slate-950"
+              }`}
+              href={adminUsersHref("roles")}
+            >
+              Roles &amp; departments
+            </Link>
+          </li>
+        </ul>
+      </nav>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold">Accounts</h2>
-        <div className="space-y-4">
-          {users.map((user) => (
-            <article className="space-y-4 rounded-lg border p-5" key={user.id}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold">{user.displayName}</h3>
-                  <p className="text-muted-foreground text-sm">
-                    {user.username}
-                    {user.email ? ` · ${user.email}` : ""}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 text-xs">
-                  <span className="bg-muted rounded-full px-2.5 py-1">
-                    {roleLabels[user.role.key]}
-                  </span>
-                  <span className="bg-muted rounded-full px-2.5 py-1">
-                    {user.isActive ? "Active" : "Inactive"}
-                  </span>
-                  {user.mustChangePassword ? (
-                    <span className="bg-muted rounded-full px-2.5 py-1">
-                      Password change required
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="grid gap-4 lg:grid-cols-2">
-                <ActionForm
-                  action={updateUserAction}
-                  className="flex flex-wrap items-end gap-3"
-                  submitLabel="Save account"
-                >
-                  <input name="userId" type="hidden" value={user.id} />
-                  <label className="grid gap-1.5 text-sm">
-                    <span className="font-medium">Role</span>
-                    <select
-                      className="bg-background rounded-md border px-3 py-2"
-                      name="roleId"
-                      defaultValue={user.role.id}
-                    >
-                      {roles.map((role) => (
-                        <option key={role.id} value={role.id}>
-                          {roleLabels[role.key]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex items-center gap-2 pb-2 text-sm">
-                    <input
-                      defaultChecked={user.isActive}
-                      name="isActive"
-                      type="checkbox"
-                    />
-                    Active
-                  </label>
-                </ActionForm>
-
-                <ActionForm
-                  action={resetUserPasswordAction}
-                  className="flex flex-wrap items-end gap-3"
-                  submitLabel="Reset password"
-                >
-                  <input name="userId" type="hidden" value={user.id} />
-                  <div className="min-w-56 flex-1">
-                    <Field
-                      label="New temporary password"
-                      minLength={12}
-                      name="password"
-                      type="password"
-                      required
-                    />
-                  </div>
-                </ActionForm>
-              </div>
-
-              <details className="bg-muted/40 rounded-md p-4">
-                <summary className="cursor-pointer text-sm font-medium">
-                  Scope grants ({user.scopeGrants.length})
-                </summary>
-                <div className="mt-4 space-y-4">
-                  {user.scopeGrants.map((grant) => (
-                    <div
-                      className="flex flex-wrap items-center justify-between gap-3 border-b pb-3 text-sm"
-                      key={grant.id}
-                    >
-                      <p>
-                        <strong>{grant.effect}</strong>
-                        {" · "}
-                        {[
-                          entities.find((item) => item.id === grant.entityId)
-                            ?.code,
-                          projects.find((item) => item.id === grant.projectId)
-                            ?.code,
-                          claimTypes.find(
-                            (item) => item.id === grant.claimTypeId,
-                          )?.code,
-                        ]
-                          .filter(Boolean)
-                          .join(" / ") || "All scope"}
-                        {" · "}
-                        {grant.actions.join(", ")}
-                      </p>
-                      <ActionForm
-                        action={deleteScopeGrantAction}
-                        className="text-right"
-                        submitLabel="Remove"
-                        submitVariant="link"
-                      >
-                        <input name="grantId" type="hidden" value={grant.id} />
-                      </ActionForm>
-                    </div>
-                  ))}
-                  <ScopeGrantForm
-                    action={createScopeGrantAction}
-                    userId={user.id}
-                    entities={entities.filter((entity) => entity.isActive)}
-                    projects={projects.filter((project) => project.isActive)}
-                    claimTypes={claimTypes.filter(
-                      (claimType) => claimType.isActive,
-                    )}
-                  />
-                </div>
-              </details>
-              <AccessPreview
-                user={{
-                  role: user.role,
-                  scopeGrants: user.scopeGrants,
-                }}
-                active={user.isActive}
-                projects={projects}
-                claimTypes={claimTypes}
-              />
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold">Role permissions</h2>
-          <p className="text-muted-foreground mt-1 text-sm">
-            An allow grant assigns a scope: role permissions apply throughout
-            it, and listed grant actions can add permissions. Matching deny
-            grants take precedence.
-          </p>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          {roles.map((role) => {
-            const enabled = new Set(
-              role.permissions.map(({ action }) => action),
-            );
-            return (
-              <ActionForm
-                action={updateRolePermissionsAction}
-                className="space-y-4 rounded-lg border p-5"
-                key={role.id}
-                submitLabel="Save permissions"
-              >
-                <input name="roleId" type="hidden" value={role.id} />
-                <h3 className="font-semibold">{roleLabels[role.key]}</h3>
-                <div className="grid gap-2">
-                  {ACTIONS.map((action) => (
-                    <label
-                      className="flex items-center gap-2 text-sm"
-                      key={action}
-                    >
-                      <input
-                        defaultChecked={enabled.has(action)}
-                        name="actions"
-                        type="checkbox"
-                        value={action}
-                      />
-                      {action}
-                    </label>
-                  ))}
-                </div>
-              </ActionForm>
-            );
-          })}
-        </div>
-      </section>
+      {tab === "roles" ? <RolesSection /> : <PeopleSection />}
     </div>
   );
 }

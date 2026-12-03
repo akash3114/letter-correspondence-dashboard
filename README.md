@@ -115,10 +115,15 @@ matter features. Party data still requires a validated organization list.
 The Phase 1 sign-in flow is available at `/login`. Accounts use Argon2id
 passwords, database-backed sessions, a 30-minute idle timeout, and a 5-attempt
 lockout lasting 15 minutes. Seeded and reset accounts must change their
-temporary password after signing in. Super Admins can manage accounts, role
-permissions, and allow/deny scope grants at `/admin/users`; all of these
-changes are audited. The access preview evaluates an action for a selected
-project and claim type using the same rules as authorization.
+temporary password after signing in. Super Admins manage users, roles, and
+departments from one page at `/admin/users`; all of these changes are audited.
+The People view is the default and holds account creation, **Manage access**
+(system role, optional custom role, optional department, and active state),
+password reset, personal scope grants, and the access preview. The Roles &
+departments view at `/admin/users?tab=roles` holds system-role permissions,
+custom roles, and departments, and the legacy `/admin/roles` URL permanently
+redirects there. The access preview evaluates an action for a selected project
+and claim type using the same rules as authorization.
 
 Authentication reads the following numeric `Setting` values on each request:
 `sessionIdleTimeoutSeconds` (default 1800, range 60–604800),
@@ -129,7 +134,9 @@ next authenticated request; already expired sessions cannot be revived.
 The browser cookie can persist for up to seven days, but the server enforces
 the configured idle timeout. System settings are edited at `/admin/settings`;
 workflow statuses, transitions, ageing buckets and dynamic approval rules are
-edited at `/admin/workflow`; custom roles and departments are at `/admin/roles`.
+edited at `/admin/workflow`; custom roles and departments are in the Roles &
+departments view at `/admin/users?tab=roles`, where the old `/admin/roles` URL
+redirects.
 See `docs/phase-3-report.md` for what was verified and what remains gated.
 
 Allow grants establish a user's entity/project/claim-type scope. Role

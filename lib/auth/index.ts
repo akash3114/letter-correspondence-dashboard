@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { Action, RoleKey } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
+import { mergeEffectiveAccess } from "@/lib/authz";
 import {
   clearSessionCookie,
   readSessionId,
@@ -272,27 +273,11 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     return null;
   }
 
-  const customRole = session.user.customRole?.isActive
-    ? session.user.customRole
-    : null;
-  const customPermissions = (customRole?.permissions ?? []).filter(
-    (permission) => permission.action !== "configure",
-  );
-  const permissions = [...session.user.role.permissions];
-  for (const permission of customPermissions) {
-    if (
-      !permissions.some((existing) => existing.action === permission.action)
-    ) {
-      permissions.push(permission);
-    }
-  }
-  const customGrants = (customRole?.scopeGrants ?? []).map((grant) => ({
-    effect: grant.effect,
-    entityId: grant.entityId,
-    projectId: grant.projectId,
-    claimTypeId: grant.claimTypeId,
-    actions: grant.actions.filter((action) => action !== "configure"),
-  }));
+  const effectiveAccess = mergeEffectiveAccess({
+    rolePermissions: session.user.role.permissions,
+    personalScopeGrants: session.user.scopeGrants,
+    customRole: session.user.customRole,
+  });
 
   return {
     id: session.user.id,
@@ -300,13 +285,13 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     displayName: session.user.displayName,
     email: session.user.email,
     mustChangePassword: session.user.mustChangePassword,
-    role: { ...session.user.role, permissions },
+    role: { ...session.user.role, permissions: effectiveAccess.permissions },
     systemPermissions: session.user.role.permissions,
     departmentId: session.user.department?.isActive
       ? session.user.departmentId
       : null,
-    customRoleId: customRole?.id ?? null,
-    scopeGrants: [...session.user.scopeGrants, ...customGrants],
+    customRoleId: effectiveAccess.customRoleId,
+    scopeGrants: effectiveAccess.scopeGrants,
     personalScopeGrants: session.user.scopeGrants,
   };
 }

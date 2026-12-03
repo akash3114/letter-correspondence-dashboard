@@ -1,6 +1,11 @@
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  getRedirectUrl,
+  unstable_getResponseFromNextConfig,
+} from "next/experimental/testing/server";
+import nextConfig from "../next.config";
 import { registerRedirectHref } from "@/lib/matters";
 
 const source = (relative: string) =>
@@ -41,6 +46,45 @@ describe("canonical routes", () => {
       expect(text).toContain("searchParams: Promise<SearchParams>");
       expect(text).toContain("<Suspense fallback={<PageLoading />}>");
     }
+  });
+
+  it("permanently redirects /admin/roles from config with a canonical 308", async () => {
+    const redirects = await nextConfig.redirects?.();
+    const legacyRoles = redirects?.find(
+      (redirect) => redirect.source === "/admin/roles",
+    );
+
+    expect(legacyRoles).toMatchObject({
+      source: "/admin/roles",
+      destination: "/admin/users?tab=roles",
+      permanent: true,
+    });
+    // No conditionals: every incoming query param is carried through, while
+    // the destination's tab=roles overrides any legacy tab value.
+    expect(legacyRoles?.has).toBeUndefined();
+    expect(legacyRoles?.missing).toBeUndefined();
+    expect(legacyRoles?.statusCode).toBeUndefined();
+
+    // Exercise Next's own config routing: 308, canonical destination, query
+    // preserved, and an incoming tab overridden. (This experimental helper
+    // comma-joins repeated keys, so repeated-key preservation is asserted
+    // against the live server instead.)
+    const response = await unstable_getResponseFromNextConfig({
+      url: "https://example.com/admin/roles?tab=people&legacy=1",
+      nextConfig,
+    });
+    expect(response.status).toBe(308);
+    expect(getRedirectUrl(response)).toBe(
+      "https://example.com/admin/users?tab=roles&legacy=1",
+    );
+  });
+
+  it("permanently redirects /admin/roles to the roles tab", () => {
+    const rolesRedirect = source("app/(workspace)/admin/roles/page.tsx");
+    expect(rolesRedirect).toContain("permanentRedirect");
+    expect(rolesRedirect).toContain("legacyRolesRedirectHref");
+    expect(rolesRedirect).toContain("searchParams: Promise<AdminSearchParams>");
+    expect(rolesRedirect).toContain("export const instant = false");
   });
 
   it("keeps the legacy /matters redirect permanent and query-preserving", () => {
@@ -93,7 +137,6 @@ describe("canonical routes", () => {
       'href: "/admin/users"',
       'href: "/admin/masters"',
       'href: "/admin/workflow"',
-      'href: "/admin/roles"',
       'href: "/admin/audit"',
       'href: "/admin/settings"',
     ]);
@@ -101,6 +144,22 @@ describe("canonical routes", () => {
     // separate /documents page: they all redirect to the canonical register.
     expect(navigationGroups).not.toMatch(/Correspondence|Documents/);
     expect(navigationGroups).not.toContain('href: "/claims"');
+  });
+
+  it("serves one user access page with URL-backed People and Roles & departments views", () => {
+    const page = source("app/(workspace)/admin/users/page.tsx");
+    expect(page).toContain("parseAdminTab");
+    expect(page).toContain("adminUsersHref");
+    expect(page).toContain("People");
+    expect(page).toContain("Roles &amp; departments");
+    expect(page).toContain("<PeopleSection");
+    expect(page).toContain("<RolesSection");
+    expect(page).toContain(
+      'aria-current={tab === "people" ? "page" : undefined}',
+    );
+    expect(page).toContain(
+      'aria-current={tab === "roles" ? "page" : undefined}',
+    );
   });
 
   it("leaves dashboard links and export independent of dashboard filter state", () => {

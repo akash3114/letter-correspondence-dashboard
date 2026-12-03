@@ -45,8 +45,13 @@ export function AccessPreview({
       </summary>
       <div className="mt-4 space-y-3">
         <p className="text-muted-foreground text-sm">
-          Check one project, claim type, and action. Allow grants assign scope;
-          role permissions apply within it. Matching denies override both.
+          Role permissions define actions, but matter access also requires an
+          allow scope grant covering this scope. Matching denies override both.
+          An active custom role adds its permissions and scopes; an inactive
+          custom role or department is ignored at sign-in and when matching
+          workflow targets. Department is used for approval targeting, not
+          matter access. This preview checks one project, claim type, and
+          action.
         </p>
         {!active && (
           <p className="text-sm font-medium">

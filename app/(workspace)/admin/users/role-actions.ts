@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
-import { ACTIONS, can } from "@/lib/authz";
+import { ACTIONS, canManageUsers } from "@/lib/authz";
 import {
   customRoleSchema,
   customRoleScopeGrantsSchema,
@@ -37,7 +37,7 @@ function fieldErrors(issues: { path: PropertyKey[]; message: string }[]) {
 
 async function requireConfigurator() {
   const user = await requireUser();
-  if (user.role.key !== "SUPER_ADMIN" || !can(user, "configure")) {
+  if (!canManageUsers(user)) {
     throw new Error("You do not have permission to manage roles.");
   }
   return user;
@@ -116,7 +116,7 @@ export async function saveDepartment(
   } catch (error) {
     return mapWriteError(error, values);
   }
-  revalidatePath("/admin/roles");
+  revalidatePath("/admin/users");
   return { message: "Department saved." };
 }
 
@@ -242,56 +242,6 @@ export async function saveCustomRole(
   } catch (error) {
     return mapWriteError(error, values);
   }
-  revalidatePath("/admin/roles");
+  revalidatePath("/admin/users");
   return { message: "Custom role saved." };
-}
-
-/** Custom roles and departments attach to a user without changing Role.key. */
-export async function assignUserContext(
-  _previous: RoleFormState,
-  formData: FormData,
-): Promise<RoleFormState> {
-  const user = await requireConfigurator();
-  const userId = formData.get("userId");
-  const customRoleId = formData.get("customRoleId");
-  const departmentId = formData.get("departmentId");
-  if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)) {
-    return { message: "Select a user." };
-  }
-  const { db } = await import("@/lib/db");
-  try {
-    await db.$transaction(async (tx) => {
-      const before = await tx.user.findUnique({
-        where: { id: userId },
-        select: { id: true, customRoleId: true, departmentId: true },
-      });
-      if (!before) throw new InvalidReferenceError("User not found.");
-      const after = await tx.user.update({
-        where: { id: userId },
-        data: {
-          customRoleId:
-            typeof customRoleId === "string" && customRoleId
-              ? customRoleId
-              : null,
-          departmentId:
-            typeof departmentId === "string" && departmentId
-              ? departmentId
-              : null,
-        },
-        select: { id: true, customRoleId: true, departmentId: true },
-      });
-      await logAudit(tx, {
-        userId: user.id,
-        action: "user.context_updated",
-        entityType: "User",
-        entityId: userId,
-        before: jsonSafe(before),
-        after: jsonSafe(after),
-      });
-    });
-  } catch (error) {
-    return mapWriteError(error);
-  }
-  revalidatePath("/admin/roles");
-  return { message: "User context saved." };
 }

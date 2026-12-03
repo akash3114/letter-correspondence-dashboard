@@ -159,8 +159,9 @@ Super Admin UI: `/admin/users`.
 
 Super Admin UI: `/admin/masters` (entities, projects, parties, claim types and
 document types), `/admin/workflow` (visual status/transition/approval map,
-canvas layout, validation and publication), `/admin/roles` (custom roles and
-departments) and `/admin/settings`.
+canvas layout, validation and publication), `/admin/users?tab=roles` (custom
+roles and departments; the old `/admin/roles` URL redirects there) and
+`/admin/settings`.
 
 - Use the canvas palette to add or select status, action, approver and logic
   tiles. Node coordinates are presentation-only and are saved in a DRAFT

@@ -113,8 +113,9 @@ user) and project/document-type conditions. Publishing creates a new immutable
 (the migration adds a trigger), and `WorkflowEvent` status-name snapshots are
 never rewritten by later edits. Statuses already used by matters or workflow
 events cannot be renamed or change category. Custom roles and departments are
-maintained at `/admin/roles`; custom roles keep the user's stable `Role.key`
-and add persisted permissions/scopes, never `configure`.
+maintained in the Roles & departments view at `/admin/users?tab=roles` (the old
+`/admin/roles` URL redirects there); custom roles keep the user's stable
+`Role.key` and add persisted permissions/scopes, never `configure`.
 
 ## Audit viewer
 

@@ -49,12 +49,16 @@ assigned entity / project / claim-type scope.
   tiles and links always open an unfiltered register. Export the register view
   as an `.xlsx`/CSV file; every export is audited.
 - **Claims:** open any matter in scope, including matters owned by others, and
-  use "Preview access as user" in Users & access to check what another role can
-  see/do before granting it.
-- **Users & access** (`/admin/users`): create/deactivate users, reset passwords
-  (the user must change it at next login), edit role permissions and
-  allow/deny scope grants. Deny grants win. Use an allow grant covering all
-  scopes for global access. All changes are audited.
+  use "Preview effective access" in Users & access to check what another role
+  can see/do before granting it.
+- **Users & access** (`/admin/users`): the single admin page for people and role
+  configuration. The People view (default) creates/deactivates users, resets
+  passwords (the user must change it at next login), edits personal allow/deny
+  scope grants, and opens **Manage access** to set a user's system role, optional
+  custom role, optional department, and active state. The Roles & departments
+  view (`/admin/users?tab=roles`) edits system-role permissions, custom roles,
+  and departments. Deny grants win. Use an allow grant covering all scopes for
+  global access. All changes are audited.
 - **Master data** (`/admin/masters`): maintain entities, projects, parties,
   claim types and document types. Deactivate values rather than deleting them so
   history still reads.
@@ -69,9 +73,10 @@ assigned entity / project / claim-type scope.
   approve and ANY / OR when any one eligible target is sufficient. The advanced
   editors still expose ageing buckets, project/document conditions, and rare
   fields that are not part of the visual map.
-- **Roles & departments** (`/admin/roles`): define custom roles and departments
-  for dynamic approval targets, and attach them to users without changing their
-  system role identity.
+- **Roles & departments** (`/admin/users?tab=roles`): define custom roles and
+  departments for dynamic approval targets, and attach them to users through
+  **Manage access** on the People view without changing their system role
+  identity. The old `/admin/roles` URL permanently redirects here.
 - **Settings** (`/admin/settings`): edit validated operational settings.
 - **Audit log** (`/admin/audit`): review logins, permission/configuration/master
   changes, amount revisions, approvals, exports and downloads.
