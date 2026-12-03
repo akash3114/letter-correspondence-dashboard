@@ -65,7 +65,16 @@ export function validateAmountRules(
     return "Approved and rejected amounts cannot exceed the current claimed amount.";
   }
 
-  if (next.settledAmount > next.approvedAmount) {
+  if (next.settledAmount > next.currentClaimedAmount) {
+    return "Received amount cannot exceed the claimed amount.";
+  }
+
+  // Approved is optional on creation; when it is left at zero the revision
+  // path must accept the same received amount the create path accepted.
+  if (
+    next.approvedAmount > BigInt(0) &&
+    next.settledAmount > next.approvedAmount
+  ) {
     return "Settled amount cannot exceed the approved amount.";
   }
 

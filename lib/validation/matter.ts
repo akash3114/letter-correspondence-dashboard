@@ -2,9 +2,9 @@ import { z } from "zod";
 import {
   optionalDateSchema,
   optionalIdSchema,
+  optionalCroreSchema,
   optionalRupeesSchema,
   optionalTextSchema,
-  requiredCroreSchema,
   requiredIdSchema,
   requiredRupeesSchema,
   requiredTextSchema,
@@ -23,7 +23,12 @@ export const matterCreateSchema = z
     ownerUserId: optionalIdSchema,
     hoHandlerUserId: optionalIdSchema,
     dueDate: optionalDateSchema,
-    initialClaimedAmountCrore: requiredCroreSchema,
+    // The canonical create field is `claimedAmountCrore`; the legacy name is
+    // accepted so older saved form state and direct posts keep working.
+    claimedAmountCrore: optionalCroreSchema,
+    initialClaimedAmountCrore: optionalCroreSchema,
+    approvedAmountCrore: optionalCroreSchema,
+    receivedAmountCrore: optionalCroreSchema,
   })
   .superRefine((matter, context) => {
     if (matter.raisedById === matter.raisedAgainstId) {
@@ -31,6 +36,46 @@ export const matterCreateSchema = z
         code: "custom",
         path: ["raisedAgainstId"],
         message: "Raised by and raised against must be different parties.",
+      });
+    }
+
+    const claimed =
+      matter.claimedAmountCrore ?? matter.initialClaimedAmountCrore;
+    if (claimed === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["claimedAmountCrore"],
+        message: "This field is required.",
+      });
+      return;
+    }
+
+    const approved = matter.approvedAmountCrore ?? BigInt(0);
+    const received = matter.receivedAmountCrore ?? BigInt(0);
+
+    if (approved > claimed) {
+      context.addIssue({
+        code: "custom",
+        path: ["approvedAmountCrore"],
+        message: "Approved claim cannot exceed the claimed amount.",
+      });
+    }
+
+    if (received > claimed) {
+      context.addIssue({
+        code: "custom",
+        path: ["receivedAmountCrore"],
+        message: "Received claim cannot exceed the claimed amount.",
+      });
+    }
+
+    // Keep new claims consistent with the amount-revision rules: once an
+    // approved amount is supplied, received cannot exceed it.
+    if (matter.approvedAmountCrore !== undefined && received > approved) {
+      context.addIssue({
+        code: "custom",
+        path: ["receivedAmountCrore"],
+        message: "Received claim cannot exceed the approved claim.",
       });
     }
   });
@@ -64,7 +109,16 @@ export const matterFinancialsSchema = z
       });
     }
 
-    if (settled > approved) {
+    if (settled > amounts.currentClaimedAmount) {
+      context.addIssue({
+        code: "custom",
+        path: ["settledAmount"],
+        message: "Received amount cannot exceed the claimed amount.",
+      });
+    } else if (
+      amounts.approvedAmount !== undefined &&
+      settled > amounts.approvedAmount
+    ) {
       context.addIssue({
         code: "custom",
         path: ["settledAmount"],

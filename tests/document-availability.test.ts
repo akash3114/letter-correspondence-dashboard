@@ -123,6 +123,7 @@ function validLetterFields(form: FormData, prefix = ""): void {
   form.set(`${prefix}fromPartyId`, ID.partyA);
   form.set(`${prefix}toPartyId`, ID.partyB);
   form.set(`${prefix}letterSubject`, "Notice");
+  form.set(`${prefix}summary`, "Notice of claim for the service road works.");
   form.set(`${prefix}statedAmountCrore`, "1.5");
 }
 
