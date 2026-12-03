@@ -34,32 +34,32 @@
 
 ## File Map
 
-| Action | Path | Responsibility |
-| --- | --- | --- |
-| Modify | `lib/authz.ts` | `AccessGrant`, `EffectiveAccessInput`, `EffectiveAccess`, `mergeEffectiveAccess`. |
-| Modify | `lib/auth/index.ts` | `getCurrentUser` calls the shared merge. |
-| Create | `lib/admin-access.ts` | Tab parsing, canonical links, legacy redirect, `AdminSearchParams`, `SYSTEM_ROLE_LABELS`. |
-| Modify | `app/(workspace)/admin/roles/page.tsx` | Permanent redirect to `/admin/users?tab=roles`. |
-| Create | `app/(workspace)/admin/users/people-section.tsx` | People view. |
-| Create | `app/(workspace)/admin/users/roles-section.tsx` | Roles & departments view. |
-| Create | `app/(workspace)/admin/users/role-actions.ts` | `saveDepartment`, `saveCustomRole`; no user-context action. |
-| Modify | `app/(workspace)/admin/users/page.tsx` | Header, URL-backed tabs, section selection. |
-| Modify | `app/(workspace)/admin/users/actions.ts` | Extend `updateUserAction`; keep all existing exports. |
-| Modify | `app/(workspace)/admin/users/forms.tsx` | Scope-grant copy only; keep reset-on-success. |
-| Modify | `app/(workspace)/admin/users/access-preview.tsx` | Scope/inactive/department copy. |
-| Modify | `components/roles/role-forms.tsx` | Import from `role-actions.ts`; remove `UserContextForm`. |
-| Modify | `components/app-sidebar.tsx` | Remove `/admin/roles` item. |
-| Delete | `app/(workspace)/admin/roles/actions.ts` | Moved to `role-actions.ts`; delete `assignUserContext`. |
-| Create | `tests/admin-access.test.ts` | Tab/link/redirect unit tests. |
-| Create | `tests/admin-role-actions.test.ts` | Department/custom-role action tests. |
-| Create | `tests/admin-user-access-actions.test.ts` | Atomic save, lock, sessions, references, gate. |
-| Create | `tests/admin-user-access-ui.test.ts` | One Manage access form; no generic User context. |
-| Modify | `tests/authz.test.ts` | `mergeEffectiveAccess`. |
-| Modify | `tests/access-preview.test.ts` | Copy and custom-role deny. |
-| Modify | `tests/route-navigation.test.ts` | Sidebar list, redirect source, tab shell. |
-| Modify | `tests/terminology-and-layout.test.ts` | Docs point at `/admin/users?tab=roles`. |
-| Modify | `tests/auth.db.test.ts` | One real-DB atomic-save test. |
-| Modify | `README.md`, `docs/user-guides.md`, `docs/workflow-and-audit.md`, `docs/operator-runbook.md` | Route references. |
+| Action | Path                                                                                         | Responsibility                                                                            |
+| ------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Modify | `lib/authz.ts`                                                                               | `AccessGrant`, `EffectiveAccessInput`, `EffectiveAccess`, `mergeEffectiveAccess`.         |
+| Modify | `lib/auth/index.ts`                                                                          | `getCurrentUser` calls the shared merge.                                                  |
+| Create | `lib/admin-access.ts`                                                                        | Tab parsing, canonical links, legacy redirect, `AdminSearchParams`, `SYSTEM_ROLE_LABELS`. |
+| Modify | `app/(workspace)/admin/roles/page.tsx`                                                       | Permanent redirect to `/admin/users?tab=roles`.                                           |
+| Create | `app/(workspace)/admin/users/people-section.tsx`                                             | People view.                                                                              |
+| Create | `app/(workspace)/admin/users/roles-section.tsx`                                              | Roles & departments view.                                                                 |
+| Create | `app/(workspace)/admin/users/role-actions.ts`                                                | `saveDepartment`, `saveCustomRole`; no user-context action.                               |
+| Modify | `app/(workspace)/admin/users/page.tsx`                                                       | Header, URL-backed tabs, section selection.                                               |
+| Modify | `app/(workspace)/admin/users/actions.ts`                                                     | Extend `updateUserAction`; keep all existing exports.                                     |
+| Modify | `app/(workspace)/admin/users/forms.tsx`                                                      | Scope-grant copy only; keep reset-on-success.                                             |
+| Modify | `app/(workspace)/admin/users/access-preview.tsx`                                             | Scope/inactive/department copy.                                                           |
+| Modify | `components/roles/role-forms.tsx`                                                            | Import from `role-actions.ts`; remove `UserContextForm`.                                  |
+| Modify | `components/app-sidebar.tsx`                                                                 | Remove `/admin/roles` item.                                                               |
+| Delete | `app/(workspace)/admin/roles/actions.ts`                                                     | Moved to `role-actions.ts`; delete `assignUserContext`.                                   |
+| Create | `tests/admin-access.test.ts`                                                                 | Tab/link/redirect unit tests.                                                             |
+| Create | `tests/admin-role-actions.test.ts`                                                           | Department/custom-role action tests.                                                      |
+| Create | `tests/admin-user-access-actions.test.ts`                                                    | Atomic save, lock, sessions, references, gate.                                            |
+| Create | `tests/admin-user-access-ui.test.ts`                                                         | One Manage access form; no generic User context.                                          |
+| Modify | `tests/authz.test.ts`                                                                        | `mergeEffectiveAccess`.                                                                   |
+| Modify | `tests/access-preview.test.ts`                                                               | Copy and custom-role deny.                                                                |
+| Modify | `tests/route-navigation.test.ts`                                                             | Sidebar list, redirect source, tab shell.                                                 |
+| Modify | `tests/terminology-and-layout.test.ts`                                                       | Docs point at `/admin/users?tab=roles`.                                                   |
+| Modify | `tests/auth.db.test.ts`                                                                      | One real-DB atomic-save test.                                                             |
+| Modify | `README.md`, `docs/user-guides.md`, `docs/workflow-and-audit.md`, `docs/operator-runbook.md` | Route references.                                                                         |
 
 ## Execution Protocol (subagent-driven)
 
@@ -96,7 +96,9 @@ export type EffectiveAccess = {
   scopeGrants: AccessGrant[];
   customRoleId: string | null;
 };
-export function mergeEffectiveAccess(input: EffectiveAccessInput): EffectiveAccess;
+export function mergeEffectiveAccess(
+  input: EffectiveAccessInput,
+): EffectiveAccess;
 ```
 
 **Steps:**
@@ -128,7 +130,9 @@ export type AdminSearchParams = Record<string, string | string[] | undefined>;
 export const SYSTEM_ROLE_LABELS: Record<RoleKey, string>;
 export function parseAdminTab(value: string | string[] | undefined): AdminTab;
 export function adminUsersHref(tab: AdminTab): string;
-export function legacyRolesRedirectHref(searchParams: AdminSearchParams): string;
+export function legacyRolesRedirectHref(
+  searchParams: AdminSearchParams,
+): string;
 ```
 
 `SYSTEM_ROLE_LABELS` must be `{ SUPER_ADMIN: "Super Admin", HO_USER: "HO User", PROJECT_MANAGER: "Project Manager" }`.
@@ -159,9 +163,19 @@ No commit.
 ```ts
 export async function PeopleSection(): Promise<React.JSX.Element>;
 export async function RolesSection(): Promise<React.JSX.Element>;
-export type RoleFormState = { message?: string; errors?: Record<string, string>; values?: Record<string, string> };
-export async function saveDepartment(previous: RoleFormState, formData: FormData): Promise<RoleFormState>;
-export async function saveCustomRole(previous: RoleFormState, formData: FormData): Promise<RoleFormState>;
+export type RoleFormState = {
+  message?: string;
+  errors?: Record<string, string>;
+  values?: Record<string, string>;
+};
+export async function saveDepartment(
+  previous: RoleFormState,
+  formData: FormData,
+): Promise<RoleFormState>;
+export async function saveCustomRole(
+  previous: RoleFormState,
+  formData: FormData,
+): Promise<RoleFormState>;
 ```
 
 `updateRolePermissionsAction` stays in `actions.ts` with its existing `(FormState, FormData) => Promise<FormState>` signature and is imported by `roles-section.tsx`.

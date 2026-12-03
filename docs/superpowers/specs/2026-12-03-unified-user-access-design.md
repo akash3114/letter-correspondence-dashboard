@@ -1,13 +1,13 @@
 # Unified User Access: `/admin/users` with People and Roles & departments
 
-| Field | Value |
-| --- | --- |
-| Status | Approved design; documentation-only phase |
-| Date | 2026-12-03 |
-| Branch | `feat/unify-user-role-management` |
-| Audience | Implementers, reviewers, security reviewers, and administrators maintaining user access |
-| Scope | Design and behaviour specification only. No product, schema, dependency, or test changes in this phase. |
-| Companion | A separate implementation plan owns task sequencing, file edits, and test execution. |
+| Field     | Value                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| Status    | Approved design; documentation-only phase                                                               |
+| Date      | 2026-12-03                                                                                              |
+| Branch    | `feat/unify-user-role-management`                                                                       |
+| Audience  | Implementers, reviewers, security reviewers, and administrators maintaining user access                 |
+| Scope     | Design and behaviour specification only. No product, schema, dependency, or test changes in this phase. |
+| Companion | A separate implementation plan owns task sequencing, file edits, and test execution.                    |
 
 ## 1. Intent / why
 
@@ -133,50 +133,50 @@ The generic user list and form exist only to assign `customRoleId`/`departmentId
 
 ### 5.4 Schema — exists, unchanged
 
-| Model | Relevant fields | Consequence |
-| --- | --- | --- |
-| `User` (`prisma/schema.prisma:203`) | `roleId String`, `departmentId String?`, `customRoleId String?`, relations `department`, `customRole` | One system role, at most one department, at most one custom role |
-| `Role` / `RolePermission` | `Role.key` unique; permission primary key `(roleId, action)` | Stable system role identity and baseline permissions |
-| `UserScopeGrant` | `userId`, `effect`, optional `entityId`/`projectId`/`claimTypeId`, `actions Action[]` | Personal allow/deny scope grants |
-| `Department` (`:468`) | `name` unique, `code` unique, `isActive`, `users`, approval targets | Workflow approval target; not an authorization scope |
-| `CustomRole` (`:480`) | `key` unique, `name`, `isActive`, `users`, permissions, scope grants, approval targets | Additive role identity and scope; valid approval target |
-| `CustomRolePermission` (`:491`) | primary key `(roleId, action)` | Additive permissions; `saveCustomRole` filters `configure` out of permission selections, and `customRoleScopeGrantsSchema` rejects it in scope grants |
-| `CustomRoleScopeGrant` (`:499`) | `roleId`, `effect`, optional scope IDs, `actions` | Additive scope grants |
+| Model                               | Relevant fields                                                                                       | Consequence                                                                                                                                           |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `User` (`prisma/schema.prisma:203`) | `roleId String`, `departmentId String?`, `customRoleId String?`, relations `department`, `customRole` | One system role, at most one department, at most one custom role                                                                                      |
+| `Role` / `RolePermission`           | `Role.key` unique; permission primary key `(roleId, action)`                                          | Stable system role identity and baseline permissions                                                                                                  |
+| `UserScopeGrant`                    | `userId`, `effect`, optional `entityId`/`projectId`/`claimTypeId`, `actions Action[]`                 | Personal allow/deny scope grants                                                                                                                      |
+| `Department` (`:468`)               | `name` unique, `code` unique, `isActive`, `users`, approval targets                                   | Workflow approval target; not an authorization scope                                                                                                  |
+| `CustomRole` (`:480`)               | `key` unique, `name`, `isActive`, `users`, permissions, scope grants, approval targets                | Additive role identity and scope; valid approval target                                                                                               |
+| `CustomRolePermission` (`:491`)     | primary key `(roleId, action)`                                                                        | Additive permissions; `saveCustomRole` filters `configure` out of permission selections, and `customRoleScopeGrantsSchema` rejects it in scope grants |
+| `CustomRoleScopeGrant` (`:499`)     | `roleId`, `effect`, optional scope IDs, `actions`                                                     | Additive scope grants                                                                                                                                 |
 
 No migration is required. The single optional foreign keys already express the approved cardinality.
 
 ### 5.5 Existing tests and documentation that constrain the work
 
-| File | Constraint |
-| --- | --- |
-| `tests/route-navigation.test.ts` | Lines 78–104 assert the exact sidebar href list: `/dashboard`, `/register`, `/admin/users`, `/admin/masters`, `/admin/workflow`, `/admin/roles`, `/admin/audit`, `/admin/settings`. The list must change to remove `/admin/roles`. |
-| `tests/access-preview.test.ts` | Lines 41–57 render `AccessPreview` and assert `Denied for this scope.`, `Access unavailable: account inactive.`, and `Add a project and claim type`. |
-| `tests/auth.db.test.ts` | Lines 308–383 exercise rejected `createUserAction`, `createScopeGrantAction`, and `resetUserPasswordAction` calls and assert no audit/user/grant writes. Lines 385–421 exercise `updateUserAction` and the last-active-Super-Admin error. |
-| `tests/dashboard-chrome.test.ts` | Lines 278–301 assert the users route files exist and the catch-all has no `admin/users` entry. |
-| `tests/authz.test.ts` | Lines 29–131 and 215–292 constrain deny precedence, scope requirements, the `configure` special case, and Super Admin behaviour. |
-| `tests/workflow-config.test.ts` | Lines 26–81 constrain `targetMatchesUser` for system role, custom role, department, and named-user targets. |
-| `README.md` | Lines 118–121 and 132 document `/admin/users` and `/admin/roles`. |
-| `docs/user-guides.md` | Lines 52–57 and 72–74 document both destinations. |
-| `docs/workflow-and-audit.md` | Lines 109–117 say custom roles and departments are maintained at `/admin/roles`. |
-| `docs/operator-runbook.md` | Lines 143 and 160–163 reference `/admin/roles` and `/admin/users`. |
+| File                             | Constraint                                                                                                                                                                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/route-navigation.test.ts` | Lines 78–104 assert the exact sidebar href list: `/dashboard`, `/register`, `/admin/users`, `/admin/masters`, `/admin/workflow`, `/admin/roles`, `/admin/audit`, `/admin/settings`. The list must change to remove `/admin/roles`.        |
+| `tests/access-preview.test.ts`   | Lines 41–57 render `AccessPreview` and assert `Denied for this scope.`, `Access unavailable: account inactive.`, and `Add a project and claim type`.                                                                                      |
+| `tests/auth.db.test.ts`          | Lines 308–383 exercise rejected `createUserAction`, `createScopeGrantAction`, and `resetUserPasswordAction` calls and assert no audit/user/grant writes. Lines 385–421 exercise `updateUserAction` and the last-active-Super-Admin error. |
+| `tests/dashboard-chrome.test.ts` | Lines 278–301 assert the users route files exist and the catch-all has no `admin/users` entry.                                                                                                                                            |
+| `tests/authz.test.ts`            | Lines 29–131 and 215–292 constrain deny precedence, scope requirements, the `configure` special case, and Super Admin behaviour.                                                                                                          |
+| `tests/workflow-config.test.ts`  | Lines 26–81 constrain `targetMatchesUser` for system role, custom role, department, and named-user targets.                                                                                                                               |
+| `README.md`                      | Lines 118–121 and 132 document `/admin/users` and `/admin/roles`.                                                                                                                                                                         |
+| `docs/user-guides.md`            | Lines 52–57 and 72–74 document both destinations.                                                                                                                                                                                         |
+| `docs/workflow-and-audit.md`     | Lines 109–117 say custom roles and departments are maintained at `/admin/roles`.                                                                                                                                                          |
+| `docs/operator-runbook.md`       | Lines 143 and 160–163 reference `/admin/roles` and `/admin/users`.                                                                                                                                                                        |
 
 ### 5.6 Exists versus target
 
-| Capability | Today | Target |
-| --- | --- | --- |
-| Canonical admin route | `/admin/users` and `/admin/roles` are peers | `/admin/users` |
-| Tab state | None | `?tab=roles`; People is the default |
-| System role assignment | On the user card | In “Manage access” |
-| Custom role assignment | Generic user-context form on `/admin/roles` | In “Manage access” |
-| Department assignment | Generic user-context form on `/admin/roles` | In “Manage access” |
-| Active flag | On the user card | In “Manage access” |
-| Atomic access save | No; role/active and context are separate actions | Yes; one transaction |
-| Access preview source | System role plus personal grants | Shared effective-access merge, including active custom role |
-| Roles/departments editors | Separate page | Roles & departments view of `/admin/users` |
-| Generic user-context form | Exists | Removed |
-| Sidebar items | Two | One “Users & access” |
-| `/admin/roles` | Real page | Permanent 308 redirect |
-| Schema | Single optional FKs | Unchanged |
+| Capability                | Today                                            | Target                                                      |
+| ------------------------- | ------------------------------------------------ | ----------------------------------------------------------- |
+| Canonical admin route     | `/admin/users` and `/admin/roles` are peers      | `/admin/users`                                              |
+| Tab state                 | None                                             | `?tab=roles`; People is the default                         |
+| System role assignment    | On the user card                                 | In “Manage access”                                          |
+| Custom role assignment    | Generic user-context form on `/admin/roles`      | In “Manage access”                                          |
+| Department assignment     | Generic user-context form on `/admin/roles`      | In “Manage access”                                          |
+| Active flag               | On the user card                                 | In “Manage access”                                          |
+| Atomic access save        | No; role/active and context are separate actions | Yes; one transaction                                        |
+| Access preview source     | System role plus personal grants                 | Shared effective-access merge, including active custom role |
+| Roles/departments editors | Separate page                                    | Roles & departments view of `/admin/users`                  |
+| Generic user-context form | Exists                                           | Removed                                                     |
+| Sidebar items             | Two                                              | One “Users & access”                                        |
+| `/admin/roles`            | Real page                                        | Permanent 308 redirect                                      |
+| Schema                    | Single optional FKs                              | Unchanged                                                   |
 
 ## 6. Recommended architecture
 
@@ -192,21 +192,21 @@ No migration is required. The single optional foreign keys already express the a
 
 ### 6.2 File and component decomposition
 
-| Path | Status | Responsibility |
-| --- | --- | --- |
-| `app/(workspace)/admin/users/page.tsx` | Rewrite | Server gate (`requireUser`, `canManageUsers` → `notFound`), parse the tab, render the `PageHeader`, tab navigation, and one section. Keep `export const instant = false`; await `searchParams` directly. A `Suspense` fallback is optional, not required for correctness. |
-| `app/(workspace)/admin/users/people-section.tsx` | New | Server component for People: create user, account cards, “Manage access”, reset password, personal scope grants, access previews. Owns the People-tab queries. |
-| `app/(workspace)/admin/users/roles-section.tsx` | New | Server component for Roles & departments: departments, custom roles, and system-role permission editors. Owns the Roles-tab queries. No user-context form/list. |
-| `app/(workspace)/admin/users/forms.tsx` | Existing | Keep `ActionForm`, `ScopeGrantForm`, and the `useFormSubmission` reset-on-success behaviour. The atomic “Manage access” form can reuse `ActionForm`; no separate client form is required. |
-| `app/(workspace)/admin/users/access-preview.tsx` | Existing, extend copy | Keep the required `user`, `active`, `projects`, `claimTypes` props and all asserted strings. The plan updates the explanatory copy; no new prop is required. |
-| `app/(workspace)/admin/users/actions.ts` | Existing, extend | Keep `createUserAction`, `updateUserAction`, `resetUserPasswordAction`, `createScopeGrantAction`, `deleteScopeGrantAction`. `updateUserAction` becomes the atomic access save. |
-| `app/(workspace)/admin/users/role-actions.ts` | New | Move `saveDepartment` and `saveCustomRole` here. Keep `RoleFormState`. Delete `assignUserContext`. `updateRolePermissionsAction` stays in `actions.ts` to avoid duplicating the shared `submit`/`selectedActions` helpers. |
-| `app/(workspace)/admin/roles/page.tsx` | Replace | Redirect-only page: `export const instant = false`, await `searchParams`, `return permanentRedirect(legacyRolesRedirectHref(query))`. No auth check, no DB query, and no `<Suspense>` wrapper, so the response is a 308. |
-| `app/(workspace)/admin/roles/actions.ts` | Remove | `saveDepartment`, `saveCustomRole`, and their helpers move to `role-actions.ts`; `assignUserContext` is deleted; `updateRolePermissionsAction` remains in `actions.ts`. |
-| `components/roles/role-forms.tsx` | Existing, trim | Keep `DepartmentForm` and `CustomRoleForm`; remove `UserContextForm`; import actions from the new path. |
-| `components/app-sidebar.tsx` | Existing | Remove the `/admin/roles` item; keep one `/admin/users` item labelled “Users & access”. |
-| `lib/authz.ts` | Existing, extend | Add the pure shared merge helper (`AccessGrant`, `EffectiveAccessInput`, `EffectiveAccess`, `mergeEffectiveAccess`). No `server-only` import, so it can be unit tested and used to build the server-rendered preview input. |
-| `lib/admin-access.ts` | New | Pure navigation and label helpers: `ADMIN_TABS`, `AdminTab`, `AdminSearchParams`, `SYSTEM_ROLE_LABELS`, `parseAdminTab`, `adminUsersHref`, `legacyRolesRedirectHref`. |
+| Path                                             | Status                | Responsibility                                                                                                                                                                                                                                                            |
+| ------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/(workspace)/admin/users/page.tsx`           | Rewrite               | Server gate (`requireUser`, `canManageUsers` → `notFound`), parse the tab, render the `PageHeader`, tab navigation, and one section. Keep `export const instant = false`; await `searchParams` directly. A `Suspense` fallback is optional, not required for correctness. |
+| `app/(workspace)/admin/users/people-section.tsx` | New                   | Server component for People: create user, account cards, “Manage access”, reset password, personal scope grants, access previews. Owns the People-tab queries.                                                                                                            |
+| `app/(workspace)/admin/users/roles-section.tsx`  | New                   | Server component for Roles & departments: departments, custom roles, and system-role permission editors. Owns the Roles-tab queries. No user-context form/list.                                                                                                           |
+| `app/(workspace)/admin/users/forms.tsx`          | Existing              | Keep `ActionForm`, `ScopeGrantForm`, and the `useFormSubmission` reset-on-success behaviour. The atomic “Manage access” form can reuse `ActionForm`; no separate client form is required.                                                                                 |
+| `app/(workspace)/admin/users/access-preview.tsx` | Existing, extend copy | Keep the required `user`, `active`, `projects`, `claimTypes` props and all asserted strings. The plan updates the explanatory copy; no new prop is required.                                                                                                              |
+| `app/(workspace)/admin/users/actions.ts`         | Existing, extend      | Keep `createUserAction`, `updateUserAction`, `resetUserPasswordAction`, `createScopeGrantAction`, `deleteScopeGrantAction`. `updateUserAction` becomes the atomic access save.                                                                                            |
+| `app/(workspace)/admin/users/role-actions.ts`    | New                   | Move `saveDepartment` and `saveCustomRole` here. Keep `RoleFormState`. Delete `assignUserContext`. `updateRolePermissionsAction` stays in `actions.ts` to avoid duplicating the shared `submit`/`selectedActions` helpers.                                                |
+| `app/(workspace)/admin/roles/page.tsx`           | Replace               | Redirect-only page: `export const instant = false`, await `searchParams`, `return permanentRedirect(legacyRolesRedirectHref(query))`. No auth check, no DB query, and no `<Suspense>` wrapper, so the response is a 308.                                                  |
+| `app/(workspace)/admin/roles/actions.ts`         | Remove                | `saveDepartment`, `saveCustomRole`, and their helpers move to `role-actions.ts`; `assignUserContext` is deleted; `updateRolePermissionsAction` remains in `actions.ts`.                                                                                                   |
+| `components/roles/role-forms.tsx`                | Existing, trim        | Keep `DepartmentForm` and `CustomRoleForm`; remove `UserContextForm`; import actions from the new path.                                                                                                                                                                   |
+| `components/app-sidebar.tsx`                     | Existing              | Remove the `/admin/roles` item; keep one `/admin/users` item labelled “Users & access”.                                                                                                                                                                                   |
+| `lib/authz.ts`                                   | Existing, extend      | Add the pure shared merge helper (`AccessGrant`, `EffectiveAccessInput`, `EffectiveAccess`, `mergeEffectiveAccess`). No `server-only` import, so it can be unit tested and used to build the server-rendered preview input.                                               |
+| `lib/admin-access.ts`                            | New                   | Pure navigation and label helpers: `ADMIN_TABS`, `AdminTab`, `AdminSearchParams`, `SYSTEM_ROLE_LABELS`, `parseAdminTab`, `adminUsersHref`, `legacyRolesRedirectHref`.                                                                                                     |
 
 The existing `components/roles/role-forms.tsx` is already a client component. `DepartmentForm` and `CustomRoleForm` keep their current fields and validation; only their import path and the removed `UserContextForm` change.
 
@@ -286,14 +286,14 @@ This keeps `AccessPreview`'s required `AuthorizationUser` shape intact.
 
 ### 6.5 Action boundaries
 
-| Module | Export | Gate | Success invalidation |
-| --- | --- | --- | --- |
-| `users/actions.ts` | `createUserAction` | `canManageUsers` | `refresh()` |
-| `users/actions.ts` | `updateUserAction` (atomic access save) | `canManageUsers` | `refresh()` |
-| `users/actions.ts` | `resetUserPasswordAction` | `canManageUsers` | `refresh()` |
-| `users/actions.ts` | `createScopeGrantAction`, `deleteScopeGrantAction` | `canManageUsers` | `refresh()` |
-| `users/actions.ts` | `updateRolePermissionsAction` | `canManageUsers` | `refresh()` |
-| `users/role-actions.ts` | `saveDepartment`, `saveCustomRole` | `canManageUsers` | `revalidatePath("/admin/users")` |
+| Module                  | Export                                             | Gate             | Success invalidation             |
+| ----------------------- | -------------------------------------------------- | ---------------- | -------------------------------- |
+| `users/actions.ts`      | `createUserAction`                                 | `canManageUsers` | `refresh()`                      |
+| `users/actions.ts`      | `updateUserAction` (atomic access save)            | `canManageUsers` | `refresh()`                      |
+| `users/actions.ts`      | `resetUserPasswordAction`                          | `canManageUsers` | `refresh()`                      |
+| `users/actions.ts`      | `createScopeGrantAction`, `deleteScopeGrantAction` | `canManageUsers` | `refresh()`                      |
+| `users/actions.ts`      | `updateRolePermissionsAction`                      | `canManageUsers` | `refresh()`                      |
+| `users/role-actions.ts` | `saveDepartment`, `saveCustomRole`                 | `canManageUsers` | `revalidatePath("/admin/users")` |
 
 - Keep `requireConfigurator()` in both modules. Every action re-checks the actor; hidden fields never grant capability. `canManageUsers` is exactly `SUPER_ADMIN` plus `can("configure")`, so this preserves the old role-actions gate.
 - Replace every `revalidatePath("/admin/roles")` with the canonical pathname `/admin/users`. A path revalidation of `/admin/users` covers both tab URLs; the redirect page is not the data owner.
@@ -304,13 +304,13 @@ This keeps `AccessPreview`'s required `AuthorizationUser` shape intact.
 
 `updateUserAction` keeps its export name and existing error contract, but accepts the full access form:
 
-| Field | Type | Semantics |
-| --- | --- | --- |
-| `userId` | hidden string | Target user |
-| `roleId` | required string | System role |
-| `customRoleId` | string, may be empty | Empty → `null`; inactive roles are assignable but ignored at sign-in |
+| Field          | Type                 | Semantics                                                                  |
+| -------------- | -------------------- | -------------------------------------------------------------------------- |
+| `userId`       | hidden string        | Target user                                                                |
+| `roleId`       | required string      | System role                                                                |
+| `customRoleId` | string, may be empty | Empty → `null`; inactive roles are assignable but ignored at sign-in       |
 | `departmentId` | string, may be empty | Empty → `null`; inactive departments are assignable but ignored at sign-in |
-| `isActive` | checkbox `"on"` | Absent → `false`, matching current checkbox semantics |
+| `isActive`     | checkbox `"on"`      | Absent → `false`, matching current checkbox semantics                      |
 
 The form is rendered inside a native `<details>` whose summary is “Manage access”. It reuses `ActionForm` and therefore the existing `useFormSubmission` behaviour: submit through `startTransition`, reset only when the action returns `{ ok: true }`, and never reset on `{ error }`. No `key` or remount may be tied to the action state, or entered values would be lost on validation failure.
 
@@ -318,17 +318,17 @@ Absent `customRoleId`/`departmentId` are treated as empty. The rendered UI alway
 
 ## 7. Alternatives and tradeoffs
 
-| Alternative | Why it is not chosen | Tradeoff accepted |
-| --- | --- | --- |
-| Keep `/admin/users` and `/admin/roles` as two pages and cross-link them | Preserves the split mental model and the second write path; the user card still cannot show or preview context | Less code movement, but the original problems remain |
-| Make `/admin/roles` the canonical page and put People in a tab there | `/admin/users` is the established, documented, and tested user destination; roles are configuration, not the primary daily task | The roles URL becomes a permanent redirect instead |
-| One mega-form covering access, personal grants, password reset, and role/department definitions | A password reset or grant edit would share a transaction and error surface with access changes; secret handling and add/remove list semantics are different | Four access fields are atomic; grants and password reset stay separate |
-| Make custom roles and departments many-to-many on `User` | Requires join tables, migration, seed, approval-target ambiguity, and a new workflow matching model; no approved requirement | One custom role and one department per user; composite roles must be modelled as a new single custom role |
-| Duplicate the merge in `AccessPreview` instead of sharing a helper | Guarantees future drift and would make the preview disagree with sign-in | The helper becomes the single place for merge rules and must be tested |
-| Path-based tabs, e.g. `/admin/users/people` and `/admin/users/roles` | Adds routes and redirects, while the approved canonical route is `/admin/users`; query-backed tabs match the existing `/claims/[id]?tab=` pattern | `?tab=roles` is less pretty but bookmarkable and server-rendered |
-| Keep the generic “User context” form for convenience | It is a second, weaker write path that bypasses the account card, atomic save, and last-admin context; it also keeps a user list that duplicates the People view | Admins must use the user card, which is the intended single path |
-| Emit one combined audit event for a combined save | `user.updated` and `user.context_updated` are established action names with existing filters and history; renaming or collapsing loses meaning | A successful access save writes both rows in one transaction |
-| Client-only tab state (no URL) | Loses bookmarking, refresh persistence, back/forward behaviour, and direct links from the legacy route | Every tab switch is a server navigation |
+| Alternative                                                                                     | Why it is not chosen                                                                                                                                             | Tradeoff accepted                                                                                         |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Keep `/admin/users` and `/admin/roles` as two pages and cross-link them                         | Preserves the split mental model and the second write path; the user card still cannot show or preview context                                                   | Less code movement, but the original problems remain                                                      |
+| Make `/admin/roles` the canonical page and put People in a tab there                            | `/admin/users` is the established, documented, and tested user destination; roles are configuration, not the primary daily task                                  | The roles URL becomes a permanent redirect instead                                                        |
+| One mega-form covering access, personal grants, password reset, and role/department definitions | A password reset or grant edit would share a transaction and error surface with access changes; secret handling and add/remove list semantics are different      | Four access fields are atomic; grants and password reset stay separate                                    |
+| Make custom roles and departments many-to-many on `User`                                        | Requires join tables, migration, seed, approval-target ambiguity, and a new workflow matching model; no approved requirement                                     | One custom role and one department per user; composite roles must be modelled as a new single custom role |
+| Duplicate the merge in `AccessPreview` instead of sharing a helper                              | Guarantees future drift and would make the preview disagree with sign-in                                                                                         | The helper becomes the single place for merge rules and must be tested                                    |
+| Path-based tabs, e.g. `/admin/users/people` and `/admin/users/roles`                            | Adds routes and redirects, while the approved canonical route is `/admin/users`; query-backed tabs match the existing `/claims/[id]?tab=` pattern                | `?tab=roles` is less pretty but bookmarkable and server-rendered                                          |
+| Keep the generic “User context” form for convenience                                            | It is a second, weaker write path that bypasses the account card, atomic save, and last-admin context; it also keeps a user list that duplicates the People view | Admins must use the user card, which is the intended single path                                          |
+| Emit one combined audit event for a combined save                                               | `user.updated` and `user.context_updated` are established action names with existing filters and history; renaming or collapsing loses meaning                   | A successful access save writes both rows in one transaction                                              |
+| Client-only tab state (no URL)                                                                  | Loses bookmarking, refresh persistence, back/forward behaviour, and direct links from the legacy route                                                           | Every tab switch is a server navigation                                                                   |
 
 ## 8. Material decision: one custom role and one department per user
 
@@ -352,12 +352,12 @@ Absent `customRoleId`/`departmentId` are treated as empty. The rendered UI alway
 
 ### 9.1 Canonical route and tab parsing
 
-| URL | View |
-| --- | --- |
-| `/admin/users` | People |
-| `/admin/users?tab=people` | People |
-| `/admin/users?tab=roles` | Roles & departments |
-| `/admin/users?tab=<anything else>` | People |
+| URL                                 | View                     |
+| ----------------------------------- | ------------------------ |
+| `/admin/users`                      | People                   |
+| `/admin/users?tab=people`           | People                   |
+| `/admin/users?tab=roles`            | Roles & departments      |
+| `/admin/users?tab=<anything else>`  | People                   |
 | `/admin/users?tab=roles&tab=people` | Roles (first value wins) |
 
 - `tab` is read from the awaited `searchParams`; an array uses its first element, matching `app/(workspace)/claims/[id]/page.tsx`.
@@ -387,12 +387,12 @@ Absent `customRoleId`/`departmentId` are treated as empty. The rendered UI alway
 
 Examples:
 
-| Request | 308 `Location` | Browser URL after fragment inheritance |
-| --- | --- | --- |
-| `/admin/roles` | `/admin/users?tab=roles` | `/admin/users?tab=roles` |
-| `/admin/roles?tab=people` | `/admin/users?tab=roles` | `/admin/users?tab=roles` |
+| Request                                  | 308 `Location`                       | Browser URL after fragment inheritance             |
+| ---------------------------------------- | ------------------------------------ | -------------------------------------------------- |
+| `/admin/roles`                           | `/admin/users?tab=roles`             | `/admin/users?tab=roles`                           |
+| `/admin/roles?tab=people`                | `/admin/users?tab=roles`             | `/admin/users?tab=roles`                           |
 | `/admin/roles?foo=1&foo=2#roles-heading` | `/admin/users?foo=1&foo=2&tab=roles` | `/admin/users?foo=1&foo=2&tab=roles#roles-heading` |
-| `/admin/roles#departments-heading` | `/admin/users?tab=roles` | `/admin/users?tab=roles#departments-heading` |
+| `/admin/roles#departments-heading`       | `/admin/users?tab=roles`             | `/admin/users?tab=roles#departments-heading`       |
 
 **Fragment inheritance.** Fragments are never sent to the server, so the redirect cannot copy or rewrite them. Under RFC 9110 §10.2.2, a 3xx `Location` without a fragment causes the user agent to inherit the original request's fragment. The redirect target therefore intentionally has no fragment. Meaningful legacy anchors continue to resolve because the new roles view keeps the exact IDs `departments-heading` and `roles-heading`. The old `user-context-heading` section is removed, so links to that anchor land at the top of the roles tab rather than at a missing section; that break is intentional because the section no longer exists.
 
@@ -529,17 +529,17 @@ The last-admin lock and the session deletion must stay inside this transaction. 
 
 ### 11.4 Audit events
 
-| Action name | Emitted when | Entity | Payload |
-| --- | --- | --- | --- |
-| `user.created` | A user is created | `User` | Existing username/displayName/email/role/isActive/mustChangePassword shape |
-| `user.updated` | Every successful access save | `User` | `before: { role, isActive }`; `after: { role, isActive, activeSessionsRevoked?: true }` |
-| `user.context_updated` | Every successful access save | `User` | `before`/`after` with `id`, `customRoleId`, `departmentId` |
-| `user.password_reset` | Password reset | `User` | Existing `mustChangePassword`/`activeSessionsRevoked` shape |
-| `user.scope_grant_created` | A personal grant is added | `UserScopeGrant` | Existing grant shape |
-| `user.scope_grant_deleted` | A personal grant is removed | `UserScopeGrant` | Existing grant shape |
-| `role.permissions_updated` | System-role permissions are replaced | `Role` | Before/after action arrays |
-| `config.department_saved` | Department create/update | `Department` | Existing before/after record |
-| `config.custom_role_saved` | Custom-role create/update | `CustomRole` | Existing before/after record plus action keys and scope grants |
+| Action name                | Emitted when                         | Entity           | Payload                                                                                 |
+| -------------------------- | ------------------------------------ | ---------------- | --------------------------------------------------------------------------------------- |
+| `user.created`             | A user is created                    | `User`           | Existing username/displayName/email/role/isActive/mustChangePassword shape              |
+| `user.updated`             | Every successful access save         | `User`           | `before: { role, isActive }`; `after: { role, isActive, activeSessionsRevoked?: true }` |
+| `user.context_updated`     | Every successful access save         | `User`           | `before`/`after` with `id`, `customRoleId`, `departmentId`                              |
+| `user.password_reset`      | Password reset                       | `User`           | Existing `mustChangePassword`/`activeSessionsRevoked` shape                             |
+| `user.scope_grant_created` | A personal grant is added            | `UserScopeGrant` | Existing grant shape                                                                    |
+| `user.scope_grant_deleted` | A personal grant is removed          | `UserScopeGrant` | Existing grant shape                                                                    |
+| `role.permissions_updated` | System-role permissions are replaced | `Role`           | Before/after action arrays                                                              |
+| `config.department_saved`  | Department create/update             | `Department`     | Existing before/after record                                                            |
+| `config.custom_role_saved` | Custom-role create/update            | `CustomRole`     | Existing before/after record plus action keys and scope grants                          |
 
 A successful access save writes both `user.updated` and `user.context_updated` in the same transaction, in that order. This preserves the existing `updateUserAction` behaviour of always recording `user.updated` and the existing `assignUserContext` behaviour of always recording `user.context_updated`; when a field group did not change, its before/after values are identical. The extra row is the accepted cost of never losing a save event or changing the established event names. `user.context_updated` is not renamed or merged into `user.updated`, because existing audit filters and history use both names.
 
@@ -552,49 +552,49 @@ A successful access save writes both `user.updated` and `user.context_updated` i
 
 ## 12. Risks and mitigations
 
-| Risk | Impact | Mitigation |
-| --- | --- | --- |
-| A permanent 308 may be cached by browsers, so a future target change is sticky | Users may keep reaching an old target after a later redesign | Keep the target stable, test the helper, and avoid auth-dependent redirects; use the canonical page as the only owner |
-| Fragments never reach the server | An old anchor such as `user-context-heading` cannot be rewritten or aliased | Keep the meaningful IDs `departments-heading` and `roles-heading`; accept that the removed anchor lands at the top of the roles view |
-| Preview merge drifts from sign-in merge again | Administrators grant access based on a misleading preview | One pure helper used by both; unit tests for active/inactive custom role, dedupe, and configure filtering |
-| `lib/workflow.ts` keeps a separate snapshot merge | Workflow eligibility and preview could diverge on custom-role permissions | Document the separation; keep the helper pure so workflow can adopt it later; do not silently change workflow semantics in this design |
-| Form values or disclosure state are lost on validation failure | Administrators retype assignments and may submit the wrong state | Reuse `useFormSubmission`; reset only on success; no state-keyed remount; error path does not refresh |
-| Concurrent administrators remove the last Super Admin | Administration lockout | The existing `FOR UPDATE` lock and in-transaction count remain; the last-admin test stays |
-| Two audit rows describe one save | Auditors must correlate rows | Both rows are written in one transaction with the same entity ID and adjacent order; a no-op field group records identical before/after values |
-| Deactivating a custom role or department does not revoke sessions | A user's open tab may look stale until the next request | Effective access is recomputed per request; preview labels inactive associations; document that no session revocation is needed |
-| Sidebar, tests, and documentation still reference `/admin/roles` during the change | Failing tests or misleading docs | Update the exact sidebar assertion and docs in the companion plan; the redirect keeps every old link working meanwhile |
-| Role/department actions still revalidate `/admin/roles` | Stale unified page after editing a role or department | Replace with `revalidatePath("/admin/users")` in the moved action module |
-| Inactive records remain assignable | Administrators may think the assignment is active | Show “(inactive)” in the selects and a clear ignored-at-sign-in note in the preview |
-| Removing `configure` from the Super Admin role can lock the administration UI | No administrator can reach the page | Pre-existing behaviour of the system-role editor; this design does not add a new lockout guard, and recovery remains a database/seed operation |
-| The roles view over-fetches users and masters it no longer needs | Slower admin page | Each view owns its queries; the roles view loads only roles, custom roles, and departments |
+| Risk                                                                               | Impact                                                                      | Mitigation                                                                                                                                     |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| A permanent 308 may be cached by browsers, so a future target change is sticky     | Users may keep reaching an old target after a later redesign                | Keep the target stable, test the helper, and avoid auth-dependent redirects; use the canonical page as the only owner                          |
+| Fragments never reach the server                                                   | An old anchor such as `user-context-heading` cannot be rewritten or aliased | Keep the meaningful IDs `departments-heading` and `roles-heading`; accept that the removed anchor lands at the top of the roles view           |
+| Preview merge drifts from sign-in merge again                                      | Administrators grant access based on a misleading preview                   | One pure helper used by both; unit tests for active/inactive custom role, dedupe, and configure filtering                                      |
+| `lib/workflow.ts` keeps a separate snapshot merge                                  | Workflow eligibility and preview could diverge on custom-role permissions   | Document the separation; keep the helper pure so workflow can adopt it later; do not silently change workflow semantics in this design         |
+| Form values or disclosure state are lost on validation failure                     | Administrators retype assignments and may submit the wrong state            | Reuse `useFormSubmission`; reset only on success; no state-keyed remount; error path does not refresh                                          |
+| Concurrent administrators remove the last Super Admin                              | Administration lockout                                                      | The existing `FOR UPDATE` lock and in-transaction count remain; the last-admin test stays                                                      |
+| Two audit rows describe one save                                                   | Auditors must correlate rows                                                | Both rows are written in one transaction with the same entity ID and adjacent order; a no-op field group records identical before/after values |
+| Deactivating a custom role or department does not revoke sessions                  | A user's open tab may look stale until the next request                     | Effective access is recomputed per request; preview labels inactive associations; document that no session revocation is needed                |
+| Sidebar, tests, and documentation still reference `/admin/roles` during the change | Failing tests or misleading docs                                            | Update the exact sidebar assertion and docs in the companion plan; the redirect keeps every old link working meanwhile                         |
+| Role/department actions still revalidate `/admin/roles`                            | Stale unified page after editing a role or department                       | Replace with `revalidatePath("/admin/users")` in the moved action module                                                                       |
+| Inactive records remain assignable                                                 | Administrators may think the assignment is active                           | Show “(inactive)” in the selects and a clear ignored-at-sign-in note in the preview                                                            |
+| Removing `configure` from the Super Admin role can lock the administration UI      | No administrator can reach the page                                         | Pre-existing behaviour of the system-role editor; this design does not add a new lockout guard, and recovery remains a database/seed operation |
+| The roles view over-fetches users and masters it no longer needs                   | Slower admin page                                                           | Each view owns its queries; the roles view loads only roles, custom roles, and departments                                                     |
 
 ## 13. Verification matrix
 
 This matrix names the evidence and the checks. Task ordering, exact test edits, and execution belong in the companion implementation plan; this design document does not implement or run them.
 
-| Requirement | Evidence | Command or check |
-| --- | --- | --- |
-| `/admin/users` is the canonical page; People is default | New `tests/admin-access.test.ts` for `parseAdminTab`; manual page load | `npx vitest run --project unit tests/admin-access.test.ts`; open `/admin/users` |
-| `?tab=roles` selects the roles view; invalid values fall back to People | Same helper test plus manual navigation | Open `/admin/users?tab=roles`, `/admin/users?tab=people`, `/admin/users?tab=bogus` |
-| `/admin/roles` permanently redirects, preserves repeated query keys, forces `tab=roles`, and inherits fragments | New `tests/admin-access.test.ts` for `legacyRolesRedirectHref`; source assertion that the page uses `permanentRedirect` and awaits `searchParams`; manual 308 inspection | `curl.exe -sI "http://127.0.0.1:3000/admin/roles?tab=people&foo=1&foo=2"`; browser check `/admin/roles#roles-heading` |
-| Sidebar has exactly one Users & access item | Updated `tests/route-navigation.test.ts` exact href list; `tests/dashboard-chrome.test.ts` route assertions | `npx vitest run --project unit tests/route-navigation.test.ts tests/dashboard-chrome.test.ts` |
-| `departments-heading` and `roles-heading` remain; `user-context-heading` is gone | `tests/admin-user-access-ui.test.ts` source assertion; manual anchor navigation | `rg -n -e "departments-heading" -e "roles-heading" -e "user-context-heading" app` |
-| Atomic save updates system role, custom role, department, and active flag in one transaction | `tests/admin-user-access-actions.test.ts`; extended `tests/auth.db.test.ts`; source inspection of the single `$transaction` | `npx vitest run --project unit tests/admin-user-access-actions.test.ts`; `npm run test:db -- tests/auth.db.test.ts` |
-| Validation failure preserves form values and writes nothing | Existing `tests/auth.db.test.ts` no-write tests; `tests/admin-user-access-actions.test.ts` missing-reference tests; manual browser error flow | `npx vitest run --project unit tests/admin-user-access-actions.test.ts`; submit an invalid access form and inspect the fields and audit count |
-| Last active Super Admin cannot be deactivated or demoted | `tests/admin-user-access-actions.test.ts`; existing `tests/auth.db.test.ts` “the last active Super Admin cannot be deactivated” | `npx vitest run --project unit tests/admin-user-access-actions.test.ts`; `npm run test:db -- tests/auth.db.test.ts` |
-| Deactivation revokes sessions | `tests/admin-user-access-actions.test.ts` deactivation test; existing password-reset session test | `npx vitest run --project unit tests/admin-user-access-actions.test.ts`; `npm run test:db -- tests/auth.db.test.ts` |
-| Audit names and payloads remain stable | `tests/admin-user-access-actions.test.ts`; extended `tests/auth.db.test.ts` counts for `user.updated` and `user.context_updated`; existing reset/grant tests; `tests/admin-role-actions.test.ts` for role/department audit names | `npx vitest run --project unit tests/admin-user-access-actions.test.ts tests/admin-role-actions.test.ts`; `npm run test:db -- tests/auth.db.test.ts` |
-| Effective merge matches sign-in, including active custom-role permissions, dedupe, configure filtering, and scopes | `tests/authz.test.ts` `mergeEffectiveAccess` tests; extended `tests/access-preview.test.ts` | `npx vitest run --project unit tests/authz.test.ts tests/access-preview.test.ts` |
-| Preview explains the ALLOW-scope requirement, denies, department-not-scope, and inactive associations | `tests/access-preview.test.ts` plus manual copy review | `npx vitest run --project unit tests/access-preview.test.ts`; read the rendered preview |
-| Personal grants and password reset remain on the People view and separate from the atomic form | Existing `tests/auth.db.test.ts` create/reset/grant tests; source inspection | `npx vitest run --project db tests/auth.db.test.ts` |
-| Generic User context form/list and `assignUserContext` are removed | `tests/admin-user-access-ui.test.ts` source assertions | `rg -n -e "UserContextForm" -e "assignUserContext" -e "user-context-heading" app components lib` (the UI test intentionally contains the negative-assertion string) |
-| System-role permission editor, custom-role editor, and department form are in the roles view | `tests/admin-user-access-ui.test.ts` source assertions; manual page load | Open `/admin/users?tab=roles` and exercise the available forms |
-| Authorization is re-checked in every action | `tests/admin-user-access-actions.test.ts`, `tests/admin-role-actions.test.ts`; source inspection of both action modules | `npx vitest run --project unit tests/admin-user-access-actions.test.ts tests/admin-role-actions.test.ts`; `rg -n "requireConfigurator" "app/(workspace)/admin/users"` |
-| No schema, dependency, lockfile, seed, or migration change | Git diff inspection | `git diff --stat`; `git status --short`; `git diff --check`; confirm `prisma/schema.prisma`, `prisma/migrations/**`, `package.json`, `package-lock.json` are untouched |
-| Schema remains valid | No migration expected | `npm run db:validate` |
-| Documentation remains consistent | `tests/terminology-and-layout.test.ts` plus a grep of the four documents; the only `/admin/roles` mentions must be the intentional “old URL redirects here” notes | `npx vitest run --project unit tests/terminology-and-layout.test.ts`; `rg -n "/admin/roles" README.md docs/user-guides.md docs/workflow-and-audit.md docs/operator-runbook.md` |
-| Full regression suite | Unit, DB, build, and formatting | `npm test`; `npm run test:db -- tests/auth.db.test.ts`; `npm run build`; `npm run format:check` |
-| Types and lint | TypeScript and ESLint | `npm run typecheck`; `npm run lint` |
+| Requirement                                                                                                        | Evidence                                                                                                                                                                                                                         | Command or check                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/admin/users` is the canonical page; People is default                                                            | New `tests/admin-access.test.ts` for `parseAdminTab`; manual page load                                                                                                                                                           | `npx vitest run --project unit tests/admin-access.test.ts`; open `/admin/users`                                                                                                |
+| `?tab=roles` selects the roles view; invalid values fall back to People                                            | Same helper test plus manual navigation                                                                                                                                                                                          | Open `/admin/users?tab=roles`, `/admin/users?tab=people`, `/admin/users?tab=bogus`                                                                                             |
+| `/admin/roles` permanently redirects, preserves repeated query keys, forces `tab=roles`, and inherits fragments    | New `tests/admin-access.test.ts` for `legacyRolesRedirectHref`; source assertion that the page uses `permanentRedirect` and awaits `searchParams`; manual 308 inspection                                                         | `curl.exe -sI "http://127.0.0.1:3000/admin/roles?tab=people&foo=1&foo=2"`; browser check `/admin/roles#roles-heading`                                                          |
+| Sidebar has exactly one Users & access item                                                                        | Updated `tests/route-navigation.test.ts` exact href list; `tests/dashboard-chrome.test.ts` route assertions                                                                                                                      | `npx vitest run --project unit tests/route-navigation.test.ts tests/dashboard-chrome.test.ts`                                                                                  |
+| `departments-heading` and `roles-heading` remain; `user-context-heading` is gone                                   | `tests/admin-user-access-ui.test.ts` source assertion; manual anchor navigation                                                                                                                                                  | `rg -n -e "departments-heading" -e "roles-heading" -e "user-context-heading" app`                                                                                              |
+| Atomic save updates system role, custom role, department, and active flag in one transaction                       | `tests/admin-user-access-actions.test.ts`; extended `tests/auth.db.test.ts`; source inspection of the single `$transaction`                                                                                                      | `npx vitest run --project unit tests/admin-user-access-actions.test.ts`; `npm run test:db -- tests/auth.db.test.ts`                                                            |
+| Validation failure preserves form values and writes nothing                                                        | Existing `tests/auth.db.test.ts` no-write tests; `tests/admin-user-access-actions.test.ts` missing-reference tests; manual browser error flow                                                                                    | `npx vitest run --project unit tests/admin-user-access-actions.test.ts`; submit an invalid access form and inspect the fields and audit count                                  |
+| Last active Super Admin cannot be deactivated or demoted                                                           | `tests/admin-user-access-actions.test.ts`; existing `tests/auth.db.test.ts` “the last active Super Admin cannot be deactivated”                                                                                                  | `npx vitest run --project unit tests/admin-user-access-actions.test.ts`; `npm run test:db -- tests/auth.db.test.ts`                                                            |
+| Deactivation revokes sessions                                                                                      | `tests/admin-user-access-actions.test.ts` deactivation test; existing password-reset session test                                                                                                                                | `npx vitest run --project unit tests/admin-user-access-actions.test.ts`; `npm run test:db -- tests/auth.db.test.ts`                                                            |
+| Audit names and payloads remain stable                                                                             | `tests/admin-user-access-actions.test.ts`; extended `tests/auth.db.test.ts` counts for `user.updated` and `user.context_updated`; existing reset/grant tests; `tests/admin-role-actions.test.ts` for role/department audit names | `npx vitest run --project unit tests/admin-user-access-actions.test.ts tests/admin-role-actions.test.ts`; `npm run test:db -- tests/auth.db.test.ts`                           |
+| Effective merge matches sign-in, including active custom-role permissions, dedupe, configure filtering, and scopes | `tests/authz.test.ts` `mergeEffectiveAccess` tests; extended `tests/access-preview.test.ts`                                                                                                                                      | `npx vitest run --project unit tests/authz.test.ts tests/access-preview.test.ts`                                                                                               |
+| Preview explains the ALLOW-scope requirement, denies, department-not-scope, and inactive associations              | `tests/access-preview.test.ts` plus manual copy review                                                                                                                                                                           | `npx vitest run --project unit tests/access-preview.test.ts`; read the rendered preview                                                                                        |
+| Personal grants and password reset remain on the People view and separate from the atomic form                     | Existing `tests/auth.db.test.ts` create/reset/grant tests; source inspection                                                                                                                                                     | `npx vitest run --project db tests/auth.db.test.ts`                                                                                                                            |
+| Generic User context form/list and `assignUserContext` are removed                                                 | `tests/admin-user-access-ui.test.ts` source assertions                                                                                                                                                                           | `rg -n -e "UserContextForm" -e "assignUserContext" -e "user-context-heading" app components lib` (the UI test intentionally contains the negative-assertion string)            |
+| System-role permission editor, custom-role editor, and department form are in the roles view                       | `tests/admin-user-access-ui.test.ts` source assertions; manual page load                                                                                                                                                         | Open `/admin/users?tab=roles` and exercise the available forms                                                                                                                 |
+| Authorization is re-checked in every action                                                                        | `tests/admin-user-access-actions.test.ts`, `tests/admin-role-actions.test.ts`; source inspection of both action modules                                                                                                          | `npx vitest run --project unit tests/admin-user-access-actions.test.ts tests/admin-role-actions.test.ts`; `rg -n "requireConfigurator" "app/(workspace)/admin/users"`          |
+| No schema, dependency, lockfile, seed, or migration change                                                         | Git diff inspection                                                                                                                                                                                                              | `git diff --stat`; `git status --short`; `git diff --check`; confirm `prisma/schema.prisma`, `prisma/migrations/**`, `package.json`, `package-lock.json` are untouched         |
+| Schema remains valid                                                                                               | No migration expected                                                                                                                                                                                                            | `npm run db:validate`                                                                                                                                                          |
+| Documentation remains consistent                                                                                   | `tests/terminology-and-layout.test.ts` plus a grep of the four documents; the only `/admin/roles` mentions must be the intentional “old URL redirects here” notes                                                                | `npx vitest run --project unit tests/terminology-and-layout.test.ts`; `rg -n "/admin/roles" README.md docs/user-guides.md docs/workflow-and-audit.md docs/operator-runbook.md` |
+| Full regression suite                                                                                              | Unit, DB, build, and formatting                                                                                                                                                                                                  | `npm test`; `npm run test:db -- tests/auth.db.test.ts`; `npm run build`; `npm run format:check`                                                                                |
+| Types and lint                                                                                                     | TypeScript and ESLint                                                                                                                                                                                                            | `npm run typecheck`; `npm run lint`                                                                                                                                            |
 
 ## 14. Open questions / unresolved ambiguity
 
