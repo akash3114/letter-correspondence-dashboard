@@ -6,6 +6,7 @@ import {
   EMPTY_DASHBOARD_FILTERS,
   MAX_VALUES_PER_FIELD,
   clearDashboardFilter,
+  countActiveDashboardFilters,
   dashboardFilterParams,
   dashboardFilterWhere,
   dashboardFiltersHref,
@@ -94,6 +95,20 @@ describe("dashboard URL filter parsing", () => {
     ).toBe(false);
   });
 
+  it("ignores the removed Owner and HO handler dashboard keys", () => {
+    const filters = parseDashboardFilters({
+      df_owner: "u1",
+      df_handler: "u2",
+      df_status: "s1",
+    });
+
+    expect(filters).not.toHaveProperty("owner");
+    expect(filters).not.toHaveProperty("handler");
+    expect("df_owner" in DASHBOARD_QUERY_KEYS).toBe(false);
+    expect("df_handler" in DASHBOARD_QUERY_KEYS).toBe(false);
+    expect(filters.status).toEqual(["s1"]);
+  });
+
   it("validates ISO createdAt bounds and swaps reversed dates", () => {
     const invalid = parseDashboardFilters({
       [DASHBOARD_QUERY_KEYS.dateFrom]: "2026-02-30",
@@ -153,6 +168,27 @@ describe("dashboard filter URL state", () => {
     expect(parseDashboardFilters(withUnknown)).toEqual(filters);
   });
 
+  it("persists the analytics/project-summary view in the same URL state", () => {
+    const summary = filter({ view: "summary", status: ["s1"] });
+    const params = dashboardFilterParams(summary);
+
+    expect(params.get(DASHBOARD_QUERY_KEYS.view)).toBe("summary");
+    expect(parseDashboardFilters(params).view).toBe("summary");
+    expect(dashboardFiltersHref(summary)).toBe(
+      `/dashboard?${params.toString()}`,
+    );
+    expect(dashboardFiltersHref(resetDashboardFilters())).toBe("/dashboard");
+    // View is navigation state, not a data filter: it neither narrows the query
+    // nor inflates the active-filter badge.
+    expect(parseDashboardFilters({ df_view: "nonsense" }).view).toBe(
+      "analytics",
+    );
+    expect(dashboardFilterWhere(summary)).toEqual({
+      AND: [{ OR: [{ statusId: "s1" }] }],
+    });
+    expect(countActiveDashboardFilters(summary)).toBe(1);
+  });
+
   it("keeps the quick range presets, custom days and the ageing threshold", () => {
     expect(RANGE_PRESET_DAYS).toEqual([7, 30, 90]);
     expect(DEFAULT_RANGE_DAYS).toBe(30);
@@ -193,13 +229,13 @@ describe("dashboard filter URL state", () => {
   });
 
   it("toggles one checkbox value, caps selections and preserves other fields", () => {
-    const original = filter({ q: "notice", status: ["s1"], owner: ["u1"] });
+    const original = filter({ q: "notice", status: ["s1"], project: ["p1"] });
     const snapshot = structuredClone(original);
 
     const added = toggleDashboardFilter(original, "status", "s2", true);
     expect(added.status).toEqual(["s1", "s2"]);
     expect(added.q).toBe("notice");
-    expect(added.owner).toEqual(["u1"]);
+    expect(added.project).toEqual(["p1"]);
     expect(toggleDashboardFilter(added, "status", "s2", false).status).toEqual([
       "s1",
     ]);
@@ -216,6 +252,20 @@ describe("dashboard filter URL state", () => {
     expect(hasActiveDashboardFilters(resetDashboardFilters())).toBe(false);
     expect(hasActiveDashboardFilters(added)).toBe(true);
   });
+
+  it("counts every active filter value for the trigger badge", () => {
+    expect(countActiveDashboardFilters(resetDashboardFilters())).toBe(0);
+    expect(
+      countActiveDashboardFilters(
+        filter({
+          q: "notice",
+          status: ["s1", "s2"],
+          dateFrom: "2026-01-01",
+        }),
+      ),
+    ).toBe(4);
+    expect(countActiveDashboardFilters(filter({ ageDays: 45 }))).toBe(1);
+  });
 });
 
 describe("dashboard Prisma predicate", () => {
@@ -224,7 +274,7 @@ describe("dashboard Prisma predicate", () => {
       filter({
         q: "NH48",
         status: ["s1", "s2"],
-        owner: ["u1"],
+        project: ["p1"],
         dateFrom: "2026-01-01",
         dateTo: "2026-01-31",
       }),
@@ -247,8 +297,8 @@ describe("dashboard Prisma predicate", () => {
             },
           ],
         },
+        { OR: [{ projectId: "p1" }] },
         { OR: [{ statusId: "s1" }, { statusId: "s2" }] },
-        { OR: [{ ownerUserId: "u1" }] },
         {
           createdAt: {
             gte: new Date("2026-01-01T00:00:00.000Z"),
@@ -289,8 +339,6 @@ describe("dashboard Prisma predicate", () => {
       "claimTypeId",
       "statusId",
       "raisedById",
-      "ownerUserId",
-      "hoHandlerUserId",
     ]);
   });
 });

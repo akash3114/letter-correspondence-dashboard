@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const headingClasses = "min-w-0 text-xs font-semibold text-slate-900";
+const headingClasses = "min-w-0 text-sm font-semibold text-ink";
 
 /**
  * One analytics card: heading, optional description, optional action link, the
@@ -32,23 +32,27 @@ export function AnalyticsPanel({
   title: ReactNode;
 }) {
   return (
-    <div className={cn("min-w-0 scroll-mt-2", className)} id={id}>
-      <section className="min-w-0 rounded-md border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 border-b border-slate-100 px-2.5 py-1.5">
+    <div className={cn("min-w-0 scroll-mt-24", className)} id={id}>
+      <section
+        aria-labelledby={`${id}-title`}
+        className="border-line bg-surface min-w-0 overflow-hidden rounded-xl border shadow-sm"
+      >
+        <div className="border-line/70 flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b px-4 py-2">
           <div className="min-w-0">
             <h2
-              className={cn(headingClasses, "flex min-w-0 items-center gap-1")}
+              className={cn(headingClasses, "flex min-w-0 items-center gap-2")}
+              id={`${id}-title`}
             >
               {title}
             </h2>
             {description ? (
-              <p className="text-[10px] leading-4 text-slate-500">
+              <p className="text-muted-ink mt-0.5 text-[11px] leading-4">
                 {description}
               </p>
             ) : null}
           </div>
           {action ? (
-            <div className="flex shrink-0 items-center gap-1.5">{action}</div>
+            <div className="flex shrink-0 items-center gap-2">{action}</div>
           ) : null}
         </div>
         {children}

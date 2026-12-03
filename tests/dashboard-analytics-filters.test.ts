@@ -135,7 +135,7 @@ describe("dashboard analytics with active filters", () => {
     });
   });
 
-  it("keeps option lists scope-aware but independent of active filters", async () => {
+  it("keeps the remaining option lists scope-aware and independent of active filters", async () => {
     await getDashboardData(user, filters);
 
     const byField = new Map<string, unknown[][]>();
@@ -150,13 +150,17 @@ describe("dashboard analytics with active filters", () => {
       "projectId",
       "claimTypeId",
       "raisedById",
-      "ownerUserId",
-      "hoHandlerUserId",
     ]) {
       const calls = byField.get(field) ?? [];
       expect(calls).toHaveLength(2);
       expect(calls.some((call) => whereOf(call) === SCOPE)).toBe(true);
       expect(calls.some((call) => scopeAndFilter(whereOf(call)))).toBe(true);
+    }
+    // Workload groups remain; they are analytics data, not filter options.
+    for (const field of ["ownerUserId", "hoHandlerUserId"]) {
+      const calls = byField.get(field) ?? [];
+      expect(calls).toHaveLength(1);
+      expect(scopeAndFilter(whereOf(calls[0] as unknown[]))).toBe(true);
     }
     // Reference-data lookups only resolve labels; they never re-apply filters.
     for (const lookup of [
@@ -173,6 +177,22 @@ describe("dashboard analytics with active filters", () => {
         ]);
       }
     }
+  });
+
+  it("drops removed filter options while retaining workload analytics", async () => {
+    const data = await getDashboardData(user, filters);
+
+    expect(data.options).not.toHaveProperty("owner");
+    expect(data.options).not.toHaveProperty("hoHandler");
+    expect(Object.keys(data.options).sort()).toEqual([
+      "claimType",
+      "entity",
+      "party",
+      "project",
+      "status",
+    ]);
+    expect(data.workload).toHaveProperty("owner");
+    expect(data.workload).toHaveProperty("hoHandler");
   });
 
   it("applies scope plus filters in each standalone analytics query", async () => {

@@ -5,6 +5,8 @@ import type { Prisma } from "@/generated/prisma/client";
  * register's query shape: dashboard filters change analytics only and must
  * never be forwarded to /register.
  */
+export type DashboardView = "analytics" | "summary";
+
 export type DashboardFilters = {
   q: string;
   number: string;
@@ -13,17 +15,17 @@ export type DashboardFilters = {
   claimType: string[];
   status: string[];
   party: string[];
-  owner: string[];
-  handler: string[];
   dateFrom: string;
   dateTo: string;
-  /** Ageing threshold in days for the aged KPI, ageing bars and scope summary. */
+  /** Ageing threshold in days for the aged KPI and the ageing line chart. */
   ageDays: number;
+  /** Lower analytical surface selected on the dashboard. */
+  view: DashboardView;
 };
 
 export type DashboardMultiKey = Exclude<
   keyof DashboardFilters,
-  "q" | "number" | "dateFrom" | "dateTo" | "ageDays"
+  "q" | "number" | "dateFrom" | "dateTo" | "ageDays" | "view"
 >;
 
 export type RawDashboardQuery = Record<string, string | string[] | undefined>;
@@ -42,11 +44,10 @@ export const DASHBOARD_QUERY_KEYS = {
   claimType: "df_claimType",
   status: "df_status",
   party: "df_party",
-  owner: "df_owner",
-  handler: "df_handler",
   dateFrom: "df_dateFrom",
   dateTo: "df_dateTo",
   ageDays: "df_ageDays",
+  view: "df_view",
 } as const satisfies Record<keyof DashboardFilters, string>;
 
 const MAX_TEXT_LENGTH = 200;
@@ -80,11 +81,10 @@ export const EMPTY_DASHBOARD_FILTERS: Readonly<DashboardFilters> =
     claimType: [],
     status: [],
     party: [],
-    owner: [],
-    handler: [],
     dateFrom: "",
     dateTo: "",
     ageDays: DEFAULT_AGEING_THRESHOLD_DAYS,
+    view: "analytics",
   });
 
 /** Multi-select URL keys, their visible labels and the matching Matter fields. */
@@ -98,8 +98,6 @@ export const DASHBOARD_MULTI_FIELDS: readonly {
   { key: "claimType", label: "Claim type", matterField: "claimTypeId" },
   { key: "status", label: "Status", matterField: "statusId" },
   { key: "party", label: "Party", matterField: "raisedById" },
-  { key: "owner", label: "Owner", matterField: "ownerUserId" },
-  { key: "handler", label: "HO handler", matterField: "hoHandlerUserId" },
 ];
 
 export function resetDashboardFilters(): DashboardFilters {
@@ -111,11 +109,10 @@ export function resetDashboardFilters(): DashboardFilters {
     claimType: [],
     status: [],
     party: [],
-    owner: [],
-    handler: [],
     dateFrom: "",
     dateTo: "",
     ageDays: DEFAULT_AGEING_THRESHOLD_DAYS,
+    view: "analytics",
   };
 }
 
@@ -233,6 +230,10 @@ export function parseDashboardFilters(
   filters.ageDays = parseAgeingThresholdDays(
     valuesFor(query, DASHBOARD_QUERY_KEYS.ageDays),
   );
+  filters.view =
+    valuesFor(query, DASHBOARD_QUERY_KEYS.view)[0] === "summary"
+      ? "summary"
+      : "analytics";
   if (filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo) {
     const earlier = filters.dateFrom;
     filters.dateFrom = filters.dateTo;
@@ -242,15 +243,25 @@ export function parseDashboardFilters(
 }
 
 export function hasActiveDashboardFilters(filters: DashboardFilters): boolean {
-  return (
-    Boolean(
-      filters.q ||
-      filters.number ||
-      filters.dateFrom ||
-      filters.dateTo ||
-      filters.ageDays !== DEFAULT_AGEING_THRESHOLD_DAYS,
-    ) || DASHBOARD_MULTI_FIELDS.some(({ key }) => filters[key].length > 0)
-  );
+  return countActiveDashboardFilters(filters) > 0;
+}
+
+/**
+ * Number of active filter values, used for the compact trigger badge. A
+ * multi-select contributes one per selected id so "Clear all" and the badge
+ * always describe the same state.
+ */
+export function countActiveDashboardFilters(filters: DashboardFilters): number {
+  let count = 0;
+  if (filters.q) count += 1;
+  if (filters.number) count += 1;
+  for (const { key } of DASHBOARD_MULTI_FIELDS) {
+    count += filters[key].length;
+  }
+  if (filters.dateFrom) count += 1;
+  if (filters.dateTo) count += 1;
+  if (filters.ageDays !== DEFAULT_AGEING_THRESHOLD_DAYS) count += 1;
+  return count;
 }
 
 /** Deterministic serializer: no unknown keys, no empty values. */
@@ -269,6 +280,9 @@ export function dashboardFilterParams(
   if (filters.dateTo) params.set(DASHBOARD_QUERY_KEYS.dateTo, filters.dateTo);
   if (filters.ageDays !== DEFAULT_AGEING_THRESHOLD_DAYS) {
     params.set(DASHBOARD_QUERY_KEYS.ageDays, String(filters.ageDays));
+  }
+  if (filters.view === "summary") {
+    params.set(DASHBOARD_QUERY_KEYS.view, "summary");
   }
   return params;
 }

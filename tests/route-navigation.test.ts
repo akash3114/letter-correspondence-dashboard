@@ -162,14 +162,16 @@ describe("canonical routes", () => {
     );
   });
 
-  it("leaves dashboard links and export independent of dashboard filter state", () => {
+  it("keeps register export independent while the summary export reuses filters", () => {
     const dashboard = source("app/(workspace)/dashboard/page.tsx");
     const exportRoute = source("app/api/export/route.ts");
+    const summaryRoute = source("app/api/export/project-summary/route.ts");
     expect(dashboard).toContain(
       'return query ? `/register?${query}` : "/register"',
     );
     expect(dashboard).toContain('href="/api/export?format=xlsx"');
-    expect(dashboard).toContain('href="/api/export?format=xlsx&raw=1"');
+    expect(dashboard).toContain("projectSummaryExportHref(filters)");
+    expect(dashboard).not.toContain('href="/api/export?format=xlsx&raw=1"');
     expect(dashboard).not.toContain("/api/export?format=xlsx&df_");
     for (const token of [
       "DASHBOARD_QUERY_KEYS",
@@ -179,5 +181,10 @@ describe("canonical routes", () => {
     ]) {
       expect(exportRoute).not.toContain(token);
     }
+    // The focused summary route is the only export that understands df_* and
+    // it is gated by the dashboard capability.
+    expect(summaryRoute).toContain("parseDashboardFilters(params)");
+    expect(summaryRoute).toContain("canViewDashboard(user)");
+    expect(summaryRoute).toContain("getProjectSummary(user, filters)");
   });
 });
