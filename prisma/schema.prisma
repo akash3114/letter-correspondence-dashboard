@@ -87,6 +87,19 @@ enum WorkflowConfigStatus {
   PUBLISHED
 }
 
+enum WorkflowInstanceStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum WorkflowTokenStatus {
+  ACTIVE
+  WAITING
+  COMPLETED
+  CONSUMED
+}
+
 model Entity {
   id               String                 @id @default(uuid()) @db.Uuid
   code             String                 @unique
@@ -227,6 +240,8 @@ model User {
   workflowEvents          WorkflowEvent[]
   auditEvents             AuditEvent[]
   workflowApprovals       WorkflowApproval[]
+  workflowStageDecisions  WorkflowStageDecision[]
+  workflowRoutingEvents   WorkflowRoutingEvent[]
   namedApprovalTargets    WorkflowApprovalTarget[] @relation("NamedApprovalTargets")
   createdConfigVersions   WorkflowConfigVersion[]  @relation("ConfigCreatedBy")
   publishedConfigVersions WorkflowConfigVersion[]  @relation("ConfigPublishedBy")
@@ -304,6 +319,8 @@ model Matter {
   hoHandlerUserId        String?            @db.Uuid
   dueDate                DateTime?          @db.Date
   statusId               String             @db.Uuid
+  /// Pins a routed matter to the published snapshot that governs it.
+  workflowConfigVersionId String?           @db.Uuid
   ageingStartDate        DateTime           @db.Date
   closedAt               DateTime?          @db.Timestamptz(3)
   initialClaimedAmount   BigInt
@@ -325,6 +342,9 @@ model Matter {
   owner                  User?              @relation("MatterOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   hoHandler              User?              @relation("MatterHandler", fields: [hoHandlerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   status                 Status             @relation(fields: [statusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  workflowConfigVersion  WorkflowConfigVersion? @relation("MatterWorkflowVersion", fields: [workflowConfigVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  routingInstance        WorkflowInstance?
+  routingEvents          WorkflowRoutingEvent[]
   latestCorrespondence   Correspondence?    @relation("LatestCorrespondence", fields: [latestCorrespondenceId, id], references: [id, matterId], onDelete: Restrict, onUpdate: Restrict)
   creator                User               @relation("MatterCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   updater                User               @relation("MatterUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -340,6 +360,7 @@ model Matter {
   @@index([statusId])
   @@index([ownerUserId])
   @@index([hoHandlerUserId])
+  @@index([workflowConfigVersionId])
 }
 
 model Correspondence {
@@ -529,6 +550,8 @@ model WorkflowConfigVersion {
   creator     User                 @relation("ConfigCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   publisher   User?                @relation("ConfigPublishedBy", fields: [publishedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   approvals   WorkflowApproval[]
+  matters     Matter[]             @relation("MatterWorkflowVersion")
+  instances   WorkflowInstance[]
 }
 
 /// A configured approval node on a transition. ONE keeps the legacy single
@@ -584,4 +607,80 @@ model WorkflowApproval {
 
   @@unique([matterId, transitionId, configVersionId, userId])
   @@index([matterId])
+}
+
+/// One routing runtime per matter. Tokens represent active/waiting branches;
+/// decisions are append-only approvals keyed to a token and user.
+model WorkflowInstance {
+  id              String                 @id @default(uuid()) @db.Uuid
+  matterId        String                 @unique @db.Uuid
+  configVersionId String                 @db.Uuid
+  entryStageId    String
+  status          WorkflowInstanceStatus @default(ACTIVE)
+  startedAt       DateTime               @default(now()) @db.Timestamptz(3)
+  completedAt     DateTime?              @db.Timestamptz(3)
+  updatedAt       DateTime               @default(now()) @updatedAt @db.Timestamptz(3)
+  matter          Matter                 @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version         WorkflowConfigVersion  @relation(fields: [configVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokens          WorkflowToken[]
+  decisions       WorkflowStageDecision[]
+  events          WorkflowRoutingEvent[]
+
+  @@index([configVersionId])
+}
+
+model WorkflowToken {
+  id          String                @id @default(uuid()) @db.Uuid
+  instanceId  String                @db.Uuid
+  stageId     String
+  stageKey    String
+  branchKey   String
+  viaRouteId  String?
+  splitGroup  String?
+  splitOrder  Int?
+  status      WorkflowTokenStatus   @default(ACTIVE)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime              @default(now()) @updatedAt @db.Timestamptz(3)
+  instance    WorkflowInstance      @relation(fields: [instanceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  decisions   WorkflowStageDecision[]
+
+  @@index([instanceId, status])
+  @@index([instanceId, stageId])
+  @@index([instanceId, splitGroup])
+}
+
+model WorkflowStageDecision {
+  id         String           @id @default(uuid()) @db.Uuid
+  instanceId String           @db.Uuid
+  tokenId    String           @db.Uuid
+  stageId    String
+  stageKey   String
+  userId     String           @db.Uuid
+  assigneeId String?
+  actionKey  Action
+  at         DateTime         @default(now()) @db.Timestamptz(3)
+  instance   WorkflowInstance @relation(fields: [instanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  token      WorkflowToken    @relation(fields: [tokenId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tokenId, userId])
+  @@index([instanceId, stageId])
+}
+
+model WorkflowRoutingEvent {
+  id         String           @id @default(uuid()) @db.Uuid
+  matterId   String           @db.Uuid
+  instanceId String           @db.Uuid
+  stageId    String?
+  routeId    String?
+  action     String
+  userId     String?          @db.Uuid
+  meta       Json?            @db.JsonB
+  at         DateTime         @default(now()) @db.Timestamptz(3)
+  matter     Matter           @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  instance   WorkflowInstance @relation(fields: [instanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user       User?            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([matterId, at])
+  @@index([instanceId, at])
 }

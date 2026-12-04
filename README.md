@@ -99,6 +99,14 @@ reviewed and applied by the migration owner before the new editors or dynamic
 approval engine are used against a database. It never rewrites existing rows;
 existing configurations must be reviewed and published through the UI.
 
+A second additive migration,
+`prisma/migrations/20261203090000_dynamic_workflow_routing`, adds the optional
+stage-graph runtime tables and a nullable matter version pin. Existing
+transition-only snapshots keep running through the legacy engine; a published
+`routing` snapshot takes precedence and is edited through the guided editor at
+`/admin/workflow`. The raw RoutingDesigner, WorkflowBuilder and rule editors are
+preserved under `/admin/workflow/advanced`.
+
 The transition matrix is illustrative and requires business validation before
 workflow use. Its activate/continue actions use the `edit` permission, and
 start-review/return use `verify`; closure uses `close`. Completion submission
@@ -110,7 +118,11 @@ implemented in `lib/workflow.ts` and wired through the matter workflow panel.
 
 The seed also records the 50 MiB upload limit, file-extension allowlist, and
 future-date warning policy; enforcement belongs to the later document and
-matter features. Party data still requires a validated organization list.
+matter features. The standard party list is seeded and remains editable in the
+masters UI. `npm run seed:access` additionally seeds the explicit 18-account
+Project Manager mapping and the HO account; it reads the temporary password
+from `SEED_TEMP_PASSWORD` or hidden stdin and never logs it. The guarded reset
+commands are documented in `docs/operator-runbook.md` section 8.
 
 The Phase 1 sign-in flow is available at `/login`. Accounts use Argon2id
 passwords, database-backed sessions, a 30-minute idle timeout, and a 5-attempt
@@ -133,8 +145,9 @@ explicitly. A timeout change applies to existing, unexpired sessions on their
 next authenticated request; already expired sessions cannot be revived.
 The browser cookie can persist for up to seven days, but the server enforces
 the configured idle timeout. System settings are edited at `/admin/settings`;
-workflow statuses, transitions, ageing buckets and dynamic approval rules are
-edited at `/admin/workflow`; custom roles and departments are in the Roles &
+the guided approval workflow is at `/admin/workflow`, with raw statuses,
+transitions, ageing buckets and dynamic approval rules under
+`/admin/workflow/advanced`; custom roles and departments are in the Roles &
 departments view at `/admin/users?tab=roles`, where the old `/admin/roles` URL
 redirects.
 See `docs/phase-3-report.md` for what was verified and what remains gated.

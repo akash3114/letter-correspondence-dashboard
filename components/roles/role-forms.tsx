@@ -24,6 +24,7 @@ export function DepartmentForm({
     (previous, formData) => saveDepartment(previous, formData),
     {},
   );
+  const idSuffix = record?.id ?? "new";
   return (
     <form
       action={action}
@@ -36,7 +37,7 @@ export function DepartmentForm({
       <TextField
         defaultValue={record?.name}
         error={state.errors?.name}
-        id="dept-name"
+        id={`dept-name-${idSuffix}`}
         label="Name"
         name="name"
         required
@@ -44,7 +45,7 @@ export function DepartmentForm({
       <TextField
         defaultValue={record?.code ?? ""}
         error={state.errors?.code}
-        id="dept-code"
+        id={`dept-code-${idSuffix}`}
         label="Code"
         name="code"
       />
@@ -62,7 +63,12 @@ export function DepartmentForm({
           {state.message}
         </p>
       )}
-      <button className={primaryButtonClasses} disabled={pending} type="submit">
+      <button
+        aria-label={record ? "Save department changes" : "Create department"}
+        className={primaryButtonClasses}
+        disabled={pending}
+        type="submit"
+      >
         Save department
       </button>
     </form>
@@ -88,6 +94,7 @@ export function CustomRoleForm({
     (previous, formData) => saveCustomRole(previous, formData),
     {},
   );
+  const idSuffix = record?.id ?? "new";
   return (
     <form
       action={action}
@@ -100,7 +107,7 @@ export function CustomRoleForm({
       <TextField
         defaultValue={record?.key}
         error={state.errors?.key}
-        id="role-key"
+        id={`role-key-${idSuffix}`}
         label="Key"
         name="key"
         required
@@ -108,7 +115,7 @@ export function CustomRoleForm({
       <TextField
         defaultValue={record?.name}
         error={state.errors?.name}
-        id="role-name"
+        id={`role-name-${idSuffix}`}
         label="Name"
         name="name"
         required
@@ -172,7 +179,14 @@ export function CustomRoleForm({
           {state.message}
         </p>
       )}
-      <button className={primaryButtonClasses} disabled={pending} type="submit">
+      <button
+        aria-label={
+          record ? `Save custom role ${record.name}` : "Create custom role"
+        }
+        className={primaryButtonClasses}
+        disabled={pending}
+        type="submit"
+      >
         Save custom role
       </button>
     </form>

@@ -158,8 +158,9 @@ Super Admin UI: `/admin/users`.
 ## 6. Master-data maintenance
 
 Super Admin UI: `/admin/masters` (entities, projects, parties, claim types and
-document types), `/admin/workflow` (visual status/transition/approval map,
-canvas layout, validation and publication), `/admin/users?tab=roles` (custom
+document types), `/admin/workflow` (guided approval workflow, draft/test/check
+and publish review), `/admin/workflow/advanced` (raw status/transition map,
+canvas layout, approval rules and conditions), `/admin/users?tab=roles` (custom
 roles and departments; the old `/admin/roles` URL redirects there) and
 `/admin/settings`.
 
@@ -228,3 +229,96 @@ roles and departments; the old `/admin/roles` URL redirects there) and
 
 - Check `docker compose logs db` and disk space. Restore from the latest dump
   only after confirming the failure is data loss rather than connectivity.
+
+## 8. Fresh application-data reset (local/staging)
+
+This is a destructive maintenance operation, separate from normal deployment.
+It preserves the Super Admin username `admin` and its existing password hash,
+keeps the 28 standard projects and three entities, removes demo-only projects
+and non-standard masters, and deletes all matters, letters, documents, workflow
+runtime/configuration, approval/audit history, sessions, grants, custom access,
+and every non-admin user. It then reseeds the standard masters and access model:
+18 explicit Project Managers with exact project grants and one HO user with a
+global grant. Every new user starts with `mustChangePassword = true`.
+
+**Prerequisites**
+
+1. Stop the application so it cannot write during the reset:
+   `docker compose stop app`.
+2. Take and verify a database backup. The reset refuses a missing, empty, or
+   unreadable file, and refuses a backup stored inside the document or staging
+   root.
+3. Set `SEED_TEMP_PASSWORD` from the protected secret store for the execute
+   step. Never pass it as a command-line argument, commit it, or paste it into
+   logs or tickets. Do not use the literal value in documentation.
+4. Use the table-owner/migration `DATABASE_URL`, never the append-only
+   `letters_app` role.
+5. A local, non-production target is the default. A remote target needs
+   `--allow-remote`; a production-named target needs `--allow-production`;
+   either also requires `--change-ticket <ticket>`. Running with other active
+   database connections requires `--allow-active-connections`.
+
+**Dry-run (default; writes nothing and deletes no files)**
+
+```bash
+npm run reset:data -- \
+  --backup ./backups/letters-YYYY-MM-DD.dump \
+  --manifest ./backups/reset-manifest.json
+```
+
+Review the printed target, backup SHA-256, confirmation token, current counts,
+projects and entities to remove, the exact 18-account/28-grant access preview,
+and the storage manifest. The dry-run exits without opening a write
+transaction. The known demo artifacts `DEVP1`/`DEVSPV` are removed
+automatically; if the dry-run lists any other unexpected project or entity,
+review it and add `--allow-extra-projects` to the execute command. Without that
+explicit flag the reset refuses the unexpected coverage.
+
+**Execute (only after reviewing the dry-run)**
+
+```bash
+npm run reset:data -- \
+  --backup ./backups/letters-YYYY-MM-DD.dump \
+  --execute \
+  --confirmation-token <token-from-dry-run> \
+  --manifest ./backups/reset-manifest.json
+```
+
+The reset runs under an advisory lock in one transaction, disables the
+published-workflow immutability trigger only for that transaction, performs the
+ordered deletes and baseline reseed, re-enables the trigger, and asserts the
+result before commit. Any failed assertion rolls the whole transaction back.
+Files are never deleted before commit.
+
+After the database commits, the command writes the manifest and deletes only
+the listed document/staging files. It preserves `.healthcheck`, rejects
+absolute and traversal paths, and reports unknown quarantine files without
+deleting them. If cleanup reports failures, keep the manifest and retry:
+
+```bash
+npm run reset:storage -- --manifest ./backups/reset-manifest.json --execute
+```
+
+The standalone storage command is also dry-run by default; add `--execute` to
+delete.
+
+**Verify**
+
+- Users: 1 Super Admin (`admin`), 18 Project Managers, 1 HO user; 29 grants.
+- Masters: 28 projects, 3 entities, the standard parties/claim types/document
+  types/statuses/ageing buckets, and the standard transition matrix.
+- The `admin` password hash and lockout state are unchanged; all 19 new users
+  must change password. If `admin` is locked, unlock it separately through the
+  UI or a DBA before relying on the post-reset sign-in check.
+- Business, workflow runtime/config, sessions, custom access, and prior audit
+  rows are empty. Exactly one `system.data_reset` audit row records the counts.
+- Sign in as `admin`, then test one PM and the HO user through first-login
+  password change and project-scope denial.
+
+**Rollback**
+
+If verification fails after commit, stop the app, restore the database backup
+with `pg_restore --clean --if-exists` (section 4), restore the document/staging
+tree from the matching storage backup, start the app, and re-check
+`/api/health`. File cleanup is not transactionally reversible from the database;
+the same backup must cover both database and storage.

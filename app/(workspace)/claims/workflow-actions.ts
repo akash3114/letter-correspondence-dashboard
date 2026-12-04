@@ -29,12 +29,16 @@ export async function executeMatterTransition(
   const remarks = String(formData.get("remarks") ?? "");
   const documentId = String(formData.get("documentId") ?? "");
   const supportDocumentId = String(formData.get("supportDocumentId") ?? "");
+  const taskId = String(formData.get("taskId") ?? "");
+  const stageId = String(formData.get("stageId") ?? "");
 
   try {
     const result = await executeTransition(user, matterId, actionKey, {
       remarks,
       documentId,
       supportDocumentId,
+      ...(taskId ? { taskId } : {}),
+      ...(stageId ? { stageId } : {}),
     });
     if (!result.ok) return { message: result.message };
     revalidatePath(`/claims/${matterId}`);

@@ -6,9 +6,11 @@ code and rules that require database privileges.
 
 ## Engine rules
 
-`getAvailableActions(user, matter)` queries active `StatusTransition` rows from
-the matter's current `statusId`, includes each transition's `allowedRoles`, and
-returns only transitions where:
+`getAvailableActions(user, matter)` first resolves the matter's pinned published
+snapshot. If that snapshot has a `routing` graph, it returns the caller's active
+task actions (with `taskId`/`stageId`); otherwise it queries the legacy
+`StatusTransition` rows from the matter's current `statusId`, includes each
+transition's `allowedRoles`, and returns only transitions where:
 
 - the user's role key is in `allowedRoles`;
 - `can(user, actionKey, { entityId, projectId, claimTypeId })` is true (role
@@ -117,6 +119,125 @@ maintained in the Roles & departments view at `/admin/users?tab=roles` (the old
 `/admin/roles` URL redirects there); custom roles keep the user's stable
 `Role.key` and add persisted permissions/scopes, never `configure`.
 
+## Dynamic routing
+
+A published snapshot may also carry an optional `routing` graph. When present,
+it takes precedence over the legacy transition matrix; snapshots without it
+keep running through the original engine unchanged. The graph is versioned in
+the same immutable `WorkflowConfigVersion` snapshot and is validated on publish.
+
+- Stages: `START`, `TASK`, `SPLIT`, `JOIN`, `END`.
+- Routes: `SEQUENTIAL`, `PARALLEL`, `EXCLUSIVE`; routes may be restricted by
+  one or more project IDs and document-type IDs.
+- Task assignees: system role, custom role, department or named user. Assignees
+  are ordered for `SEQUENTIAL` stages and concurrent for `PARALLEL` stages; a
+  task may require a configured number of distinct approvals.
+- Splits fan out every matching branch (`PARALLEL`), one matching branch
+  (`EXCLUSIVE`, with a required default route), or ordered branches
+  (`SEQUENTIAL`). Joins require `ALL`, `ANY`, or a `QUORUM` of inbound routes.
+- `Matter.statusId` remains the aggregate register/dashboard status. It is
+  projected when a token enters a stage with a status (and at joins/END), while
+  `closedAt` and ageing continue to use the existing closed-state rules.
+- Validation rejects duplicate IDs/keys/orders, a missing or multiple START,
+  no END, unreachable stages, missing task assignees or action keys, invalid
+  approval counts, invalid quorum, mixed split route kinds, graph cycles that
+  are not reopen-only loops, closed-status stages that leave closed by a
+  non-reopen action, and a choose-one split whose branches converge on an
+  ALL join (only one branch runs, so the join would never satisfy).
+
+### Guided editor and advanced editor
+
+`/admin/workflow` is now the guided editor. It uses the same routing graph and
+runtime engine, but the default screen never asks an administrator to learn the
+engine vocabulary:
+
+| Engine term                     | Default UI term                |
+| ------------------------------- | ------------------------------ |
+| `START`                         | Start here                     |
+| `TASK`                          | Step                           |
+| `SPLIT`                         | Decision                       |
+| `JOIN`                          | Wait for paths                 |
+| `END`                           | Finished                       |
+| `SEQUENTIAL` assignees / routes | One after another              |
+| `PARALLEL` assignees / routes   | At the same time               |
+| `EXCLUSIVE` routes              | Choose one path                |
+| `QUORUM`                        | A specific number              |
+| required approvals              | A specific number must approve |
+
+The guided editor starts from six templates: submit-review-close, simple
+approval, parallel sign-off, ordered approvals, project/document branch and
+reopen. Step and decision dialogs add, edit, move, duplicate and remove common
+paths; roles and teams are offered first, and a named person is explicitly an
+exception. Each target shows its active member count and permission warning.
+The people summary is derived from the same persisted roles, custom roles,
+departments, users and grants the engine uses.
+
+Save creates or updates a DRAFT and never publishes. Check validates the
+on-screen graph only. Review & publish calls a read-only preview that reports
+which active claims continue at the same step and which restart because their
+waiting stage key no longer exists. Publishing requires explicit restart
+confirmation when the restart list is non-empty; the server rejects a publish
+without that confirmation.
+
+The Test tab sends the current unsaved draft to a read-only Server Action. The
+action loads the real claim, status, active users, effective permissions,
+custom roles, departments and clean/closure documents, then runs the pure
+simulator. It returns events for steps, people, approvals, branches, waits,
+blockers and the final status. It writes no workflow, matter, audit, document or
+configuration state and does not call `revalidatePath`.
+
+The raw RoutingDesigner, WorkflowBuilder, transition matrix and rule editors
+are preserved at `/admin/workflow/advanced` (including
+`/admin/workflow/advanced/[kind]`). The advanced screen carries a warning and a
+link back to the standard editor; old `/admin/workflow/[kind]` bookmarks redirect
+there.
+
+Runtime state is additive: `WorkflowInstance` (one per matter, pinned to a
+published version), `WorkflowToken` (active/waiting/completed/consumed branches),
+`WorkflowStageDecision` (one decision per token and user) and
+`WorkflowRoutingEvent` (routing history). Executing a dynamic task requires the
+task and stage identifiers returned with the action; an action key alone cannot
+select an unrelated token. The transaction re-reads the matter through
+`scopeWhere`, preserves the submitter/verifier guard, closed-matter rules,
+`can()` authorization, document rules, the optimistic `Matter.version` claim and
+audit writes. Repeated submissions use the unique decision row and return the
+remaining approval count without writing a second event.
+
+Publishing from the legacy transition editor carries the latest published
+routing graph forward instead of silently dropping it; removing routing is not
+an implicit side effect of an ordinary publish.
+
+Publishing a newer routing version migrates active routed matters to it and
+remaps tokens by stable stage key. A stage removed from the new version restarts
+that instance deterministically at the new entry task and records a
+`workflow.routing_migrated` audit row plus a routing event. The guided publish
+path (`publishGuidedWorkflow`) re-runs validation and impact inside the publish
+transaction; when claims will restart it refuses unless the caller sends the
+explicit restart confirmation. The legacy advanced publisher keeps its existing
+behaviour. Both paths block publish while routing validation has errors. The
+published-version trigger rejects every update or delete of a PUBLISHED row,
+including a PUBLISHED-to-DRAFT downgrade.
+
+### Matter workflow panel
+
+The matter panel resolves the executing version with the same precedence as the
+runtime: `WorkflowInstance.configVersionId`, then
+`Matter.workflowConfigVersionId`, then the latest PUBLISHED version. It shows the
+version number, and when the instance and matter pins differ it says which one
+is executing. It never renders raw stage keys, action keys, token IDs or version
+IDs.
+
+Join progress uses the denominator returned by `evaluateJoin().required` — ALL
+counts expected inbound paths, ANY requires 1, and QUORUM uses the clamped
+quorum — instead of the raw inbound-route count. Only current-cycle `COMPLETED`
+join tokens count; historical `CONSUMED` tokens from an earlier reopen cycle do
+not. Sequential progress is clamped to the required count so it cannot display
+"step 3 of 2".
+
+`scripts/append-only.sql` and `npm run verify:append-only` include
+`WorkflowStageDecision` and `WorkflowRoutingEvent` alongside the existing
+history tables.
+
 ## Audit viewer
 
 `/admin/audit` is a Server Component. `requireUser()` enforces sign-in, and
@@ -161,14 +282,14 @@ audit history. No purge/deletion behavior is implemented.
 
 ## Enforced in code vs. by the DBA
 
-| Control                                                                | Where                                                            | Status                                                                  |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Transition roles, `can()` scope checks, remarks/closure-document rules | `lib/workflow.ts`                                                | Enforced in the application                                             |
-| Scope filtering and audit visibility                                   | `lib/audit.ts`                                                   | Enforced in the application                                             |
-| Optimistic lock and status/closedAt/ageing updates                     | `lib/workflow.ts` transaction                                    | Enforced in the application                                             |
-| Append-only `AmountRevision`, `WorkflowEvent`, `AuditEvent`            | `scripts/append-only.sql`                                        | **Requires DBA action** — not a migration                               |
-| Immutable published config versions                                    | Phase 3 additive migration trigger                               | Enforced in the database once the additive migration is applied         |
-| Production DB identity                                                 | `letters_app` role with `SELECT`/`INSERT` only on history tables | Connect with this role in production; provision credentials out of band |
+| Control                                                                                                      | Where                                                            | Status                                                                  |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Transition roles, `can()` scope checks, remarks/closure-document rules                                       | `lib/workflow.ts`                                                | Enforced in the application                                             |
+| Scope filtering and audit visibility                                                                         | `lib/audit.ts`                                                   | Enforced in the application                                             |
+| Optimistic lock and status/closedAt/ageing updates                                                           | `lib/workflow.ts` transaction                                    | Enforced in the application                                             |
+| Append-only `AmountRevision`, `WorkflowEvent`, `WorkflowStageDecision`, `WorkflowRoutingEvent`, `AuditEvent` | `scripts/append-only.sql`                                        | **Requires DBA action** — not a migration                               |
+| Immutable published config versions                                                                          | Phase 3 additive migration trigger                               | Enforced in the database once the additive migration is applied         |
+| Production DB identity                                                                                       | `letters_app` role with `SELECT`/`INSERT` only on history tables | Connect with this role in production; provision credentials out of band |
 
 `scripts/append-only.sql` is idempotent, is not run by `prisma migrate deploy`
 or the app entrypoint, and never touches migration history. It creates

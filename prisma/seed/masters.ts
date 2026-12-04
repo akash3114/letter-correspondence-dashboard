@@ -1,3 +1,18 @@
+import type { PartyKind } from "../../generated/prisma/client";
+
+export const PARTIES = [
+  { name: "NWPPL", kind: "SPV" },
+  { name: "NEPPL", kind: "SPV" },
+  { name: "NSPPL", kind: "SPV" },
+  { name: "NHIT", kind: "OTHER" },
+  { name: "NHIIMPL", kind: "OTHER" },
+  { name: "NHAI", kind: "NHAI" },
+  { name: "NHAI RO", kind: "NHAI" },
+  { name: "Independent Engineer (IE)", kind: "OTHER" },
+  { name: "GMC", kind: "OTHER" },
+  { name: "Contractors", kind: "CONTRACTOR" },
+] as const satisfies readonly { name: string; kind: PartyKind }[];
+
 export const CLAIM_TYPES = [
   { code: "COS", name: "Change of Scope" },
   { code: "COURT_ORDER", name: "Court Order" },

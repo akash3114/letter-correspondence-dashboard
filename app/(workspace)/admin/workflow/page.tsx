@@ -1,109 +1,125 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowLeft } from "lucide-react";
-import { PageHeader, PageLoading } from "@/components/page-header";
-import {
-  WorkflowBuilder,
-  type WorkflowBuilderProps,
-} from "@/components/workflow/workflow-builder";
+import { notFound } from "next/navigation";
+import { PageLoading } from "@/components/page-header";
+import { GuidedWorkflowDesigner } from "@/components/workflow/guided-workflow-designer";
 import { requireUser } from "@/lib/auth";
-import { can } from "@/lib/authz";
-import {
-  parsePublishedWorkflowSnapshot,
-  workflowLayoutFromSnapshot,
-} from "@/lib/workflow-config";
-import { EMPTY_WORKFLOW_LAYOUT } from "@/lib/workflow-graph";
+import { can, mergeEffectiveAccess } from "@/lib/authz";
+import { workflowRoutingFromSnapshot } from "@/lib/workflow-config";
 import type {
-  ConfigKind,
-  ConfigOption,
-} from "@/components/workflow/config-editor";
-
-const advancedEditors: { kind: ConfigKind; label: string }[] = [
-  { kind: "ageing-buckets", label: "Ageing buckets" },
-  { kind: "conditions", label: "Conditions" },
-];
+  WorkflowDesignerOptions,
+  WorkflowPersonOption,
+} from "@/lib/workflow-usability";
 
 export default function WorkflowPage() {
   return (
-    <div className="mx-auto max-w-[108rem] space-y-6">
-      <Link
-        className="inline-flex items-center gap-2 text-sm font-medium text-teal-800 hover:underline"
-        href="/admin/masters"
-      >
-        <ArrowLeft aria-hidden="true" size={16} /> Master data
-      </Link>
-      <PageHeader
-        title="Visual workflow builder"
-        description="Operate the full approval path as a map. Sequence, roles, gates and targets remain governed by server-validated actions and immutable published snapshots."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {advancedEditors.map((editor) => (
-              <Link
-                className="inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50"
-                href={`/admin/workflow/${editor.kind}`}
-                key={editor.kind}
-              >
-                {editor.label}
-              </Link>
-            ))}
-          </div>
-        }
-      />
+    <div className="mx-auto max-w-[96rem]">
       <Suspense fallback={<PageLoading />}>
-        <WorkflowMap />
+        <GuidedWorkflow />
       </Suspense>
     </div>
   );
 }
 
-async function WorkflowMap() {
+async function GuidedWorkflow() {
   const user = await requireUser();
   if (user.role.key !== "SUPER_ADMIN" || !can(user, "configure")) notFound();
 
   const { db } = await import("@/lib/db");
   const [
     statuses,
-    transitions,
-    targets,
-    conditions,
     roles,
+    customRoles,
+    departments,
+    users,
     projects,
     documentTypes,
-    departments,
-    customRoles,
-    users,
-    versions,
+    draft,
+    published,
+    matters,
   ] = await Promise.all([
     db.status.findMany({
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    }),
-    db.statusTransition.findMany({
-      orderBy: [{ fromStatusId: "asc" }, { label: "asc" }],
-      include: {
-        allowedRoles: { select: { id: true, key: true, name: true } },
-        approvalTargets: {
-          where: { isActive: true },
-          select: { id: true },
-        },
-        conditions: { where: { isActive: true }, select: { id: true } },
+      select: {
+        id: true,
+        name: true,
+        category: true,
+        isInitial: true,
+        isActive: true,
       },
-    }),
-    db.workflowApprovalTarget.findMany({
-      include: {
-        systemRole: { select: { id: true, name: true } },
-        customRole: { select: { id: true, name: true, isActive: true } },
-        department: { select: { id: true, name: true, isActive: true } },
-        user: { select: { id: true, displayName: true, isActive: true } },
-      },
-    }),
-    db.workflowCondition.findMany({
-      where: { isActive: true },
-      select: { id: true },
     }),
     db.role.findMany({
       orderBy: { name: "asc" },
+      select: {
+        id: true,
+        key: true,
+        name: true,
+        permissions: { select: { action: true } },
+      },
+    }),
+    db.customRole.findMany({
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        isActive: true,
+        permissions: { select: { action: true } },
+        scopeGrants: {
+          select: {
+            effect: true,
+            entityId: true,
+            projectId: true,
+            claimTypeId: true,
+            actions: true,
+          },
+        },
+      },
+    }),
+    db.department.findMany({
+      orderBy: { name: "asc" },
       select: { id: true, name: true },
+    }),
+    db.user.findMany({
+      orderBy: { displayName: "asc" },
+      select: {
+        id: true,
+        displayName: true,
+        isActive: true,
+        role: {
+          select: {
+            id: true,
+            key: true,
+            name: true,
+            permissions: { select: { action: true } },
+          },
+        },
+        customRoleId: true,
+        departmentId: true,
+        scopeGrants: {
+          select: {
+            effect: true,
+            entityId: true,
+            projectId: true,
+            claimTypeId: true,
+            actions: true,
+          },
+        },
+        customRole: {
+          select: {
+            id: true,
+            isActive: true,
+            permissions: { select: { action: true } },
+            scopeGrants: {
+              select: {
+                effect: true,
+                entityId: true,
+                projectId: true,
+                claimTypeId: true,
+                actions: true,
+              },
+            },
+          },
+        },
+      },
     }),
     db.project.findMany({
       orderBy: { name: "asc" },
@@ -113,269 +129,110 @@ async function WorkflowMap() {
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),
-    db.department.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
-    }),
-    db.customRole.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
-    }),
-    db.user.findMany({
-      select: {
-        id: true,
-        displayName: true,
-        isActive: true,
-        roleId: true,
-        customRoleId: true,
-        departmentId: true,
-      },
-    }),
-    db.workflowConfigVersion.findMany({
+    db.workflowConfigVersion.findFirst({
+      where: { status: "DRAFT" },
       orderBy: { version: "desc" },
+      select: { version: true, snapshot: true },
+    }),
+    db.workflowConfigVersion.findFirst({
+      where: { status: "PUBLISHED" },
+      orderBy: { version: "desc" },
+      select: { version: true, snapshot: true },
+    }),
+    db.matter.findMany({
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 50,
       select: {
         id: true,
-        version: true,
-        status: true,
-        snapshot: true,
-        publishedAt: true,
+        number: true,
+        subject: true,
+        status: { select: { category: true } },
       },
-      take: 10,
     }),
   ]);
 
-  const draft = versions.find((version) => version.status === "DRAFT");
-  const published = versions.find((version) => version.status === "PUBLISHED");
-  const publishedSnapshot = published
-    ? parsePublishedWorkflowSnapshot(published.snapshot)
-    : null;
-  const initialLayout =
-    (draft ? workflowLayoutFromSnapshot(draft.snapshot) : null) ??
-    publishedSnapshot?.layout ??
-    EMPTY_WORKFLOW_LAYOUT;
+  const people: WorkflowPersonOption[] = users.map((person) => {
+    const effective = mergeEffectiveAccess({
+      rolePermissions: person.role.permissions,
+      personalScopeGrants: person.scopeGrants,
+      customRole: person.customRole
+        ? {
+            id: person.customRole.id,
+            isActive: person.customRole.isActive,
+            permissions: person.customRole.permissions,
+            scopeGrants: person.customRole.scopeGrants,
+          }
+        : null,
+    });
+    return {
+      value: person.id,
+      label: person.displayName,
+      roleId: person.role.id,
+      roleKey: person.role.key,
+      roleName: person.role.name,
+      customRoleId: person.customRoleId,
+      departmentId: person.departmentId,
+      isActive: person.isActive,
+      actions: effective.permissions.map((permission) => permission.action),
+      scopeGrants: effective.scopeGrants,
+    };
+  });
 
-  const eligibleCount = (target: (typeof targets)[number]) =>
-    users.filter((candidate) => {
-      if (!candidate.isActive || !target.isActive) return false;
-      if (target.kind === "SYSTEM_ROLE") {
-        return (
-          target.systemRole !== null && candidate.roleId === target.systemRoleId
-        );
-      }
-      if (target.kind === "CUSTOM_ROLE") {
-        return (
-          target.customRole?.isActive === true &&
-          candidate.customRoleId === target.customRoleId
-        );
-      }
-      if (target.kind === "DEPARTMENT") {
-        return (
-          target.department?.isActive === true &&
-          candidate.departmentId === target.departmentId
-        );
-      }
-      return target.user?.isActive === true && candidate.id === target.userId;
-    }).length;
-
-  const targetLabel = (target: (typeof targets)[number]) =>
-    target.kind === "SYSTEM_ROLE"
-      ? (target.systemRole?.name ?? "Missing system role")
-      : target.kind === "CUSTOM_ROLE"
-        ? (target.customRole?.name ?? "Missing custom role")
-        : target.kind === "DEPARTMENT"
-          ? (target.department?.name ?? "Missing department")
-          : (target.user?.displayName ?? "Missing user");
-
-  const source: WorkflowBuilderProps["source"] = {
+  const options: WorkflowDesignerOptions = {
     statuses: statuses.map((status) => ({
-      id: status.id,
-      name: status.name,
+      value: status.id,
+      label: status.name,
       category: status.category,
       isInitial: status.isInitial,
       isActive: status.isActive,
-      sortOrder: status.sortOrder,
     })),
-    transitions: transitions.map((transition) => ({
-      id: transition.id,
-      fromStatusId: transition.fromStatusId,
-      toStatusId: transition.toStatusId,
-      actionKey: transition.actionKey,
-      label: transition.label,
-      approvalMode: transition.approvalMode,
-      isActive: transition.isActive,
-      requiresRemarks: transition.requiresRemarks,
-      requiresClosureDocument: transition.requiresClosureDocument,
-      requiresSupportingDocument: transition.requiresSupportingDocument,
-      roleIds: transition.allowedRoles.map((role) => role.id),
-      targetIds: transition.approvalTargets.map((target) => target.id),
-      conditionCount: transition.conditions.length,
+    roles: roles.map((role) => ({
+      value: role.id,
+      label: role.name,
+      key: role.key,
     })),
-    targets: targets.map((target) => ({
-      id: target.id,
-      transitionId: target.transitionId,
-      kind: target.kind,
-      label: targetLabel(target),
-      isActive: target.isActive,
-      eligibleCount: eligibleCount(target),
+    customRoles: customRoles.map((role) => ({
+      value: role.id,
+      label: role.name,
     })),
+    departments: departments.map((department) => ({
+      value: department.id,
+      label: department.name,
+    })),
+    users: users.map((person) => ({
+      value: person.id,
+      label: person.displayName,
+    })),
+    projects: projects.map((project) => ({
+      value: project.id,
+      label: project.name,
+    })),
+    documentTypes: documentTypes.map((documentType) => ({
+      value: documentType.id,
+      label: documentType.name,
+    })),
+    people,
   };
 
-  const toOptions = (items: { id: string; name: string }[]): ConfigOption[] =>
-    items.map((item) => ({ value: item.id, label: item.name }));
-  const records: WorkflowBuilderProps["records"] = {
-    statuses: Object.fromEntries(
-      statuses.map((status) => [
-        status.id,
-        {
-          id: status.id,
-          name: status.name,
-          category: status.category,
-          isInitial: String(status.isInitial),
-          isActive: String(status.isActive),
-          sortOrder: String(status.sortOrder),
-        },
-      ]),
-    ),
-    transitions: Object.fromEntries(
-      transitions.map((transition) => [
-        transition.id,
-        {
-          id: transition.id,
-          label: transition.label,
-          fromStatusId: transition.fromStatusId,
-          toStatusId: transition.toStatusId,
-          actionKey: transition.actionKey,
-          approvalMode: transition.approvalMode,
-          roleIds: transition.allowedRoles.map((role) => role.id).join(","),
-          requiresRemarks: String(transition.requiresRemarks),
-          requiresClosureDocument: String(transition.requiresClosureDocument),
-          requiresSupportingDocument: String(
-            transition.requiresSupportingDocument,
-          ),
-          isActive: String(transition.isActive),
-        },
-      ]),
-    ),
-    targets: Object.fromEntries(
-      targets.map((target) => [
-        target.id,
-        {
-          id: target.id,
-          kind: target.kind,
-          transitionId: target.transitionId,
-          systemRoleId: target.systemRoleId ?? "",
-          customRoleId: target.customRoleId ?? "",
-          departmentId: target.departmentId ?? "",
-          userId: target.userId ?? "",
-          isActive: String(target.isActive),
-        },
-      ]),
-    ),
-  };
-
-  const currentSignature = JSON.stringify({
-    statuses: source.statuses,
-    transitions: source.transitions.map((transition) => ({
-      ...transition,
-      roleIds: [...transition.roleIds].sort(),
-      targetIds: [...transition.targetIds].sort(),
-    })),
-    targets: source.targets.map((target) => ({
-      id: target.id,
-      transitionId: target.transitionId,
-      kind: target.kind,
-      isActive: target.isActive,
-    })),
-  });
-  const publishedSignature = publishedSnapshot
-    ? JSON.stringify({
-        statuses: publishedSnapshot.statuses.map((status) => ({
-          id: status.id,
-          name: status.name,
-          category: status.category,
-          isInitial: status.isInitial,
-          isActive: status.isActive,
-          sortOrder: status.sortOrder,
-        })),
-        transitions: publishedSnapshot.transitions.map((transition) => ({
-          id: transition.id,
-          fromStatusId: transition.fromStatusId,
-          toStatusId: transition.toStatusId,
-          actionKey: transition.actionKey,
-          label: transition.label,
-          approvalMode: transition.approvalMode,
-          isActive: transition.isActive,
-          requiresRemarks: transition.requiresRemarks,
-          requiresClosureDocument: transition.requiresClosureDocument,
-          requiresSupportingDocument: transition.requiresSupportingDocument,
-          roleIds: transition.allowedRoles.map((role) => role.id).sort(),
-          targetIds: publishedSnapshot.targets
-            .filter((target) => target.transitionId === transition.id)
-            .map((target) => publishedTargetId(target))
-            .sort(),
-          conditionCount: publishedSnapshot.conditions.filter(
-            (condition) =>
-              condition.transitionId === transition.id && condition.isActive,
-          ).length,
-        })),
-        targets: publishedSnapshot.targets.map((target) => ({
-          id: publishedTargetId(target),
-          transitionId: target.transitionId,
-          kind: target.kind,
-          isActive: target.isActive,
-        })),
-      })
+  const draftRouting = draft
+    ? workflowRoutingFromSnapshot(draft.snapshot)
     : null;
-  const hasUnpublishedChanges =
-    Boolean(draft) ||
-    (publishedSignature === null
-      ? transitions.length > 0
-      : currentSignature !== publishedSignature);
+  const publishedRouting = published
+    ? workflowRoutingFromSnapshot(published.snapshot)
+    : null;
+  const initialRouting = draftRouting ?? publishedRouting ?? null;
 
   return (
-    <WorkflowBuilder
-      conditionCount={conditions.length}
-      hasUnpublishedChanges={hasUnpublishedChanges}
-      initialLayout={initialLayout}
-      key={currentSignature}
-      options={{
-        statuses: toOptions(statuses),
-        roles: toOptions(roles),
-        projects: toOptions(projects),
-        documentTypes: toOptions(documentTypes),
-        departments: toOptions(departments),
-        customRoles: toOptions(customRoles),
-        users: users.map((item) => ({
-          value: item.id,
-          label: item.displayName,
-        })),
-        transitions: transitions.map((item) => ({
-          value: item.id,
-          label: item.label,
-        })),
-      }}
-      records={records}
-      source={source}
-      versions={versions.map((version) => ({
-        id: version.id,
-        version: version.version,
-        status: version.status,
-        publishedAt: version.publishedAt?.toISOString() ?? null,
+    <GuidedWorkflowDesigner
+      draftVersion={draft?.version ?? null}
+      initialRouting={initialRouting}
+      matters={matters.map((matter) => ({
+        id: matter.id,
+        label: `${matter.number} — ${matter.subject}`,
+        statusCategory: matter.status.category,
       }))}
+      options={options}
+      publishedVersion={published?.version ?? null}
     />
-  );
-}
-
-function publishedTargetId(target: {
-  id?: string;
-  kind: string;
-  systemRoleId: string | null;
-  customRoleId: string | null;
-  departmentId: string | null;
-  userId: string | null;
-}) {
-  return (
-    target.id ??
-    `${target.kind}:${target.systemRoleId ?? target.customRoleId ?? target.departmentId ?? target.userId}`
   );
 }

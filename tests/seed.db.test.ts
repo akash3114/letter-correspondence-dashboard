@@ -48,6 +48,18 @@ test("creates roles with defaults and a Super Admin who must change password", a
     expect(pmActions).toContain("submit");
     expect(pmActions).not.toContain("verify");
     expect(pmActions).not.toContain("close");
+    expect(pmActions).not.toContain("view_audit");
+
+    const ho = roles.find((role) => role.key === "HO_USER")!;
+    const hoActions = ho.permissions.map((permission) => permission.action);
+    expect(hoActions).not.toContain("view_audit");
+
+    const adminRole = roles.find((role) => role.key === "SUPER_ADMIN")!;
+    if (result.rolesCreated.includes("SUPER_ADMIN")) {
+      expect(
+        adminRole.permissions.map((permission) => permission.action),
+      ).toContain("view_audit");
+    }
 
     const admin = await tx.user.findUniqueOrThrow({
       where: { username },

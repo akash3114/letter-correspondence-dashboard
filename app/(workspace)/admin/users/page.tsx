@@ -21,14 +21,15 @@ export default async function UsersPage({
   const actor = await requireUser();
   if (!canManageUsers(actor)) notFound();
 
-  const tab = parseAdminTab((await searchParams).tab);
+  const params = await searchParams;
+  const tab = parseAdminTab(params.tab);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         eyebrow="Administration"
         title="Users & access"
-        description="Create accounts, assign roles, and configure action permissions and scope grants. Temporary passwords must be changed on first sign-in."
+        description="Find people, create accounts, and manage roles and project access. Temporary passwords must be changed at first sign-in. Role and department setup lives in the Roles & departments tab."
       />
 
       <nav aria-label="User access views" className="border-b border-slate-200">
@@ -62,7 +63,11 @@ export default async function UsersPage({
         </ul>
       </nav>
 
-      {tab === "roles" ? <RolesSection /> : <PeopleSection />}
+      {tab === "roles" ? (
+        <RolesSection />
+      ) : (
+        <PeopleSection searchParams={params} />
+      )}
     </div>
   );
 }
