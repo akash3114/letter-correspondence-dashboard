@@ -65,17 +65,21 @@ assigned entity / project / claim-type scope.
 - **Master data** (`/admin/masters`): maintain entities, projects, parties,
   claim types and document types. Deactivate values rather than deleting them so
   history still reads.
-- **Visual workflow builder** (`/admin/workflow`): arrange status, transition,
-  approver and ONE/ALL/ANY gate tiles on the workflow map. Dragging changes only
-  presentation; the directed status/action connections define execution order.
-  Review the impact summary, save the draft layout, resolve validation messages,
-  and publish an immutable version. A status used by history cannot be renamed or
-  change category.
-- **Approval sequence:** create separate connected transition stages for “A
-  verifies, then B approves.” Use an ALL / AND gate when every eligible target must
-  approve and ANY / OR when any one eligible target is sufficient. The advanced
-  editors still expose ageing buckets, project/document conditions, and rare
-  fields that are not part of the visual map.
+- **Approval workflow** (`/admin/workflow`): the guided editor. Choose a
+  template or build a path of steps and decisions, assign roles, teams or named
+  people, and use **Test** with a real claim before publishing. **Save** keeps a
+  draft that is not live; **Check** validates the path on screen; **Review &
+  publish** shows which active claims continue or restart and requires explicit
+  restart confirmation. A status used by history cannot be renamed or change
+  category.
+- **Advanced workflow settings** (`/admin/workflow/advanced`): the raw
+  RoutingDesigner, WorkflowBuilder, transition matrix, ageing buckets and
+  project/document conditions. Use these only when trained; the guided editor is
+  the normal path.
+- **Approval sequence:** in the guided editor, edit a step and choose “one after
+  another” when A must act before B, or “at the same time” when several groups
+  review together. Use “a specific number must approve” for a quorum. The
+  advanced screen still exposes the remaining raw rule fields.
 - **Roles & departments** (`/admin/users?tab=roles`): define custom roles and
   departments for dynamic approval targets, and attach them to users through
   **Manage access** on the People view without changing their system role

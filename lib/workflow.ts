@@ -15,9 +15,14 @@ import {
   isEligibleSupportingDocument,
   parsePublishedWorkflowSnapshot,
   targetMatchesUser,
+  userAtPublishedSnapshot,
   type ApprovalTargetIdentity,
-  type PublishedWorkflowSnapshot,
 } from "@/lib/workflow-config";
+import {
+  executeRoutingAction,
+  getRoutingActions,
+  routingSnapshotForMatter,
+} from "@/lib/workflow-routing-engine";
 
 const MAX_LOCK_ATTEMPTS = 3;
 
@@ -41,6 +46,13 @@ export type WorkflowAction = {
   requiresClosureDocument: boolean;
   requiresSupportingDocument?: boolean;
   approvalMode?: ApprovalMode;
+  /** Dynamic routing task/stage identifiers; direct action keys cannot select them. */
+  taskId?: string;
+  stageId?: string;
+  stageName?: string;
+  assigneeMode?: "SEQUENTIAL" | "PARALLEL";
+  approvalProgress?: { approved: number; required: number };
+  approvalsRemaining?: number;
 };
 
 export type WorkflowSubject = {
@@ -51,6 +63,7 @@ export type WorkflowSubject = {
   claimTypeId: string;
   statusCategory?: StatusCategory;
   closedAt?: Date | null;
+  workflowConfigVersionId?: string | null;
 };
 
 export type TransitionResult =
@@ -67,8 +80,10 @@ type TransitionInput = {
   remarks?: string;
   documentId?: string;
   supportDocumentId?: string;
+  taskId?: string;
+  stageId?: string;
 };
-type TransitionOutcome = TransitionResult | "retry";
+type TransitionOutcome = TransitionResult | "retry" | "routing";
 
 function scopeOf(
   matter: Pick<WorkflowSubject, "entityId" | "projectId" | "claimTypeId">,
@@ -105,32 +120,6 @@ function targetsForUser(
   return targets.some((target) => targetMatchesUser(target, candidate));
 }
 
-function userAtPublishedSnapshot(
-  user: CurrentUser,
-  snapshot: PublishedWorkflowSnapshot,
-): CurrentUser {
-  if (snapshot.roles.length === 0) return user;
-  const systemRole = snapshot.roles.find((role) => role.id === user.role.id);
-  const customRole = snapshot.customRoles.find(
-    (role) => role.id === user.customRoleId && role.isActive,
-  );
-  if (!systemRole) return user;
-  return {
-    ...user,
-    role: {
-      ...user.role,
-      permissions: [
-        ...systemRole.permissions,
-        ...(customRole?.permissions ?? []),
-      ],
-    },
-    scopeGrants: [
-      ...(user.personalScopeGrants ?? user.scopeGrants),
-      ...(customRole?.scopeGrants ?? []),
-    ],
-  };
-}
-
 function projectConditionsMatch(
   conditions: readonly { projectId: string | null }[] | undefined,
   matter: WorkflowSubject,
@@ -163,6 +152,8 @@ export async function getAvailableActions(
   user: CurrentUser,
   matter: WorkflowSubject,
 ): Promise<WorkflowAction[]> {
+  const routingActions = await getRoutingActions(user, matter);
+  if (routingActions !== null) return routingActions;
   const { db } = await import("@/lib/db");
   const published = await db.workflowConfigVersion.findFirst({
     where: { status: "PUBLISHED" },
@@ -278,6 +269,7 @@ async function performTransition(
         take: 1,
         select: { userId: true },
       },
+      routingInstance: { select: { configVersionId: true } },
     },
   });
   if (!matter) {
@@ -305,6 +297,18 @@ async function performTransition(
       ok: false,
       message: "Closed matters are read-only. Request a reopen first.",
     };
+  }
+  // A published routing graph takes precedence over the legacy transition
+  // matrix. Reaching this point means the scoped lookup and self-verification
+  // guard already passed, so the dynamic engine re-checks them independently.
+  if (
+    await routingSnapshotForMatter(
+      tx,
+      matter,
+      matter.routingInstance?.configVersionId,
+    )
+  ) {
+    return "routing";
   }
   const published = await tx.workflowConfigVersion.findFirst({
     where: { status: "PUBLISHED" },
@@ -705,23 +709,36 @@ export async function executeTransition(
 ): Promise<TransitionResult> {
   try {
     const { db } = await import("@/lib/db");
-    return await db.$transaction(async (tx): Promise<TransitionResult> => {
-      for (let attempt = 0; attempt < MAX_LOCK_ATTEMPTS; attempt++) {
-        const outcome = await performTransition(
-          tx,
-          user,
-          matterId,
-          actionKey,
-          input,
-        );
-        if (outcome !== "retry") return outcome;
-      }
-      return {
-        ok: false,
-        message:
-          "This matter changed while the transition was being saved. Reload and try again.",
-      };
-    });
+    const outcome = await db.$transaction(
+      async (tx): Promise<TransitionResult | "routing"> => {
+        for (let attempt = 0; attempt < MAX_LOCK_ATTEMPTS; attempt++) {
+          const result = await performTransition(
+            tx,
+            user,
+            matterId,
+            actionKey,
+            input,
+          );
+          if (result === "routing") return "routing";
+          if (result !== "retry") return result;
+        }
+        return {
+          ok: false,
+          message:
+            "This matter changed while the transition was being saved. Reload and try again.",
+        };
+      },
+    );
+    if (outcome === "routing") {
+      return await executeRoutingAction(user, matterId, actionKey, {
+        remarks: input.remarks,
+        documentId: input.documentId,
+        supportDocumentId: input.supportDocumentId,
+        taskId: input.taskId,
+        stageId: input.stageId,
+      });
+    }
+    return outcome;
   } catch {
     return {
       ok: false,

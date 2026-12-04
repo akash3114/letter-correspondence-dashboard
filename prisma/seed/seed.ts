@@ -5,15 +5,187 @@ import type {
 } from "../../generated/prisma/client";
 import { hashPassword, validatePasswordPolicy } from "../../lib/auth/password";
 import { AUTH_SETTING_DEFAULTS } from "../../lib/auth/policy";
+import { removeHoAuditAccess } from "./ho-audit";
 import { ROLE_DEFAULTS } from "./roles";
 import masterData from "./projects.json";
 import {
   AGEING_BUCKETS,
   CLAIM_TYPES,
   DOCUMENT_TYPES,
+  PARTIES,
   STATUSES,
 } from "./masters";
 import { TRANSITIONS } from "./transitions";
+
+/** Non-authentication settings seeded for every environment. */
+export const NON_AUTH_SETTING_DEFAULTS = {
+  allowedFileExtensions: ["pdf", "docx", "xlsx", "jpg", "jpeg", "png"],
+  futureDatePolicy: "warn",
+  maxFileSizeBytes: 50 * 1024 * 1024,
+} as const;
+
+/** Idempotently creates the standard party list; never overwrites an edit. */
+export async function seedParties(tx: Prisma.TransactionClient) {
+  for (const party of PARTIES) {
+    const existing = await tx.party.findFirst({ where: { name: party.name } });
+    if (!existing) {
+      await tx.party.create({ data: party });
+    }
+  }
+}
+
+/**
+ * Reset-only baseline: makes the three system roles' permissions exactly the
+ * defaults. A normal seed never calls this, so UI permission edits survive.
+ */
+export async function resetStandardRolePermissions(
+  tx: Prisma.TransactionClient,
+) {
+  for (const [key, defaults] of Object.entries(ROLE_DEFAULTS) as [
+    RoleKey,
+    (typeof ROLE_DEFAULTS)[RoleKey],
+  ][]) {
+    const role = await tx.role.findUniqueOrThrow({ where: { key } });
+    await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+    await tx.rolePermission.createMany({
+      data: defaults.actions.map((action) => ({ roleId: role.id, action })),
+    });
+  }
+}
+
+/** Reset-only: restores the standard status categories, order and initial flag. */
+export async function resetStandardStatuses(tx: Prisma.TransactionClient) {
+  for (const [sortOrder, status] of STATUSES.entries()) {
+    const existing = await tx.status.findUnique({
+      where: { name: status.name },
+    });
+    if (!existing) {
+      throw new Error(`The standard status ${status.name} is missing.`);
+    }
+    await tx.status.update({
+      where: { id: existing.id },
+      data: {
+        category: status.category,
+        isInitial: status.isInitial,
+        sortOrder,
+        isActive: true,
+      },
+    });
+  }
+}
+
+/** Reset-only: restores the standard ageing bucket labels and ranges. */
+export async function resetStandardAgeingBuckets(tx: Prisma.TransactionClient) {
+  for (const [sortOrder, bucket] of AGEING_BUCKETS.entries()) {
+    await tx.ageingBucket.upsert({
+      where: { id: bucket.id },
+      create: { ...bucket, sortOrder },
+      update: {
+        label: bucket.label,
+        minDays: bucket.minDays,
+        maxDays: bucket.maxDays,
+        sortOrder,
+      },
+    });
+  }
+}
+
+/**
+ * Reset-only: keeps the standard transition row IDs but restores the full
+ * standard definition (target, flags, approval mode and allowed roles), and
+ * removes transitions outside the standard matrix.
+ */
+export async function resetStandardTransitions(tx: Prisma.TransactionClient) {
+  const statuses = await tx.status.findMany({
+    select: { id: true, name: true },
+  });
+  const statusIdByName = new Map(
+    statuses.map((status) => [status.name, status.id]),
+  );
+  const roles = await tx.role.findMany({ select: { id: true, key: true } });
+  const roleIdByKey = new Map(roles.map((role) => [role.key, role.id]));
+
+  const standardKeys = new Set<string>();
+  for (const transition of TRANSITIONS) {
+    const fromStatusId = statusIdByName.get(transition.from);
+    if (!fromStatusId) {
+      throw new Error(
+        `The transition ${transition.label} references a missing status.`,
+      );
+    }
+    standardKeys.add(`${fromStatusId}:${transition.actionKey}`);
+  }
+
+  const existing = await tx.statusTransition.findMany({
+    select: { id: true, fromStatusId: true, actionKey: true },
+  });
+  const extras = existing.filter(
+    (row) => !standardKeys.has(`${row.fromStatusId}:${row.actionKey}`),
+  );
+  if (extras.length > 0) {
+    await tx.statusTransition.deleteMany({
+      where: { id: { in: extras.map((row) => row.id) } },
+    });
+  }
+
+  for (const transition of TRANSITIONS) {
+    const fromStatusId = statusIdByName.get(transition.from);
+    const toStatusId = statusIdByName.get(transition.to);
+    if (!fromStatusId || !toStatusId) {
+      throw new Error(
+        `The transition ${transition.label} references a missing status.`,
+      );
+    }
+    const allowedRoleIds = transition.roles.map((key) => roleIdByKey.get(key));
+    if (allowedRoleIds.some((id) => !id)) {
+      throw new Error(
+        `The transition ${transition.label} references a missing role.`,
+      );
+    }
+    await tx.statusTransition.update({
+      where: {
+        fromStatusId_actionKey: {
+          fromStatusId,
+          actionKey: transition.actionKey,
+        },
+      },
+      data: {
+        toStatusId,
+        label: transition.label,
+        requiresRemarks: transition.requiresRemarks ?? false,
+        requiresClosureDocument: transition.requiresClosureDocument ?? false,
+        requiresSupportingDocument:
+          transition.requiresSupportingDocument ?? false,
+        approvalMode: "ONE",
+        isActive: true,
+        allowedRoles: {
+          set: allowedRoleIds.map((id) => ({ id: id! })),
+        },
+      },
+    });
+  }
+}
+
+/**
+ * Reset-only baseline: restores the standard authentication and file settings.
+ * A normal seed leaves existing values untouched.
+ */
+export async function resetStandardSettings(tx: Prisma.TransactionClient) {
+  for (const [key, value] of Object.entries(AUTH_SETTING_DEFAULTS)) {
+    await tx.setting.upsert({
+      where: { key },
+      create: { key, value },
+      update: { value },
+    });
+  }
+  for (const [key, value] of Object.entries(NON_AUTH_SETTING_DEFAULTS)) {
+    await tx.setting.upsert({
+      where: { key },
+      create: { key, value },
+      update: { value },
+    });
+  }
+}
 
 export type SeedOptions = {
   adminUsername: string;
@@ -31,7 +203,11 @@ export function seed(db: PrismaClient, options: SeedOptions) {
   return db.$transaction((tx) => seedWith(tx, options), { timeout: 30_000 });
 }
 
-/** Idempotent: creates missing roles and the Super Admin; never modifies existing rows. */
+/**
+ * Idempotent: creates missing roles and the Super Admin and never rewrites
+ * existing role edits, apart from the narrow security correction that removes
+ * legacy HO audit access (`removeHoAuditAccess`).
+ */
 export async function seedWith(
   tx: Prisma.TransactionClient,
   options: SeedOptions,
@@ -60,6 +236,11 @@ export async function seedWith(
     log(`Created role ${key}.`);
   }
 
+  // Correct databases whose HO role was seeded with audit access before the
+  // permission was removed. This only deletes `view_audit`; every other role
+  // permission and scope grant is left alone.
+  await removeHoAuditAccess(tx);
+
   for (const [key, value] of Object.entries(AUTH_SETTING_DEFAULTS)) {
     await tx.setting.upsert({
       where: { key },
@@ -67,11 +248,7 @@ export async function seedWith(
       update: {},
     });
   }
-  for (const [key, value] of Object.entries({
-    allowedFileExtensions: ["pdf", "docx", "xlsx", "jpg", "jpeg", "png"],
-    futureDatePolicy: "warn",
-    maxFileSizeBytes: 50 * 1024 * 1024,
-  })) {
+  for (const [key, value] of Object.entries(NON_AUTH_SETTING_DEFAULTS)) {
     await tx.setting.upsert({
       where: { key },
       create: { key, value },
@@ -168,6 +345,8 @@ export async function seedWith(
       });
     }
   }
+
+  await seedParties(tx);
 
   if (await tx.user.findUnique({ where: { username } })) {
     log(`User "${username}" already exists; left unchanged.`);

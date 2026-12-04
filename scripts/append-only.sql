@@ -1,5 +1,6 @@
 -- Append-only enforcement for history tables (AmountRevision, WorkflowEvent,
--- AuditEvent). This is a DBA script, NOT a Prisma migration: it is intentionally
+-- WorkflowStageDecision, WorkflowRoutingEvent, AuditEvent). This is a DBA
+-- script, NOT a Prisma migration: it is intentionally
 -- not part of prisma/migrations and must be applied after migrations by a
 -- superuser/table owner in each environment. Safe to re-run.
 --
@@ -34,6 +35,8 @@ GRANT USAGE ON SCHEMA public TO letters_app;
 REVOKE ALL PRIVILEGES ON TABLE
   "AmountRevision",
   "WorkflowEvent",
+  "WorkflowStageDecision",
+  "WorkflowRoutingEvent",
   "AuditEvent"
 FROM letters_app;
 
@@ -42,12 +45,16 @@ FROM letters_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE
   "AmountRevision",
   "WorkflowEvent",
+  "WorkflowStageDecision",
+  "WorkflowRoutingEvent",
   "AuditEvent"
 FROM PUBLIC;
 
 GRANT SELECT, INSERT ON TABLE
   "AmountRevision",
   "WorkflowEvent",
+  "WorkflowStageDecision",
+  "WorkflowRoutingEvent",
   "AuditEvent"
 TO letters_app;
 
@@ -56,6 +63,8 @@ TO letters_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE
   "AmountRevision",
   "WorkflowEvent",
+  "WorkflowStageDecision",
+  "WorkflowRoutingEvent",
   "AuditEvent"
 FROM letters_app;
 
@@ -63,5 +72,8 @@ FROM letters_app;
 -- SELECT grantee, table_name, privilege_type
 -- FROM information_schema.role_table_grants
 -- WHERE grantee = 'letters_app'
---   AND table_name IN ('AmountRevision', 'WorkflowEvent', 'AuditEvent')
+--   AND table_name IN (
+--     'AmountRevision', 'WorkflowEvent', 'WorkflowStageDecision',
+--     'WorkflowRoutingEvent', 'AuditEvent'
+--   )
 -- ORDER BY table_name, privilege_type;

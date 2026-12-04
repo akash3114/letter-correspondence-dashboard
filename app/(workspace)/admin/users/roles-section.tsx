@@ -31,6 +31,48 @@ export async function RolesSection(): Promise<React.JSX.Element> {
 
   return (
     <div className="space-y-6">
+      <section
+        aria-labelledby="role-setup-heading"
+        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <h2
+          className="text-lg font-semibold text-slate-950"
+          id="role-setup-heading"
+        >
+          Role and department setup
+        </h2>
+        <p className="mt-1 max-w-3xl text-sm text-slate-600">
+          Departments group people for approvals. Custom roles add permissions
+          and scopes for specific work. System roles are the three built-in
+          access levels used across the dashboard.
+        </p>
+        <nav aria-label="Role setup sections" className="mt-3">
+          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+            <li>
+              <a
+                className="text-teal-800 underline"
+                href="#departments-heading"
+              >
+                Departments
+              </a>
+            </li>
+            <li>
+              <a className="text-teal-800 underline" href="#roles-heading">
+                Custom roles
+              </a>
+            </li>
+            <li>
+              <a
+                className="text-teal-800 underline"
+                href="#system-roles-heading"
+              >
+                System role permissions
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </section>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <DepartmentForm />
         <CustomRoleForm />
@@ -38,7 +80,7 @@ export async function RolesSection(): Promise<React.JSX.Element> {
 
       <section
         aria-labelledby="departments-heading"
-        className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+        className="scroll-mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white"
       >
         <h2
           className="border-b border-slate-200 px-5 py-4 font-semibold text-slate-950"
@@ -76,7 +118,7 @@ export async function RolesSection(): Promise<React.JSX.Element> {
 
       <section
         aria-labelledby="roles-heading"
-        className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+        className="scroll-mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white"
       >
         <h2
           className="border-b border-slate-200 px-5 py-4 font-semibold text-slate-950"
@@ -119,7 +161,10 @@ export async function RolesSection(): Promise<React.JSX.Element> {
         </ul>
       </section>
 
-      <section aria-labelledby="system-roles-heading" className="space-y-4">
+      <section
+        aria-labelledby="system-roles-heading"
+        className="scroll-mt-6 space-y-4"
+      >
         <div>
           <h2
             className="font-semibold text-slate-950"
@@ -143,6 +188,7 @@ export async function RolesSection(): Promise<React.JSX.Element> {
                 action={updateRolePermissionsAction}
                 className="space-y-4 rounded-lg border p-5"
                 key={role.id}
+                submitAriaLabel={`Save permissions for ${SYSTEM_ROLE_LABELS[role.key]}`}
                 submitLabel="Save permissions"
               >
                 <input name="roleId" type="hidden" value={role.id} />

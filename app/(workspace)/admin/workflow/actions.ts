@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
-import { requireUser } from "@/lib/auth";
+import { requireUser, type CurrentUser } from "@/lib/auth";
 import { can } from "@/lib/authz";
 import {
   ageingBucketSchema,
@@ -15,9 +15,19 @@ import {
   validateApprovalConfiguration,
   validateStatusHistoryProtection,
   workflowConditionSchema,
+  workflowRoutingFromSnapshot,
   type ApprovalTargetIdentity,
 } from "@/lib/workflow-config";
 import { validateTransitionConfiguration } from "@/lib/workflow";
+import {
+  routingErrorMessages,
+  routingFromTransitionMatrix,
+  validateWorkflowRouting,
+  workflowRoutingSchema,
+} from "@/lib/workflow-routing";
+import { migrateActiveRoutingMatters } from "@/lib/workflow-routing-engine";
+import { loadPublishImpact } from "@/lib/workflow-publish-server";
+import { plainValidationMessages } from "@/lib/workflow-usability";
 import {
   EMPTY_WORKFLOW_LAYOUT,
   workflowLayoutSchema,
@@ -33,6 +43,15 @@ export type ConfigFormState = {
 };
 
 class InvalidReferenceError extends Error {}
+
+class RestartConfirmationRequiredError extends Error {
+  constructor(
+    readonly restarting: string[],
+    readonly continuing: string[],
+  ) {
+    super("Some claims will restart.");
+  }
+}
 
 function valuesOf(formData: FormData): Record<string, string> {
   return Object.fromEntries(
@@ -702,6 +721,185 @@ async function removeConfigRow(
   return { message: "Rule removed." };
 }
 
+async function publishCurrentConfiguration(
+  tx: Prisma.TransactionClient,
+  user: CurrentUser,
+  options: { confirmRestart?: boolean } = {},
+): Promise<{ version: number; id: string }> {
+  const draftSnapshot = await tx.workflowConfigVersion.findFirst({
+    where: { status: "DRAFT" },
+    orderBy: { version: "desc" },
+    select: { snapshot: true },
+  });
+  const draftRouting = workflowRoutingFromSnapshot(draftSnapshot?.snapshot);
+  // Carry the latest published routing forward when a legacy editor
+  // publishes without a routing draft, so routing cannot vanish silently.
+  const currentRouting =
+    draftRouting ??
+    workflowRoutingFromSnapshot(
+      (
+        await tx.workflowConfigVersion.findFirst({
+          where: { status: "PUBLISHED" },
+          orderBy: { version: "desc" },
+          select: { snapshot: true },
+        })
+      )?.snapshot,
+    );
+  // A dynamic routing graph replaces the legacy matrix. Legacy matrix
+  // checks only gate a publish that has no routing graph.
+  if (!currentRouting) {
+    const messages = await configurationMessages(tx);
+    const errors = messages.filter(
+      (message) => !message.startsWith("Warning:"),
+    );
+    if (errors.length > 0) {
+      throw new InvalidReferenceError(errors.join(" "));
+    }
+    const builderErrors = await builderPublishErrors(tx);
+    if (builderErrors.length > 0) {
+      throw new InvalidReferenceError(builderErrors.join(" "));
+    }
+  }
+  const [
+    statuses,
+    transitions,
+    targets,
+    conditions,
+    buckets,
+    settings,
+    roles,
+    customRoles,
+    departments,
+    latest,
+    currentDraft,
+    previousPublished,
+  ] = await Promise.all([
+    tx.status.findMany({ orderBy: [{ sortOrder: "asc" }] }),
+    tx.statusTransition.findMany({
+      orderBy: [{ label: "asc" }],
+      include: { allowedRoles: { select: { id: true, key: true } } },
+    }),
+    tx.workflowApprovalTarget.findMany(),
+    tx.workflowCondition.findMany(),
+    tx.ageingBucket.findMany({ orderBy: [{ sortOrder: "asc" }] }),
+    tx.setting.findMany({
+      where: { key: { in: Object.keys(SETTING_DEFINITIONS) } },
+    }),
+    tx.role.findMany({
+      select: {
+        id: true,
+        key: true,
+        name: true,
+        permissions: { select: { action: true } },
+      },
+    }),
+    tx.customRole.findMany({
+      select: {
+        id: true,
+        key: true,
+        name: true,
+        isActive: true,
+        permissions: { select: { action: true } },
+        scopeGrants: {
+          select: {
+            effect: true,
+            entityId: true,
+            projectId: true,
+            claimTypeId: true,
+            actions: true,
+          },
+        },
+      },
+    }),
+    tx.department.findMany({
+      select: { id: true, name: true, code: true, isActive: true },
+    }),
+    tx.workflowConfigVersion.findFirst({
+      orderBy: { version: "desc" },
+      select: { version: true },
+    }),
+    tx.workflowConfigVersion.findFirst({
+      where: { status: "DRAFT" },
+      orderBy: { version: "desc" },
+      select: { id: true, version: true, snapshot: true },
+    }),
+    tx.workflowConfigVersion.findFirst({
+      where: { status: "PUBLISHED" },
+      orderBy: { version: "desc" },
+      select: { id: true, version: true },
+    }),
+  ]);
+  const routing = currentRouting;
+  if (routing) {
+    const routingErrors = routingErrorMessages(
+      validateWorkflowRouting(routing, statuses),
+    );
+    if (routingErrors.length > 0) {
+      throw new InvalidReferenceError(routingErrors.join(" "));
+    }
+  }
+  const layout =
+    parseLayoutFromSnapshot(currentDraft?.snapshot) ?? EMPTY_WORKFLOW_LAYOUT;
+  const version = currentDraft?.version ?? (latest?.version ?? 0) + 1;
+  const snapshot = jsonSafe({
+    layout,
+    statuses,
+    transitions,
+    targets,
+    conditions,
+    ageingBuckets: buckets,
+    settings,
+    roles,
+    customRoles,
+    departments,
+    ...(routing ? { routing } : {}),
+  });
+  const published = currentDraft
+    ? await tx.workflowConfigVersion.update({
+        where: { id: currentDraft.id },
+        data: {
+          status: "PUBLISHED",
+          snapshot,
+          publishedBy: user.id,
+          publishedAt: new Date(),
+        },
+      })
+    : await tx.workflowConfigVersion.create({
+        data: {
+          version,
+          status: "PUBLISHED",
+          snapshot,
+          createdBy: user.id,
+          publishedBy: user.id,
+          publishedAt: new Date(),
+        },
+      });
+  await logAudit(tx, {
+    userId: user.id,
+    action: "config.published",
+    entityType: "WorkflowConfigVersion",
+    entityId: published.id,
+    after: jsonSafe({ version, status: published.status }),
+  });
+  if (routing) {
+    const impact = await loadPublishImpact(tx, routing);
+    if (impact.restarting.length > 0 && !options.confirmRestart) {
+      throw new RestartConfirmationRequiredError(
+        impact.restarting,
+        impact.continuing,
+      );
+    }
+    await migrateActiveRoutingMatters(
+      tx,
+      previousPublished?.id ?? null,
+      published.id,
+      routing,
+      user.id,
+    );
+  }
+  return { version, id: published.id };
+}
+
 export async function publishWorkflowConfig(
   previous: ConfigFormState,
   formData: FormData,
@@ -711,130 +909,85 @@ export async function publishWorkflowConfig(
   const user = await requireConfigurator();
   const { db } = await import("@/lib/db");
   try {
-    await db.$transaction(async (tx) => {
-      const messages = await configurationMessages(tx);
-      const errors = messages.filter(
-        (message) => !message.startsWith("Warning:"),
-      );
-      if (errors.length > 0) {
-        throw new InvalidReferenceError(errors.join(" "));
-      }
-      const builderErrors = await builderPublishErrors(tx);
-      if (builderErrors.length > 0) {
-        throw new InvalidReferenceError(builderErrors.join(" "));
-      }
-      const [
-        statuses,
-        transitions,
-        targets,
-        conditions,
-        buckets,
-        settings,
-        roles,
-        customRoles,
-        departments,
-        latest,
-        currentDraft,
-      ] = await Promise.all([
-        tx.status.findMany({ orderBy: [{ sortOrder: "asc" }] }),
-        tx.statusTransition.findMany({
-          orderBy: [{ label: "asc" }],
-          include: { allowedRoles: { select: { id: true, key: true } } },
-        }),
-        tx.workflowApprovalTarget.findMany(),
-        tx.workflowCondition.findMany(),
-        tx.ageingBucket.findMany({ orderBy: [{ sortOrder: "asc" }] }),
-        tx.setting.findMany({
-          where: { key: { in: Object.keys(SETTING_DEFINITIONS) } },
-        }),
-        tx.role.findMany({
-          select: {
-            id: true,
-            key: true,
-            name: true,
-            permissions: { select: { action: true } },
-          },
-        }),
-        tx.customRole.findMany({
-          select: {
-            id: true,
-            key: true,
-            name: true,
-            isActive: true,
-            permissions: { select: { action: true } },
-            scopeGrants: {
-              select: {
-                effect: true,
-                entityId: true,
-                projectId: true,
-                claimTypeId: true,
-                actions: true,
-              },
-            },
-          },
-        }),
-        tx.department.findMany({
-          select: { id: true, name: true, code: true, isActive: true },
-        }),
-        tx.workflowConfigVersion.findFirst({
-          orderBy: { version: "desc" },
-          select: { version: true },
-        }),
-        tx.workflowConfigVersion.findFirst({
-          where: { status: "DRAFT" },
-          orderBy: { version: "desc" },
-          select: { id: true, version: true, snapshot: true },
-        }),
-      ]);
-      const layout =
-        parseLayoutFromSnapshot(currentDraft?.snapshot) ??
-        EMPTY_WORKFLOW_LAYOUT;
-      const version = currentDraft?.version ?? (latest?.version ?? 0) + 1;
-      const snapshot = jsonSafe({
-        layout,
-        statuses,
-        transitions,
-        targets,
-        conditions,
-        ageingBuckets: buckets,
-        settings,
-        roles,
-        customRoles,
-        departments,
-      });
-      const published = currentDraft
-        ? await tx.workflowConfigVersion.update({
-            where: { id: currentDraft.id },
-            data: {
-              status: "PUBLISHED",
-              snapshot,
-              publishedBy: user.id,
-              publishedAt: new Date(),
-            },
-          })
-        : await tx.workflowConfigVersion.create({
-            data: {
-              version,
-              status: "PUBLISHED",
-              snapshot,
-              createdBy: user.id,
-              publishedBy: user.id,
-              publishedAt: new Date(),
-            },
-          });
-      await logAudit(tx, {
-        userId: user.id,
-        action: "config.published",
-        entityType: "WorkflowConfigVersion",
-        entityId: published.id,
-        after: jsonSafe({ version, status: published.status }),
-      });
-    });
+    const result = await db.$transaction((tx) =>
+      publishCurrentConfiguration(tx, user, { confirmRestart: true }),
+    );
+    revalidatePath("/admin/workflow");
+    void result;
+    return { message: "Configuration published." };
   } catch (error) {
     return mapWriteError(error);
   }
-  revalidatePath("/admin/workflow");
-  return { message: "Configuration published." };
+}
+
+export async function publishGuidedWorkflow(input: {
+  routing: unknown;
+  confirmRestart?: boolean;
+}): Promise<ConfigFormState & { publishedVersion?: number }> {
+  const user = await requireUser().catch(() => null);
+  if (!user || user.role.key !== "SUPER_ADMIN" || !can(user, "configure")) {
+    return {
+      message: "You do not have permission to publish workflow configuration.",
+    };
+  }
+  const parsed = workflowRoutingSchema.safeParse(input.routing);
+  if (!parsed.success) {
+    return {
+      message: "The workflow on screen is not valid. Fix the problems first.",
+    };
+  }
+  const { db } = await import("@/lib/db");
+  const statuses = await db.status.findMany({
+    select: {
+      id: true,
+      category: true,
+      isInitial: true,
+      isActive: true,
+    },
+  });
+  const errors = plainValidationMessages(parsed.data, statuses);
+  if (errors.length > 0) {
+    return {
+      message: "Fix the problems before publishing.",
+      warnings: errors,
+    };
+  }
+  try {
+    const result = await db.$transaction(async (tx) => {
+      const impact = await loadPublishImpact(tx, parsed.data);
+      if (impact.restarting.length > 0 && !input.confirmRestart) {
+        throw new RestartConfirmationRequiredError(
+          impact.restarting,
+          impact.continuing,
+        );
+      }
+      await persistRoutingDraft(
+        tx,
+        user.id,
+        parsed.data,
+        "config.routing_draft_saved",
+      );
+      return publishCurrentConfiguration(tx, user, { confirmRestart: true });
+    });
+    revalidatePath("/admin/workflow");
+    return {
+      message: `Published. New claims will use this workflow from now on. Version ${result.version} is live.`,
+      publishedVersion: result.version,
+    };
+  } catch (error) {
+    if (error instanceof RestartConfirmationRequiredError) {
+      return {
+        message: `${error.restarting.length} claim${
+          error.restarting.length === 1 ? "" : "s"
+        } will restart from the beginning. Confirm the restart to publish.`,
+        warnings: [
+          ...error.restarting.map((label) => `Will restart: ${label}`),
+          ...error.continuing.map((label) => `Will continue: ${label}`),
+        ],
+      };
+    }
+    return mapWriteError(error);
+  }
 }
 
 async function builderPublishErrors(
@@ -956,7 +1109,11 @@ export async function saveWorkflowDraft(
           select: { id: true, version: true, snapshot: true },
         }),
       ]);
-      const snapshot = jsonSafe({ layout: parsed.data });
+      const existing =
+        draft && typeof draft.snapshot === "object" && draft.snapshot !== null
+          ? (draft.snapshot as Record<string, unknown>)
+          : {};
+      const snapshot = jsonSafe({ ...existing, layout: parsed.data });
       const saved = draft
         ? await tx.workflowConfigVersion.update({
             where: { id: draft.id },
@@ -984,4 +1141,259 @@ export async function saveWorkflowDraft(
   }
   revalidatePath("/admin/workflow");
   return { message: "Workflow draft saved." };
+}
+
+async function persistRoutingDraft(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  routing: ReturnType<typeof workflowRoutingSchema.parse>,
+  auditAction: string,
+) {
+  const [latest, draft] = await Promise.all([
+    tx.workflowConfigVersion.findFirst({
+      orderBy: { version: "desc" },
+      select: { version: true },
+    }),
+    tx.workflowConfigVersion.findFirst({
+      where: { status: "DRAFT" },
+      orderBy: { version: "desc" },
+      select: { id: true, version: true, snapshot: true },
+    }),
+  ]);
+  const existing =
+    draft && typeof draft.snapshot === "object" && draft.snapshot !== null
+      ? (draft.snapshot as Record<string, unknown>)
+      : {};
+  const snapshot = jsonSafe({ ...existing, routing });
+  const saved = draft
+    ? await tx.workflowConfigVersion.update({
+        where: { id: draft.id },
+        data: { snapshot },
+      })
+    : await tx.workflowConfigVersion.create({
+        data: {
+          version: (latest?.version ?? 0) + 1,
+          status: "DRAFT",
+          snapshot,
+          createdBy: userId,
+        },
+      });
+  await logAudit(tx, {
+    userId,
+    action: auditAction,
+    entityType: "WorkflowConfigVersion",
+    entityId: saved.id,
+    before: draft ? jsonSafe(draft.snapshot) : undefined,
+    after: snapshot,
+  });
+  return saved;
+}
+
+async function routingValidationForClient(
+  tx: Prisma.TransactionClient,
+  routing: ReturnType<typeof workflowRoutingSchema.parse>,
+) {
+  const statuses = await tx.status.findMany({
+    select: {
+      id: true,
+      category: true,
+      isInitial: true,
+      isActive: true,
+    },
+  });
+  return validateWorkflowRouting(routing, statuses);
+}
+
+/** Save a schema-valid routing draft; semantic errors are returned as warnings. */
+export async function saveWorkflowRoutingDraft(
+  _previous: ConfigFormState,
+  formData: FormData,
+): Promise<ConfigFormState> {
+  const user = await requireConfigurator();
+  const raw = formData.get("routing");
+  if (typeof raw !== "string") {
+    return { message: "The routing draft is missing." };
+  }
+  let candidate: unknown;
+  try {
+    candidate = JSON.parse(raw);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return { message: "The routing draft is invalid JSON." };
+    }
+    throw error;
+  }
+  const parsed = workflowRoutingSchema.safeParse(candidate);
+  if (!parsed.success) {
+    return {
+      message: "The routing draft is invalid.",
+      errors: fieldErrors(parsed.error.issues),
+    };
+  }
+
+  const { db } = await import("@/lib/db");
+  let messages: Awaited<ReturnType<typeof routingValidationForClient>> = [];
+  try {
+    await db.$transaction(async (tx) => {
+      messages = await routingValidationForClient(tx, parsed.data);
+      await persistRoutingDraft(
+        tx,
+        user.id,
+        parsed.data,
+        "config.routing_draft_saved",
+      );
+    });
+  } catch (error) {
+    return mapWriteError(error);
+  }
+  revalidatePath("/admin/workflow");
+  return {
+    message: messages.some((message) => message.severity === "error")
+      ? "Routing draft saved with validation issues."
+      : "Routing draft saved.",
+    warnings: messages.map(
+      (message) => `${message.severity.toUpperCase()}: ${message.message}`,
+    ),
+  };
+}
+
+/** Re-run routing validation against the persisted draft without saving. */
+export async function validateWorkflowRoutingDraft(
+  _previous: ConfigFormState,
+  _formData: FormData,
+): Promise<ConfigFormState> {
+  void _previous;
+  void _formData;
+  await requireConfigurator();
+  const { db } = await import("@/lib/db");
+  const draft = await db.workflowConfigVersion.findFirst({
+    where: { status: "DRAFT" },
+    orderBy: { version: "desc" },
+    select: { snapshot: true },
+  });
+  const routing = workflowRoutingFromSnapshot(draft?.snapshot);
+  if (!routing) {
+    return { message: "No routing draft exists yet." };
+  }
+  const messages = await db.$transaction((tx) =>
+    routingValidationForClient(tx, routing),
+  );
+  const errors = messages.filter((message) => message.severity === "error");
+  revalidatePath("/admin/workflow");
+  return {
+    message:
+      errors.length === 0
+        ? "Routing is valid and ready to publish."
+        : "Routing validation failed.",
+    warnings: messages.map(
+      (message) => `${message.severity.toUpperCase()}: ${message.message}`,
+    ),
+  };
+}
+
+/** Convert the legacy transition matrix into an editable routing draft. */
+export async function convertTransitionsToRoutingDraft(
+  _previous: ConfigFormState,
+  _formData: FormData,
+): Promise<ConfigFormState> {
+  void _previous;
+  void _formData;
+  const user = await requireConfigurator();
+  const { db } = await import("@/lib/db");
+  let messages: Awaited<ReturnType<typeof routingValidationForClient>> = [];
+  let conversionWarnings: string[] = [];
+  try {
+    await db.$transaction(async (tx) => {
+      const [statuses, transitions] = await Promise.all([
+        tx.status.findMany({
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        }),
+        tx.statusTransition.findMany({
+          where: { isActive: true },
+          include: {
+            allowedRoles: { select: { id: true } },
+            approvalTargets: {
+              where: { isActive: true },
+              select: {
+                id: true,
+                kind: true,
+                systemRoleId: true,
+                customRoleId: true,
+                departmentId: true,
+                userId: true,
+                isActive: true,
+              },
+            },
+            conditions: {
+              where: { isActive: true },
+              select: {
+                projectId: true,
+                documentTypeId: true,
+                isActive: true,
+              },
+            },
+          },
+        }),
+      ]);
+      conversionWarnings = transitions
+        .filter(
+          (transition) =>
+            transition.approvalTargets.length > 0 &&
+            transition.allowedRoles.length > 0,
+        )
+        .map(
+          (transition) =>
+            `WARNING: ${transition.label} has both allowed roles and approval targets; review the converted assignees against the legacy role-and-target intersection.`,
+        );
+      if (transitions.length === 0) {
+        throw new InvalidReferenceError(
+          "There are no active transitions to convert.",
+        );
+      }
+      const routing = routingFromTransitionMatrix({
+        statuses: statuses.map((status) => ({
+          id: status.id,
+          name: status.name,
+          category: status.category,
+          isInitial: status.isInitial,
+          isActive: status.isActive,
+          sortOrder: status.sortOrder,
+        })),
+        transitions: transitions.map((transition) => ({
+          id: transition.id,
+          fromStatusId: transition.fromStatusId,
+          toStatusId: transition.toStatusId,
+          actionKey: transition.actionKey,
+          label: transition.label,
+          isActive: transition.isActive,
+          approvalMode: transition.approvalMode,
+          requiresRemarks: transition.requiresRemarks,
+          requiresClosureDocument: transition.requiresClosureDocument,
+          requiresSupportingDocument: transition.requiresSupportingDocument,
+          allowedRoles: transition.allowedRoles,
+          conditions: transition.conditions,
+          targets: transition.approvalTargets,
+        })),
+      });
+      messages = await routingValidationForClient(tx, routing);
+      await persistRoutingDraft(
+        tx,
+        user.id,
+        routing,
+        "config.routing_converted",
+      );
+    });
+  } catch (error) {
+    return mapWriteError(error);
+  }
+  revalidatePath("/admin/workflow");
+  return {
+    message: "Converted the transition matrix into a routing draft.",
+    warnings: [
+      ...messages.map(
+        (message) => `${message.severity.toUpperCase()}: ${message.message}`,
+      ),
+      ...conversionWarnings,
+    ],
+  };
 }

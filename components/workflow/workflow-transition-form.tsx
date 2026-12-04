@@ -19,6 +19,11 @@ export function WorkflowTransitionForm({
   requiresSupportingDocument = false,
   requiresRemarks,
   supportingDocuments = [],
+  taskId,
+  stageId,
+  stageName,
+  assigneeMode,
+  approvalProgress,
 }: {
   actionKey: Action;
   closureDocuments?: { id: string; label: string }[];
@@ -28,12 +33,18 @@ export function WorkflowTransitionForm({
   requiresRemarks: boolean;
   requiresSupportingDocument?: boolean;
   supportingDocuments?: { id: string; label: string }[];
+  taskId?: string;
+  stageId?: string;
+  stageName?: string;
+  assigneeMode?: "SEQUENTIAL" | "PARALLEL";
+  approvalProgress?: { approved: number; required: number };
 }) {
   const [state, formAction, pending] = useActionState(
     (previous: WorkflowFormState, formData: FormData) =>
       executeMatterTransition(matterId, previous, formData),
     initialState,
   );
+  const fieldSuffix = taskId ?? stageId ?? "legacy";
 
   return (
     <form
@@ -41,16 +52,29 @@ export function WorkflowTransitionForm({
       className="space-y-3 rounded-lg border border-slate-200 p-4"
     >
       <input name="actionKey" type="hidden" value={actionKey} />
+      {taskId ? <input name="taskId" type="hidden" value={taskId} /> : null}
+      {stageId ? <input name="stageId" type="hidden" value={stageId} /> : null}
+      {(stageName || approvalProgress) && (
+        <p className="text-xs text-slate-500">
+          {stageName ? <span className="font-medium">{stageName}</span> : null}
+          {assigneeMode
+            ? ` · ${assigneeMode === "SEQUENTIAL" ? "one after another" : "at the same time"}`
+            : null}
+          {approvalProgress
+            ? ` · ${approvalProgress.approved} of ${approvalProgress.required} approvals`
+            : null}
+        </p>
+      )}
       <div>
         <label
           className="block text-sm font-medium text-slate-800"
-          htmlFor={`remarks-${actionKey}`}
+          htmlFor={`remarks-${actionKey}-${fieldSuffix}`}
         >
           Remarks {requiresRemarks ? <span aria-hidden="true">*</span> : null}
         </label>
         <textarea
           className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          id={`remarks-${actionKey}`}
+          id={`remarks-${actionKey}-${fieldSuffix}`}
           name="remarks"
           required={requiresRemarks}
           rows={3}
@@ -60,14 +84,14 @@ export function WorkflowTransitionForm({
         <div>
           <label
             className="block text-sm font-medium text-slate-800"
-            htmlFor={`document-${actionKey}`}
+            htmlFor={`document-${actionKey}-${fieldSuffix}`}
           >
             Closure document <span aria-hidden="true">*</span>
           </label>
           <select
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             defaultValue=""
-            id={`document-${actionKey}`}
+            id={`document-${actionKey}-${fieldSuffix}`}
             name="documentId"
             required
           >
@@ -86,14 +110,14 @@ export function WorkflowTransitionForm({
         <div>
           <label
             className="block text-sm font-medium text-slate-800"
-            htmlFor={`support-${actionKey}`}
+            htmlFor={`support-${actionKey}-${fieldSuffix}`}
           >
             Supporting document <span aria-hidden="true">*</span>
           </label>
           <select
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             defaultValue=""
-            id={`support-${actionKey}`}
+            id={`support-${actionKey}-${fieldSuffix}`}
             name="supportDocumentId"
             required
           >

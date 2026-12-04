@@ -15,6 +15,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { isNavigationItemVisible } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { setSidebarStateAction } from "@/lib/ui/preferences-actions";
 
@@ -181,12 +182,12 @@ function ActiveNavigation({
 }) {
   const pathname = usePathname();
 
-  const gateFor = (href: string): boolean => {
-    if (href === "/dashboard") return canViewDashboard;
-    if (href === "/admin/audit") return canViewAudit;
-    if (href.startsWith("/admin/")) return canManageUsers;
-    return true;
-  };
+  const gateFor = (href: string) =>
+    isNavigationItemVisible(href, {
+      canManageUsers,
+      canViewAudit,
+      canViewDashboard,
+    });
 
   return navigationGroups.map((group) => (
     <div

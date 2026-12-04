@@ -8,6 +8,7 @@ import {
   isEligibleSupportingDocument,
   parseSettingInput,
   parsePublishedWorkflowSnapshot,
+  resolveExecutingWorkflowVersion,
   statusSchema,
   targetMatchesUser,
   transitionSchema,
@@ -193,6 +194,38 @@ describe("configuration validation", () => {
       x: 120,
       y: 80,
     });
+  });
+
+  it("prefers the running instance version over the matter pin", () => {
+    expect(
+      resolveExecutingWorkflowVersion({
+        instanceVersionId: "instance-version",
+        matterVersionId: "matter-version",
+      }),
+    ).toBe("instance-version");
+    expect(
+      resolveExecutingWorkflowVersion({
+        instanceVersionId: null,
+        matterVersionId: "matter-version",
+      }),
+    ).toBe("matter-version");
+    expect(resolveExecutingWorkflowVersion({})).toBeNull();
+  });
+
+  it("retains an optional routing graph in an immutable snapshot", () => {
+    const snapshot = parsePublishedWorkflowSnapshot({
+      statuses: [],
+      transitions: [],
+      targets: [],
+      conditions: [],
+      routing: {
+        version: 1,
+        entryStageId: "start",
+        stages: [],
+        routes: [],
+      },
+    });
+    expect(snapshot?.routing?.entryStageId).toBe("start");
   });
 
   it("accepts only clean same-matter supporting documents", () => {

@@ -61,12 +61,8 @@ describe("sidebar toggle", () => {
     expect(layout).toContain("canManageUsers={canManageUsers(user)}");
     expect(layout).toContain('canViewAudit={canAny(user, "view_audit")}');
     expect(layout).toContain("canViewDashboard={canViewDashboard(user)}");
-    expect(sidebar).toContain(
-      'if (href === "/admin/audit") return canViewAudit;',
-    );
-    expect(sidebar).toContain(
-      'if (href === "/dashboard") return canViewDashboard;',
-    );
+    expect(sidebar).toContain("isNavigationItemVisible(href,");
+    expect(sidebar).toContain("canViewDashboard,");
   });
 });
 

@@ -6,24 +6,15 @@ import type {
   StatusCategory,
 } from "@/generated/prisma/client";
 import { workflowLayoutSchema } from "@/lib/workflow-graph";
-/** Runtime mirror of the Action enum, kept local so this pure module has no
- * dependency on the authorization module (and its test mocks). */
-export const ACTION_VALUES = [
-  "view",
-  "create",
-  "edit",
-  "upload",
-  "download",
-  "submit",
-  "verify",
-  "approve",
-  "close",
-  "reopen",
-  "reopen_request",
-  "export",
-  "view_audit",
-  "configure",
-] as const satisfies readonly Action[];
+import type { CurrentUser } from "@/lib/auth";
+import {
+  ACTION_VALUES,
+  workflowRoutingSchema,
+  type WorkflowRouting,
+} from "@/lib/workflow-routing";
+
+/** Runtime mirror of the Action enum. */
+export { ACTION_VALUES };
 
 /**
  * Pure Phase 3 configuration rules. Nothing in this module touches the
@@ -178,6 +169,7 @@ export type ApprovalCandidate = {
 
 export const publishedWorkflowSnapshotSchema = z.object({
   layout: workflowLayoutSchema.optional(),
+  routing: workflowRoutingSchema.optional(),
   statuses: z.array(
     z.object({
       id: z.string().min(1),
@@ -273,6 +265,59 @@ export function workflowLayoutFromSnapshot(value: unknown) {
     .passthrough()
     .safeParse(value);
   return parsed.success ? (parsed.data.layout ?? null) : null;
+}
+
+/** Extract the optional dynamic routing graph without rejecting legacy snapshots. */
+/**
+ * Runtime precedence for the workflow version a claim is actually executing:
+ * the instance pin wins over the matter pin, which wins over the latest
+ * published fallback (represented by null here).
+ */
+export function resolveExecutingWorkflowVersion(input: {
+  instanceVersionId?: string | null;
+  matterVersionId?: string | null;
+}): string | null {
+  return input.instanceVersionId ?? input.matterVersionId ?? null;
+}
+
+export function workflowRoutingFromSnapshot(
+  value: unknown,
+): WorkflowRouting | null {
+  const parsed = z
+    .object({ routing: workflowRoutingSchema.optional() })
+    .passthrough()
+    .safeParse(value);
+  return parsed.success ? (parsed.data.routing ?? null) : null;
+}
+
+/**
+ * Apply the permissions and grants captured in a published snapshot, so an
+ * in-flight matter is authorized against the configuration it was pinned to.
+ */
+export function userAtPublishedSnapshot(
+  user: CurrentUser,
+  snapshot: PublishedWorkflowSnapshot,
+): CurrentUser {
+  if (snapshot.roles.length === 0) return user;
+  const systemRole = snapshot.roles.find((role) => role.id === user.role.id);
+  const customRole = snapshot.customRoles.find(
+    (role) => role.id === user.customRoleId && role.isActive,
+  );
+  if (!systemRole) return user;
+  return {
+    ...user,
+    role: {
+      ...user.role,
+      permissions: [
+        ...systemRole.permissions,
+        ...(customRole?.permissions ?? []),
+      ],
+    },
+    scopeGrants: [
+      ...(user.personalScopeGrants ?? user.scopeGrants),
+      ...(customRole?.scopeGrants ?? []),
+    ],
+  };
 }
 
 /** Named targets are User IDs; role/department targets match current membership. */

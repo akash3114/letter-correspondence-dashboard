@@ -86,7 +86,13 @@ for (const entry of shared) {
   }
 }
 
-const tables = ["AmountRevision", "WorkflowEvent", "AuditEvent"];
+const tables = [
+  "AmountRevision",
+  "WorkflowEvent",
+  "WorkflowStageDecision",
+  "WorkflowRoutingEvent",
+  "AuditEvent",
+];
 const failures = [];
 
 function check(ok, label, detail) {

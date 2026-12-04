@@ -730,10 +730,14 @@ export async function executeWorkflowAction(
     }
   }
 
+  const taskId = readText(formData, "taskId").trim();
+  const stageId = readText(formData, "stageId").trim();
   const { executeTransition } = await import("@/lib/workflow");
   const result = await executeTransition(user, matterId, actionKey as Action, {
     remarks: readText(formData, "remarks").trim(),
     ...(documentId ? { documentId } : {}),
+    ...(taskId ? { taskId } : {}),
+    ...(stageId ? { stageId } : {}),
   });
   if (!result.ok) {
     return { message: result.message };

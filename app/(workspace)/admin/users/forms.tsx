@@ -45,16 +45,19 @@ function FormError({ message }: { message?: string }) {
 }
 
 function SubmitButton({
+  ariaLabel,
   children,
   pending,
   variant = "primary",
 }: {
+  ariaLabel?: string;
   children: React.ReactNode;
   pending: boolean;
   variant?: "primary" | "link";
 }) {
   return (
     <button
+      aria-label={ariaLabel}
       className={
         variant === "link"
           ? "text-destructive text-sm underline disabled:opacity-60"
@@ -72,6 +75,7 @@ export function ActionForm({
   action,
   children,
   className,
+  submitAriaLabel,
   submitLabel,
   submitVariant,
   submitWrapperClassName,
@@ -79,13 +83,18 @@ export function ActionForm({
   action: FormAction;
   children?: React.ReactNode;
   className?: string;
+  submitAriaLabel?: string;
   submitLabel: string;
   submitVariant?: "primary" | "link";
   submitWrapperClassName?: string;
 }) {
   const { formRef, state, pending, submit } = useFormSubmission(action);
   const button = (
-    <SubmitButton pending={pending} variant={submitVariant}>
+    <SubmitButton
+      ariaLabel={submitAriaLabel}
+      pending={pending}
+      variant={submitVariant}
+    >
       {submitLabel}
     </SubmitButton>
   );
