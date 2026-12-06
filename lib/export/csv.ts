@@ -1,3 +1,5 @@
+import type { ExportNotice } from "@/lib/export/limits";
+
 export type ExportColumn = { header: string; key: string };
 
 /** Compatibility alias for callers using the earlier export type name. */
@@ -23,10 +25,28 @@ export function escapeCsvCell(value: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+/**
+ * Final CSV row for a truncated export. It deliberately starts with the exact
+ * marker text, so a reader or script cannot miss a partial file even when it
+ * ignores the HTTP headers.
+ */
+function exportTruncatedRow(notice: ExportNotice): string {
+  return [
+    "EXPORT TRUNCATED",
+    `Exported rows: ${notice.exportedRows}`,
+    `Total matching rows: ${notice.totalRows}`,
+    `Row cap: ${notice.rowCap}`,
+    `Filters: ${notice.filters || "None"}`,
+  ]
+    .map((value) => escapeCsvCell(cellText(value)))
+    .join(",");
+}
+
 /** RFC 4180 CSV with a UTF-8 BOM for Excel compatibility. */
 export function buildRegisterCsv(
   rows: Array<Record<string, string>>,
   columns: Array<{ header: string; key: string }>,
+  options: { notice?: ExportNotice } = {},
 ): string {
   const lines = [
     columns.map((column) => escapeCsvCell(cellText(column.header))).join(","),
@@ -36,6 +56,13 @@ export function buildRegisterCsv(
         .join(","),
     ),
   ];
+  if (
+    options.notice &&
+    (options.notice.truncated ||
+      options.notice.exportedRows < options.notice.totalRows)
+  ) {
+    lines.push(exportTruncatedRow(options.notice));
+  }
 
   return `${UTF8_BOM}${lines.join("\r\n")}\r\n`;
 }

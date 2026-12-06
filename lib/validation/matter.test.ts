@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MATTER_PRIORITIES,
   amountRevisionSchema,
   matterCreateSchema,
   matterFinancialsSchema,
@@ -28,6 +29,24 @@ describe("matter validation", () => {
     expect(result.description).toBeUndefined();
     expect(result.ownerUserId).toBeUndefined();
     expect(result.dueDate).toBeUndefined();
+  });
+
+  it("accepts only the four supported priorities", () => {
+    expect(MATTER_PRIORITIES).toEqual(["Low", "Medium", "High", "Critical"]);
+
+    for (const priority of MATTER_PRIORITIES) {
+      expect(
+        matterCreateSchema.safeParse({ ...validMatter, priority }).success,
+      ).toBe(true);
+    }
+
+    expect(
+      matterCreateSchema.safeParse({ ...validMatter, priority: "Urgent" })
+        .success,
+    ).toBe(false);
+    expect(
+      matterCreateSchema.safeParse({ ...validMatter, priority: "" }).success,
+    ).toBe(true);
   });
 
   it("requires raised-by and raised-against parties to differ", () => {

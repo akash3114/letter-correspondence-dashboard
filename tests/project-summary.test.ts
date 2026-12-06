@@ -101,7 +101,7 @@ describe("buildProjectSummary", () => {
     ]);
   });
 
-  it("clamps balance at zero and keeps bigint precision", () => {
+  it("keeps a negative outstanding exact and preserves bigint precision", () => {
     const summary = buildProjectSummary(
       [
         {
@@ -116,7 +116,7 @@ describe("buildProjectSummary", () => {
     );
 
     expect(summary[0]?.claimed).toBe("9007199254740993");
-    expect(summary[0]?.balance).toBe("0");
+    expect(summary[0]?.balance).toBe("-89");
   });
 
   it("uses the project id as a label fallback and orders by claim count", () => {
@@ -213,7 +213,7 @@ describe("buildProjectClaims", () => {
         approved: "10",
         rejected: "5",
         received: "40",
-        balance: "0",
+        balance: "-30",
       },
       {
         id: "m1",
@@ -231,7 +231,7 @@ describe("buildProjectClaims", () => {
     ]);
   });
 
-  it("clamps the individual balance at zero and keeps bigint precision", () => {
+  it("keeps the individual negative outstanding exact and preserves bigint precision", () => {
     const [claim] = buildProjectClaims(
       [
         {
@@ -249,7 +249,7 @@ describe("buildProjectClaims", () => {
     );
 
     expect(claim?.claimed).toBe("9007199254740993");
-    expect(claim?.balance).toBe("0");
+    expect(claim?.balance).toBe("-89");
   });
 
   it("falls back to the project id when the project label is missing", () => {
@@ -310,7 +310,7 @@ describe("project summary aggregate description", () => {
 
   it("describes the filtered claim totals in two plain sentences", () => {
     expect(formatProjectSummaryDescription(filtered)).toBe(
-      "Across 2 projects and 3 claims, ₹175.00 crore is claimed, ₹70.00 crore is approved, and ₹15.00 crore is rejected. Received amounts total ₹25.00 crore; the outstanding balance is ₹45.00 crore, calculated per project as approved less received and never below zero.",
+      "Across 2 projects and 3 claims, ₹175.00 crore is claimed, ₹70.00 crore is approved, and ₹15.00 crore is rejected. Received amounts total ₹25.00 crore; the outstanding balance is ₹45.00 crore, calculated per project as approved less received.",
     );
   });
 
@@ -339,14 +339,19 @@ describe("project summary aggregate description", () => {
     expect(description).not.toContain("-₹");
   });
 
-  it("never reports a negative balance and handles an empty summary", () => {
+  it("keeps a negative balance exact and handles an empty summary", () => {
     const first = filtered[0];
     if (!first) throw new Error("expected a filtered project row");
     const negativeBalance: ProjectSummaryItem = {
       ...first,
-      balance: "-5",
+      balance: "-50000000",
     };
-    expect(buildProjectSummaryTotals([negativeBalance]).balance).toBe(0n);
+    expect(buildProjectSummaryTotals([negativeBalance]).balance).toBe(
+      -50_000_000n,
+    );
+    expect(formatProjectSummaryDescription([negativeBalance])).toContain(
+      "the outstanding balance is -₹5.00 crore",
+    );
     expect(buildProjectSummaryTotals([])).toEqual({
       projects: 0,
       claims: 0,
@@ -417,6 +422,28 @@ describe("project summary XLSX", () => {
     expect(sheet).toContain(">Balance<");
     expect(sheet).toContain("NH48 — Delhi – Mumbai");
     expect(sheet).toContain(">100<");
+  });
+
+  it("exports a negative outstanding exactly", () => {
+    const summary = buildProjectSummary(
+      [
+        {
+          projectId: "p1",
+          currentClaimedAmount: 100n,
+          approvedAmount: 10n,
+          rejectedAmount: 0n,
+          settledAmount: 99n,
+        },
+      ],
+      projects,
+    );
+    const rows = projectSummaryRows(summary);
+    expect(rows[0]?.balance).toBe("-89");
+
+    const sheet = unzip(buildProjectSummaryXlsx(summary)).get(
+      "xl/worksheets/sheet1.xml",
+    );
+    expect(sheet).toContain(">-89<");
   });
 
   it("keeps the aggregate on sheet 1 and puts individual claims on sheet 2", () => {

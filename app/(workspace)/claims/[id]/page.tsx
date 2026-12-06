@@ -3,17 +3,23 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowDownLeft, ArrowUpRight, FileText, Plus } from "lucide-react";
 import { listAmountRevisions } from "@/lib/amount-revisions";
-import { requireUser } from "@/lib/auth";
+import { requireUser, type CurrentUser } from "@/lib/auth";
 import { can } from "@/lib/authz";
+import {
+  parseCorrespondenceFilters,
+  type CorrespondenceFilters as CorrespondenceFiltersState,
+} from "@/lib/correspondence-filters";
 import { formatDate, formatFileSize } from "@/lib/format";
 import {
   CLOSED_MATTER_MESSAGE,
   getMatterDetail,
   listMatterAudit,
+  listMatterCorrespondence,
   type MatterDetail,
 } from "@/lib/matters";
 import { formatRupeesAsCrore } from "@/lib/money";
 import { AmountRevisionForm } from "@/components/matters/amount-revision-form";
+import { CorrespondenceFilters } from "@/components/matters/correspondence-filters";
 import { StatusBadge } from "@/components/matters/status-badge";
 import {
   PageHeader,
@@ -78,8 +84,13 @@ async function MatterView({
     rawTab && isTabKey(rawTab) && (rawTab !== "audit" || canViewAudit)
       ? rawTab
       : "timeline";
+  const correspondenceFilters = parseCorrespondenceFilters(query);
   const closed =
     matter.status.category === "CLOSED" || Boolean(matter.closedAt);
+  const rawNotice = Array.isArray(query.notice)
+    ? query.notice[0]
+    : query.notice;
+  const showFutureDateNotice = rawNotice === "future-date";
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -126,6 +137,20 @@ async function MatterView({
         </div>
       )}
 
+      {showFutureDateNotice && (
+        <div
+          className="rounded-xl border border-amber-300 bg-amber-50 px-6 py-4 text-sm text-amber-950"
+          role="alert"
+        >
+          <p className="font-semibold">Saved with a future document date</p>
+          <p className="mt-1 text-amber-900">
+            One or more document dates are after today. The claim was saved
+            under the current future-date policy; please check the document
+            dates and correct them if needed.
+          </p>
+        </div>
+      )}
+
       <MatterSummary matter={matter} />
 
       <nav aria-label="Claim sections" className="border-b border-slate-200">
@@ -150,7 +175,11 @@ async function MatterView({
 
       {activeTab === "timeline" && <LetterChain matter={matter} />}
       {activeTab === "correspondence" && (
-        <CorrespondenceTable matter={matter} />
+        <CorrespondenceTable
+          filters={correspondenceFilters}
+          matterId={matter.id}
+          user={user}
+        />
       )}
       {activeTab === "documents" && <DocumentsTab matter={matter} />}
       {activeTab === "amounts" && (
@@ -191,6 +220,7 @@ function MatterSummary({ matter }: { matter: MatterDetail }) {
     ["Approved", formatRupeesAsCrore(matter.approvedAmount)],
     ["Rejected", formatRupeesAsCrore(matter.rejectedAmount)],
     ["Settled", formatRupeesAsCrore(matter.settledAmount)],
+    ["Priority", matter.priority ?? "—"],
     ["Owner", matter.owner?.displayName ?? "—"],
     ["HO handler", matter.hoHandler?.displayName ?? "—"],
     ["Due date", formatDate(matter.dueDate)],
@@ -378,69 +408,100 @@ function DocumentLinks({
   );
 }
 
-function CorrespondenceTable({ matter }: { matter: MatterDetail }) {
+async function CorrespondenceTable({
+  filters,
+  matterId,
+  user,
+}: {
+  filters: CorrespondenceFiltersState;
+  matterId: string;
+  user: CurrentUser;
+}) {
+  const result = await listMatterCorrespondence(user, matterId, filters);
+
   return (
-    <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <h2 className="sr-only">Documents</h2>
-      <table className="w-full min-w-[52rem] text-left text-sm">
-        <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
-          <tr>
-            <th className="px-4 py-3" scope="col">
-              Date
-            </th>
-            <th className="px-4 py-3" scope="col">
-              Direction
-            </th>
-            <th className="px-4 py-3" scope="col">
-              Reference
-            </th>
-            <th className="px-4 py-3" scope="col">
-              Subject
-            </th>
-            <th className="px-4 py-3" scope="col">
-              From → To
-            </th>
-            <th className="px-4 py-3 text-right" scope="col">
-              Stated amount
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {matter.correspondence.map((letter) => (
-            <tr className="hover:bg-slate-50/70" key={letter.id}>
-              <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                {formatDate(letter.letterDate)}
-              </td>
-              <td className="px-4 py-3 text-slate-600">{letter.direction}</td>
-              <td className="px-4 py-3 font-mono text-slate-800">
-                <a
-                  className="text-teal-800 hover:underline"
-                  href={`#letter-${letter.id}`}
-                >
-                  {letter.referenceNo}
-                </a>
-              </td>
-              <td className="max-w-sm px-4 py-3 text-slate-800">
-                {letter.subject}
-              </td>
-              <td className="px-4 py-3 text-slate-600">
-                {letter.fromParty.name} → {letter.toParty.name}
-              </td>
-              <td className="px-4 py-3 text-right whitespace-nowrap text-slate-800 tabular-nums">
-                {letter.statedAmount === null
-                  ? "—"
-                  : formatRupeesAsCrore(letter.statedAmount)}
-              </td>
+    <>
+      <CorrespondenceFilters
+        basePath={`/claims/${matterId}`}
+        filters={result.filters}
+        fromParties={result.fromParties}
+        toParties={result.toParties}
+      />
+      <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <h2 className="sr-only" id="correspondence-table-heading">
+          Documents ({result.total})
+        </h2>
+        <table
+          aria-labelledby="correspondence-table-heading"
+          className="w-full min-w-[52rem] text-left text-sm"
+        >
+          <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            <tr>
+              <th className="px-4 py-3" scope="col">
+                Date
+              </th>
+              <th className="px-4 py-3" scope="col">
+                Direction
+              </th>
+              <th className="px-4 py-3" scope="col">
+                Reference
+              </th>
+              <th className="px-4 py-3" scope="col">
+                Subject
+              </th>
+              <th className="px-4 py-3" scope="col">
+                From → To
+              </th>
+              <th className="px-4 py-3 text-right" scope="col">
+                Stated amount
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {result.rows.length === 0 && (
+              <tr>
+                <td className="px-4 py-8 text-sm text-slate-500" colSpan={6}>
+                  No documents to show.
+                </td>
+              </tr>
+            )}
+            {result.rows.map((letter) => (
+              <tr className="hover:bg-slate-50/70" key={letter.id}>
+                <td className="px-4 py-3 whitespace-nowrap text-slate-600">
+                  {formatDate(letter.letterDate)}
+                </td>
+                <td className="px-4 py-3 text-slate-600">{letter.direction}</td>
+                <td className="px-4 py-3 font-mono text-slate-800">
+                  <a
+                    className="text-teal-800 hover:underline"
+                    href={`#letter-${letter.id}`}
+                  >
+                    {letter.referenceNo}
+                  </a>
+                </td>
+                <td className="max-w-sm px-4 py-3 text-slate-800">
+                  {letter.subject}
+                </td>
+                <td className="px-4 py-3 text-slate-600">
+                  {letter.fromParty.name} → {letter.toParty.name}
+                </td>
+                <td className="px-4 py-3 text-right whitespace-nowrap text-slate-800 tabular-nums">
+                  {letter.statedAmount === null
+                    ? "—"
+                    : formatRupeesAsCrore(letter.statedAmount)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </>
   );
 }
 
 function DocumentsTab({ matter }: { matter: MatterDetail }) {
-  const documents = matter.correspondence.flatMap((letter) =>
+  const correspondence = matter.correspondence;
+  const documents = correspondence.flatMap((letter) =>
     letter.documents.map((document) => ({
       ...document,
       letterReference: letter.referenceNo,

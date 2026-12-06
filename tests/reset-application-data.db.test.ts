@@ -36,16 +36,14 @@ async function makeStorageRoots() {
   storageRoot = await mkdtemp(path.join(tmpdir(), "letters-reset-db-"));
   const documentsRoot = path.join(storageRoot, "documents");
   const stagingRoot = path.join(storageRoot, "staging");
+  const quarantineRoot = path.join(storageRoot, "quarantine");
   await mkdir(documentsRoot, { recursive: true });
   await mkdir(stagingRoot, { recursive: true });
-  await mkdir(path.join(documentsRoot, ".quarantine"), { recursive: true });
+  await mkdir(quarantineRoot, { recursive: true });
   await writeFile(path.join(documentsRoot, ".healthcheck"), "");
   await writeFile(path.join(stagingRoot, "leftover.part"), "staging");
-  await writeFile(
-    path.join(documentsRoot, ".quarantine", "unknown.bin"),
-    "unknown",
-  );
-  return { documentsRoot, stagingRoot };
+  await writeFile(path.join(quarantineRoot, "unknown.bin"), "unknown");
+  return { documentsRoot, stagingRoot, quarantineRoot };
 }
 
 async function createResetFixture(tx: Prisma.TransactionClient) {
@@ -422,6 +420,7 @@ test("resets business, workflow and access data in one rolled-back transaction",
       temporaryPassword,
       documentsRoot: roots.documentsRoot,
       stagingRoot: roots.stagingRoot,
+      quarantineRoot: roots.quarantineRoot,
     });
 
     expect(result.storageManifest.documents).toContain(
@@ -435,9 +434,9 @@ test("resets business, workflow and access data in one rolled-back transaction",
     expect(existsSync(path.join(roots.stagingRoot, "leftover.part"))).toBe(
       true,
     );
-    expect(
-      existsSync(path.join(roots.documentsRoot, ".quarantine", "unknown.bin")),
-    ).toBe(true);
+    expect(existsSync(path.join(roots.quarantineRoot, "unknown.bin"))).toBe(
+      true,
+    );
     expect(existsSync(path.join(roots.documentsRoot, ".healthcheck"))).toBe(
       true,
     );
@@ -652,6 +651,7 @@ test("refuses unexpected project codes until the dry-run is explicitly allowed",
         temporaryPassword,
         documentsRoot: roots.documentsRoot,
         stagingRoot: roots.stagingRoot,
+        quarantineRoot: roots.quarantineRoot,
       }),
     ).rejects.toThrow(/unexpected project/i);
 
@@ -660,6 +660,7 @@ test("refuses unexpected project codes until the dry-run is explicitly allowed",
       temporaryPassword,
       documentsRoot: roots.documentsRoot,
       stagingRoot: roots.stagingRoot,
+      quarantineRoot: roots.quarantineRoot,
       allowExtraProjects: true,
     });
     expect(result.after.counts.projects).toBe(28);
@@ -673,12 +674,14 @@ test("runs a second reset deterministically in the same transaction", async () =
       temporaryPassword,
       documentsRoot: roots.documentsRoot,
       stagingRoot: roots.stagingRoot,
+      quarantineRoot: roots.quarantineRoot,
     });
     const second = await performResetTransaction(tx, {
       adminUsername: fixture.adminUsername,
       temporaryPassword,
       documentsRoot: roots.documentsRoot,
       stagingRoot: roots.stagingRoot,
+      quarantineRoot: roots.quarantineRoot,
     });
 
     expect(second.after.counts).toEqual(first.after.counts);

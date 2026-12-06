@@ -476,8 +476,7 @@ export const SETTING_DEFINITIONS = {
       .int()
       .min(1024)
       .max(200 * 1024 * 1024),
-    description:
-      "Configured upload ceiling in bytes (runtime enforcement pending Phase 4).",
+    description: "Configured upload ceiling in bytes.",
   },
   allowedFileExtensions: {
     schema: z
@@ -490,13 +489,11 @@ export const SETTING_DEFINITIONS = {
       )
       .min(1)
       .max(20),
-    description:
-      "Allowed upload extensions (runtime enforcement pending Phase 4).",
+    description: "Allowed upload extensions.",
   },
   futureDatePolicy: {
     schema: z.enum(["warn", "block"]),
-    description:
-      "Handling of future letter dates (runtime enforcement pending Phase 4).",
+    description: "Handling of future letter dates.",
   },
 } as const;
 

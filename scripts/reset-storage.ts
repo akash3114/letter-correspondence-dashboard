@@ -19,6 +19,8 @@ export type StorageManifest = {
   version: typeof STORAGE_MANIFEST_VERSION;
   documentsRoot: string;
   stagingRoot: string;
+  /** Local quarantine root, outside the documents root. */
+  quarantineRoot: string;
   /** Relative document paths, including known `.quarantine/...` paths. */
   documents: string[];
   /** Relative staging paths. */
@@ -39,13 +41,34 @@ export type StorageCleanupResult = {
 export type StorageRoots = {
   documentsRoot: string;
   stagingRoot: string;
+  quarantineRoot: string;
 };
+
+function overlaps(first: string, second: string): boolean {
+  const relative = path.relative(first, second);
+  return (
+    relative === "" ||
+    (!relative.startsWith("..") && !path.isAbsolute(relative))
+  );
+}
 
 /** Fail before any DB work if cleanup roots are unsafe. */
 export function assertDistinctStorageRoots(roots: StorageRoots) {
-  if (path.resolve(roots.documentsRoot) === path.resolve(roots.stagingRoot)) {
+  const [documents, staging, quarantine] = [
+    path.resolve(roots.documentsRoot),
+    path.resolve(roots.stagingRoot),
+    path.resolve(roots.quarantineRoot),
+  ];
+  if (
+    overlaps(documents, staging) ||
+    overlaps(staging, documents) ||
+    overlaps(documents, quarantine) ||
+    overlaps(quarantine, documents) ||
+    overlaps(staging, quarantine) ||
+    overlaps(quarantine, staging)
+  ) {
     throw new Error(
-      "The documents and staging roots must be different directories.",
+      "The documents, staging and quarantine roots must be separate, non-nested directories.",
     );
   }
 }
@@ -141,10 +164,17 @@ async function listFilesRecursive(root: string): Promise<string[]> {
 export async function collectStorageManifest(input: {
   documentsRoot: string;
   stagingRoot: string;
+  quarantineRoot?: string;
   documentPaths: readonly string[];
 }): Promise<StorageManifest> {
   const documentsRoot = path.resolve(input.documentsRoot);
   const stagingRoot = path.resolve(input.stagingRoot);
+  const quarantineRoot = path.resolve(
+    input.quarantineRoot ??
+      process.env.QUARANTINE_ROOT ??
+      "./storage/quarantine",
+  );
+  assertDistinctStorageRoots({ documentsRoot, stagingRoot, quarantineRoot });
 
   const documents = [
     ...new Set(
@@ -162,9 +192,7 @@ export async function collectStorageManifest(input: {
   const quarantineKnown = documents.filter((value) =>
     value.startsWith(`${QUARANTINE_DIRNAME}/`),
   );
-  const quarantineFiles = await listFilesRecursive(
-    path.join(documentsRoot, QUARANTINE_DIRNAME),
-  );
+  const quarantineFiles = await listFilesRecursive(quarantineRoot);
   const known = new Set(quarantineKnown);
   const quarantineUnknown = quarantineFiles
     .filter((value) => !known.has(`${QUARANTINE_DIRNAME}/${value}`))
@@ -176,6 +204,7 @@ export async function collectStorageManifest(input: {
     version: STORAGE_MANIFEST_VERSION,
     documentsRoot,
     stagingRoot,
+    quarantineRoot,
     documents,
     staging,
     quarantineKnown,
@@ -233,6 +262,10 @@ export async function readStorageManifest(
     version: STORAGE_MANIFEST_VERSION,
     documentsRoot: parsed.documentsRoot,
     stagingRoot: parsed.stagingRoot,
+    quarantineRoot:
+      typeof parsed.quarantineRoot === "string" && parsed.quarantineRoot.trim()
+        ? parsed.quarantineRoot
+        : path.join(parsed.documentsRoot, QUARANTINE_DIRNAME),
     documents: assertStringArray(parsed.documents, "documents"),
     staging: assertStringArray(parsed.staging, "staging"),
     quarantineKnown: assertStringArray(
@@ -249,16 +282,20 @@ export async function readStorageManifest(
 function assertRootsMatch(manifest: StorageManifest, roots: StorageRoots) {
   const documentsRoot = path.resolve(roots.documentsRoot);
   const stagingRoot = path.resolve(roots.stagingRoot);
+  const quarantineRoot = path.resolve(roots.quarantineRoot);
   if (
     documentsRoot === stagingRoot ||
+    documentsRoot === quarantineRoot ||
+    stagingRoot === quarantineRoot ||
     documentsRoot !== path.resolve(manifest.documentsRoot) ||
-    stagingRoot !== path.resolve(manifest.stagingRoot)
+    stagingRoot !== path.resolve(manifest.stagingRoot) ||
+    quarantineRoot !== path.resolve(manifest.quarantineRoot)
   ) {
     throw new Error(
-      "Storage manifest roots do not match the configured documents/staging roots.",
+      "Storage manifest roots do not match the configured documents/staging/quarantine roots.",
     );
   }
-  return { documentsRoot, stagingRoot };
+  return { documentsRoot, stagingRoot, quarantineRoot };
 }
 
 type ResolvedEntry = {
@@ -284,8 +321,28 @@ function resolveManifestEntries(
       fullPath: resolveManifestPath(root, value),
     }));
 
+  const resolveDocuments = (): ResolvedEntry[] =>
+    manifest.documents.map((value) => {
+      const relative = normalizeManifestPath(value);
+      if (relative.startsWith(`${QUARANTINE_DIRNAME}/`)) {
+        return {
+          root: resolvedRoots.quarantineRoot,
+          relative,
+          fullPath: resolveManifestPath(
+            resolvedRoots.quarantineRoot,
+            relative.slice(QUARANTINE_DIRNAME.length + 1),
+          ),
+        };
+      }
+      return {
+        root: resolvedRoots.documentsRoot,
+        relative,
+        fullPath: resolveManifestPath(resolvedRoots.documentsRoot, relative),
+      };
+    });
+
   return {
-    documents: resolveAll(resolvedRoots.documentsRoot, manifest.documents),
+    documents: resolveDocuments(),
     staging: resolveAll(resolvedRoots.stagingRoot, manifest.staging),
     roots: resolvedRoots,
   };
@@ -327,6 +384,7 @@ export async function cleanupStorageManifest(
   roots: StorageRoots = {
     documentsRoot: manifest.documentsRoot,
     stagingRoot: manifest.stagingRoot,
+    quarantineRoot: manifest.quarantineRoot,
   },
 ): Promise<StorageCleanupResult> {
   const entries = resolveManifestEntries(manifest, roots);
@@ -387,6 +445,7 @@ function parseStorageArgs(argv: string[]) {
   let manifestPath: string | undefined;
   let documentsRoot: string | undefined;
   let stagingRoot: string | undefined;
+  let quarantineRoot: string | undefined;
   let execute = false;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -400,6 +459,9 @@ function parseStorageArgs(argv: string[]) {
         break;
       case "--staging-root":
         stagingRoot = argv[++index];
+        break;
+      case "--quarantine-root":
+        quarantineRoot = argv[++index];
         break;
       case "--execute":
         execute = true;
@@ -421,6 +483,9 @@ function parseStorageArgs(argv: string[]) {
     stagingRoot:
       stagingRoot ??
       path.resolve(process.env.STAGING_ROOT || "./storage/staging"),
+    quarantineRoot:
+      quarantineRoot ??
+      path.resolve(process.env.QUARANTINE_ROOT || "./storage/quarantine"),
     execute,
   };
 }
@@ -436,6 +501,7 @@ export async function runStorageCleanup(
   const entries = resolveManifestEntries(manifest, {
     documentsRoot: parsed.documentsRoot,
     stagingRoot: parsed.stagingRoot,
+    quarantineRoot: parsed.quarantineRoot,
   });
 
   log(
@@ -452,6 +518,7 @@ export async function runStorageCleanup(
   const result = await cleanupStorageManifest(manifest, {
     documentsRoot: parsed.documentsRoot,
     stagingRoot: parsed.stagingRoot,
+    quarantineRoot: parsed.quarantineRoot,
   });
   log(
     `Storage cleanup result: ${result.deleted} deleted, ${result.missing} already missing, ${result.failures.length} failure(s).`,

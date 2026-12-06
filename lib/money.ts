@@ -36,18 +36,6 @@ export function formatRupeesAsCrore(
   return `${formattedAmount} crore`;
 }
 
-/**
- * Approved minus received, clamped at zero. BigInt keeps large claim amounts
- * exact, and a negative difference is shown as zero rather than a credit.
- */
-export function nonNegativeBalance(
-  approved: bigint | string | number,
-  received: bigint | string | number,
-): bigint {
-  const difference = BigInt(approved) - BigInt(received);
-  return difference > 0n ? difference : 0n;
-}
-
 /** Exact rupee → crore decimal string, without trailing zeros (for form values). */
 export function formatRupeesAsCroreInput(amount: bigint): string {
   const sign = amount < BigInt(0) ? "-" : "";

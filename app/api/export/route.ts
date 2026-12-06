@@ -3,15 +3,22 @@ import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import { canAny } from "@/lib/authz";
 import { buildRegisterCsv } from "@/lib/export/csv";
+import {
+  buildExportPlan,
+  EXPORT_MAX_PAGES,
+  EXPORT_PAGE_SIZE,
+  type ExportNotice,
+} from "@/lib/export/limits";
 import { buildRegisterXlsx, type XlsxColumn } from "@/lib/export/xlsx";
-import type { RegisterQuery, RegisterRow } from "@/lib/matters";
+import { outstandingAmount } from "@/lib/financials";
+import {
+  exportParams,
+  parseExportFilters,
+  type MatterFilterState,
+} from "@/lib/matter-filters";
+import type { RegisterRow } from "@/lib/matters";
 import { listRegisterMatters } from "@/lib/matters";
 import { formatRupeesAsCrore } from "@/lib/money";
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_EXPORT_PAGES = 500;
 
 type ColumnSpec = XlsxColumn & {
   value: (row: RegisterRow) => string;
@@ -30,6 +37,13 @@ function crore(value: string | null | undefined): string {
 
 function rupees(row: RegisterRow, key: keyof RegisterRow): string {
   return String(row[key] ?? "");
+}
+
+function outstanding(row: RegisterRow): bigint {
+  return outstandingAmount(
+    BigInt(row.approvedAmount || "0"),
+    BigInt(row.settledAmount || "0"),
+  );
 }
 
 const COLUMNS: ColumnSpec[] = [
@@ -136,10 +150,7 @@ const COLUMNS: ColumnSpec[] = [
     key: "rawOutstandingAmount",
     header: "Outstanding (INR)",
     optional: true,
-    value: (row) =>
-      (
-        BigInt(row.approvedAmount || "0") - BigInt(row.settledAmount || "0")
-      ).toString(),
+    value: (row) => outstanding(row).toString(),
   },
   {
     key: "rejectedAmountCrore",
@@ -157,10 +168,7 @@ const COLUMNS: ColumnSpec[] = [
     key: "outstandingAmountCrore",
     header: "Outstanding (crore)",
     optional: true,
-    value: (row) =>
-      formatRupeesAsCrore(
-        BigInt(row.approvedAmount || "0") - BigInt(row.settledAmount || "0"),
-      ),
+    value: (row) => formatRupeesAsCrore(outstanding(row)),
   },
   {
     key: "createdAt",
@@ -171,20 +179,16 @@ const COLUMNS: ColumnSpec[] = [
   { key: "id", header: "Claim id", optional: true, value: (row) => row.id },
 ];
 
-function uuid(value: string | null): string | undefined {
-  return value && UUID_PATTERN.test(value) ? value : undefined;
-}
-
-function date(value: string | null): string | undefined {
-  return value && DATE_PATTERN.test(value) && !Number.isNaN(Date.parse(value))
-    ? value
-    : undefined;
+/** Human-readable canonical filters for the in-file truncation notice. */
+function filterSummary(filters: MatterFilterState): string {
+  const query = exportParams(filters).toString();
+  return query || "None";
 }
 
 function selectedColumns(params: URLSearchParams): ColumnSpec[] {
   const requested = new Set(
-    (params.get("columns") ?? params.get("cols") ?? "")
-      .split(",")
+    [...params.getAll("columns"), ...params.getAll("cols")]
+      .flatMap((value) => value.split(","))
       .map((key) => key.trim())
       .filter(Boolean),
   );
@@ -211,71 +215,35 @@ export async function GET(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
     const format = params.get("format") === "csv" ? "csv" : "xlsx";
-    const query: RegisterQuery = {
-      ...(params.get("q")?.trim()
-        ? { q: params.get("q")!.trim().slice(0, 200) }
-        : {}),
-      ...(uuid(params.get("entityId"))
-        ? { entityId: uuid(params.get("entityId"))! }
-        : {}),
-      ...(uuid(params.get("projectId"))
-        ? { projectId: uuid(params.get("projectId"))! }
-        : {}),
-      ...(uuid(params.get("claimTypeId"))
-        ? { claimTypeId: uuid(params.get("claimTypeId"))! }
-        : {}),
-      ...(uuid(params.get("statusId"))
-        ? { statusId: uuid(params.get("statusId"))! }
-        : {}),
-      ...(date(params.get("from")) ? { from: date(params.get("from"))! } : {}),
-      ...(date(params.get("to")) ? { to: date(params.get("to"))! } : {}),
-      ...(params.get("sort") ? { sort: params.get("sort")!.slice(0, 64) } : {}),
-      ...(params.get("dir") === "asc" || params.get("dir") === "desc"
-        ? { dir: params.get("dir") as "asc" | "desc" }
-        : {}),
-      ...(params.get("columns") || params.get("cols")
-        ? {
-            columns: (params.get("columns") ?? params.get("cols") ?? "")
-              .split(",")
-              .map((key) => key.trim())
-              .filter(Boolean),
-          }
-        : {}),
-    };
-    // Forward optional drill-down flags used by dashboard tiles; harmless when
-    // the register does not implement them yet.
-    const extendedQuery = {
-      ...query,
-      ...(params.has("openOnly")
-        ? { openOnly: params.get("openOnly") !== "0" }
-        : {}),
-      ...(params.get("statusCategory")
-        ? { statusCategory: params.get("statusCategory")!.slice(0, 16) }
-        : {}),
-    };
+    // One canonical parser owns old export keys (`entityId`, `from`/`to`) and
+    // the new unambiguous plural/date keys. Nothing is parsed ad hoc here.
+    const filters = parseExportFilters(params);
 
     const first = await listRegisterMatters(
       user,
       {
-        ...extendedQuery,
+        ...filters,
         page: 1,
-        pageSize: 10000,
+        pageSize: EXPORT_PAGE_SIZE,
       },
       "export",
     );
     const rows = [...first.rows];
-    const pageSize = first.pageSize > 0 ? first.pageSize : 200;
-    const totalPages =
-      first.totalPages ?? Math.ceil(first.total / Math.max(1, pageSize));
-    for (
-      let page = 2;
-      page <= totalPages && page <= MAX_EXPORT_PAGES;
-      page += 1
-    ) {
+    // The retained cap is defined by the requested page contract, not by a
+    // reader that might return a smaller page. Fewer fetched rows than matched
+    // still forces the truncation marker below.
+    const pageSize = EXPORT_PAGE_SIZE;
+    const totalRows = first.total;
+    const plan = buildExportPlan({
+      totalRows,
+      pageSize,
+      maxPages: EXPORT_MAX_PAGES,
+    });
+    for (let page = 2; page <= plan.pages; page += 1) {
       const next = await listRegisterMatters(
         user,
         {
-          ...extendedQuery,
+          ...filters,
           page,
           pageSize,
         },
@@ -283,6 +251,21 @@ export async function GET(request: NextRequest) {
       );
       rows.push(...next.rows);
     }
+
+    // The plan caps the number of pages, but the fetched rows are the final
+    // evidence: if the database returned fewer rows than it matched, the file is
+    // still partial and must be marked. This is the only truncation decision the
+    // response, file, audit and headers share.
+    const truncated = plan.truncated || rows.length < totalRows;
+    const notice: ExportNotice | undefined = truncated
+      ? {
+          truncated,
+          exportedRows: rows.length,
+          totalRows,
+          rowCap: plan.rowCap,
+          filters: filterSummary(filters),
+        }
+      : undefined;
 
     const columns = selectedColumns(params);
     const normalized = rows.map<Record<string, string>>((row) => {
@@ -297,8 +280,10 @@ export async function GET(request: NextRequest) {
 
     const body =
       format === "csv"
-        ? new TextEncoder().encode(buildRegisterCsv(normalized, xlsxColumns))
-        : buildRegisterXlsx(normalized, xlsxColumns);
+        ? new TextEncoder().encode(
+            buildRegisterCsv(normalized, xlsxColumns, { notice }),
+          )
+        : buildRegisterXlsx(normalized, xlsxColumns, { notice });
     const contentType =
       format === "csv"
         ? "text/csv; charset=utf-8"
@@ -312,9 +297,13 @@ export async function GET(request: NextRequest) {
         action: "register.export",
         entityType: "Matter",
         meta: {
-          filters: { ...query, format },
+          filters: { ...filters, format },
           rowCount: rows.length,
           format,
+          truncated,
+          exportedRowCount: rows.length,
+          totalMatchingRows: totalRows,
+          rowCap: plan.rowCap,
         },
       });
     });
@@ -325,6 +314,10 @@ export async function GET(request: NextRequest) {
         "Content-Disposition": `attachment; filename="${fileName}"`,
         "Content-Type": contentType,
         "X-Content-Type-Options": "nosniff",
+        "X-Export-Truncated": String(truncated),
+        "X-Export-Row-Count": String(rows.length),
+        "X-Export-Total-Rows": String(totalRows),
+        "X-Export-Row-Cap": String(plan.rowCap),
       },
     });
   } catch {

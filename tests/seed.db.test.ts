@@ -154,7 +154,18 @@ test("seeds the supplied projects and preserves existing master and policy edits
           where: { key: "allowedFileExtensions" },
         })
       ).value,
-    ).toEqual(["pdf", "docx", "xlsx", "jpg", "jpeg", "png"]);
+    ).toEqual([
+      "pdf",
+      "doc",
+      "docx",
+      "xls",
+      "xlsx",
+      "jpg",
+      "jpeg",
+      "png",
+      "msg",
+      "eml",
+    ]);
     expect(
       (
         await tx.setting.findUniqueOrThrow({

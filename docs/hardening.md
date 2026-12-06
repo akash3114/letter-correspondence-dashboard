@@ -11,8 +11,9 @@ provisioned here.
 - Passwords are hashed with **Argon2id** (`@node-rs/argon2`); no plaintext or
   reversible passwords are stored.
 - **Database-backed sessions** with an httpOnly, `SameSite=Lax` cookie; the
-  `secure` flag is set in production. Proxy only refreshes the cookie for
-  authenticated GET requests.
+  `secure` flag is set in production. Proxy only refreshes the cookie for GET
+  requests carrying the session cookie; authentication is verified later in the
+  server layer.
 - **Idle timeout** is server-enforced (default 30 minutes) from the
   `sessionIdleTimeoutSeconds` setting; a longer browser cookie lifetime does not
   extend the server session.
@@ -53,25 +54,64 @@ provisioned here.
 
 ## 4. Uploads and documents — In progress
 
-- **Limits:** Server Action body capped at **26 MB** (`bodySizeLimit`); per-file
-  20 MB, total 25 MB, at most 10 files per letter, enforced in
-  `lib/validation/files.ts`. Keep the seeded `max upload` Setting aligned with
-  these enforced values.
-- **Validation:** extension allowlist (PDF, DOC/DOCX, XLS/XLSX, JPG/JPEG, PNG,
-  MSG, EML) plus magic-byte / container-content checks that compare file bytes
-  to the declared extension. Uploaded bytes are staged locally first; paths are
-  sanitized and resolved inside the configured root to prevent traversal.
-- **Malware scanning:** clamd over TCP when `CLAMAV_HOST` is set. **ClamAV is
-  optional**: a local signature fallback is used when clamd is unavailable.
-  Uploads are refused when no scanner is available; do not bypass this in
-  production. Scan status is `PENDING` → `CLEAN` / `INFECTED` / `FAILED`.
-- **Quarantine:** infected files are moved to `<DOCUMENTS_ROOT>/.quarantine`
-  and are never indexed for download (the optional `QUARANTINE_ROOT` setting is
-  reserved for an explicit override).
+- **Limits:** The current claims and letters UI uploads through the streaming
+  `/api/uploads/claims` and `/api/uploads/claims/[id]/letters` routes; the Proxy
+  `matcher` excludes `api/uploads`, so the route reads the original body without
+  the Proxy copy. Legacy compatibility Server Actions remain, are capped at the
+  default **1 MB** for non-file forms, and apply the same runtime policy. The
+  runtime upload policy reads
+  `maxFileSizeBytes`, `allowedFileExtensions` and `futureDatePolicy` from
+  `/admin/settings` on every upload. The seeded ceiling is 50 MiB
+  (52,428,800 bytes): exactly 50 MiB is accepted and more is rejected. Each
+  letter allows at most 10 files and a total of 10x the per-file ceiling
+  (500 MiB (524,288,000 bytes) by default): exactly 500 MiB is accepted and an
+  11th file is rejected. A create request may contain at most 10 letters.
+  Multipart fields (64 KiB each, 1 MiB total), part headers (16 KiB) and parts
+  (512) are separately bounded in `lib/claims/upload.ts`.
+- **Allowlist:** the runtime broad allowlist is `pdf`, `doc`, `docx`, `xls`,
+  `xlsx`, `jpg`, `jpeg`, `png`, `msg`, `eml`. A configured subset is normalised
+  to lowercase dotted extensions and enforced by extension plus magic-byte /
+  container-content checks.
+- **Validation:** extension allowlist plus magic-byte / container-content checks
+  that compare file bytes to the declared extension. Uploaded bytes are staged
+  locally first; paths are sanitized and resolved inside the configured root to
+  prevent traversal.
+- **Malware scanning:** clamd over TCP when `CLAMAV_HOST` is set, using
+  `zINSTREAM`. Outside development and test, a missing `CLAMAV_HOST` or an
+  unreachable clamd fails closed and the upload is rejected; the local
+  EICAR-only signature fallback is allowed in development and test only. Scan
+  status is `PENDING` → `CLEAN` / `INFECTED` / `FAILED`. Never bypass this in
+  staging or production.
+- **Quarantine:** infected files are moved to local `QUARANTINE_ROOT` (default
+  `./storage/quarantine`, outside `DOCUMENTS_ROOT` and outside any Graph
+  library), stored with provider `LOCAL`, and are never downloadable or
+  migrated. The pre-Phase-4 `<DOCUMENTS_ROOT>/.quarantine` location is not
+  moved.
+- **Graph storage:** a SharePoint/Graph provider is selected when any of the
+  five documented `GRAPH_*` variables is present; a partially configured Graph
+  environment fails closed
+  instead of falling back to LOCAL. Use an app-only identity with
+  `Sites.Selected` (or equivalent least-privilege) read/write access to the
+  target site/drive only. All five values come from the deployment secret
+  manager. The exact hierarchy is
+  `<Entity.code>/<Project.code>/Claims/<Matter.id>/documents/<file>`. Application code
+  reads only the environment, never `sharepoint_creds.md`; only the local
+  development smoke script and the isolated live test read that ignored file.
+  Graph URLs, item IDs and credentials are never exposed to clients.
 - **Downloads:** `GET /api/documents/[id]/download` re-authorizes, requires
   `scanStatus = "CLEAN"`, streams with `Content-Disposition: attachment`,
   `Cache-Control: private, no-store` and `nosniff`. No direct SharePoint/OneDrive
   URLs are exposed. Re-uploads create new records; files are never overwritten.
+- **Standalone artifact cleanup:** `npm run build` runs the `postbuild` step
+  `scripts/clean-standalone-secrets.mjs`, which removes `.env`, `.env.local`,
+  `.env.production`, `.env.development`, `.env.test`, `.env.staging`,
+  multi-suffix names such as `.env.production.local` and `.env.test.local`,
+  `sharepoint_creds.md`, `*_creds.md`, `*_credentials.md`, `*.secret` and
+  `*.secrets` files from `.next/standalone` only. The narrow matcher keeps
+  `.env.example` and other templates. `.gitignore` and `.dockerignore` use the
+  same generic credential patterns with template exceptions. `next.config.ts`
+  `outputFileTracingExcludes` also excludes those files, `storage/`, `backups/`
+  and `.superpowers/`. Verify the built artifact before deployment.
 
 ## 5. Security headers and CSP — Implemented (baseline)
 
@@ -115,7 +155,8 @@ performance/architecture decision first. See the bundled Next.js
   still avoid writing secrets into audit events.
 - **Append-only enforcement — Requires DBA action.** `scripts/append-only.sql`
   grants `SELECT`/`INSERT` and revokes `UPDATE`/`DELETE`/`TRUNCATE` (including
-  from `PUBLIC`) on `AmountRevision`, `WorkflowEvent` and `AuditEvent` for the
+  from `PUBLIC`) on `AmountRevision`, `WorkflowEvent`,
+  `WorkflowStageDecision`, `WorkflowRoutingEvent` and `AuditEvent` for the
   `letters_app` role. It is a DBA script, **not** a Prisma migration and not run
   by the app entrypoint. Prisma migrations remain owned by the migration role;
   the history tables must not be owned by `letters_app` or inherited from a
@@ -155,16 +196,31 @@ known dependency blocker.
 1. `'unsafe-inline'` CSP — strong baseline headers but not a strict nonce CSP.
 2. The append-only DBA script must be applied and the app role switched in each
    environment; until then history is not database-enforced.
-3. No global rate limiter beyond login lockout.
-4. Malware scanning depends on clamd or the local signature database; both must
-   be updated and monitored, and the fallback is a lower-assurance control.
-5. Document availability depends on the rclone mount and a sentinel file;
-   document-store backup relies on SharePoint/OneDrive retention.
-6. Workflow enforcement and some feature-query authorisation are still being
-   wired up; re-audit every new Server Action for `can()` + `scopeWhere()`.
+3. No global rate limiter beyond login lockout. An authenticated `create` user
+   can stage the documented 10 × 500 MiB request ceiling before a create-route
+   project-scope failure; add a proxy rate/size limit and monitor staging disk.
+4. Malware scanning depends on clamd; staging/production fail closed without a
+   configured, reachable clamd. The EICAR-only fallback is development/test
+   only and is not a production control.
+5. Document availability depends on the selected provider: a local rclone mount
+   with its sentinel file or the SharePoint/Graph store health. Document-store
+   backup relies on SharePoint/OneDrive retention or the LOCAL tree backup.
+6. Continue to re-audit every new query and Server Action for `can()` +
+   `scopeWhere()`; schema validation alone is not authorization.
 7. Seeded workflow/party data and transition rules still need business sign-off.
 8. Multi-instance deployments need a shared
-   `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` and consistent env/secret management.
+   `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` and consistent secret-manager
+   configuration. Graph credentials, database credentials and the standalone
+   cleanup boundary are deployment controls, not values to commit.
+9. The committed compose file forwards the Graph/document settings and mounts
+   disposable non-production document/staging/quarantine volumes. A reviewed
+   production override is still required for real host/remote paths and
+   secret-manager injection; the entrypoint supports `MIGRATION_DATABASE_URL`
+   and explicit `SKIP_DB_MIGRATIONS=true` after an out-of-band migration.
+10. Standalone cleanup, `.dockerignore` and `.gitignore` cover the supported
+    multi-suffix `.env.*.local` names and generic credential filenames while
+    preserving templates. Re-run the artifact scan before every production
+    build because a future secret name may not match these patterns.
 
 ## 10. Production topology evidence (source/config only)
 

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/clean-standalone-secrets.mjs",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run --project unit",
@@ -25,6 +26,11 @@
     "db:contract": "prisma contract emit",
     "test:db": "vitest run --project db",
     "verify:append-only": "node scripts/verify-append-only.mjs",
+    "graph:spike": "node --import tsx scripts/graph-spike.ts",
+    "graph:smoke": "node --conditions=react-server --import tsx scripts/graph-smoke.ts",
+    "documents:migrate": "node --conditions=react-server --import tsx scripts/migrate-documents-to-graph.ts",
+    "documents:revert": "node --conditions=react-server --import tsx scripts/revert-documents-to-local.ts",
+    "test:graph-live": "vitest run --project live",
     "test:watch": "vitest --project unit",
     "dev:fixtures": "tsx --conditions=react-server scripts/dev-fixtures.ts",
     "postinstall": "prisma7 generate --config prisma7.config.ts"

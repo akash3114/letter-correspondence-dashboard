@@ -31,10 +31,11 @@ npm run dev
 ```
 
 `dev:fixtures` loads local reference data and a test project; it is safe to re-run.
-Sign in with the seeded administrator account. Claim and letter creation are temporarily
-unavailable because their required uploads cannot be accepted until malware scanning is
-connected. Only documents marked clean can be downloaded.
-If port 5432 is already in use, set `POSTGRES_PORT` and the port in `DATABASE_URL` in `.env`.
+Sign in with the seeded administrator account. Claim and letter creation stream through
+`/api/uploads/claims` and `/api/uploads/claims/[id]/letters`; they require a reachable
+document store and, outside development/test, a configured clamd (`CLAMAV_HOST`). Only
+documents marked clean can be downloaded. If port 5432 is already in use, set
+`POSTGRES_PORT` and the port in `DATABASE_URL` in `.env`.
 
 In PowerShell environments that block `npm.ps1`, use `npm.cmd` instead of `npm`.
 On other shells, use `cp .env.example .env` for the copy step.
@@ -47,7 +48,7 @@ Open [http://localhost:3000](http://localhost:3000) to view the app.
 three services: `db` (PostgreSQL 16), `clamav` (clamd, internal network only),
 and `app` (Next.js standalone server on `127.0.0.1:${APP_PORT:-3000}`). Stop any
 host `npm run dev` first or change `APP_PORT`. On start, the app container runs
-`prisma migrate deploy`, then `prisma db seed` when `RUN_SEED=true`, then the
+`prisma7 migrate deploy`, then `prisma7 db seed` when `RUN_SEED=true`, then the
 server. ClamAV downloads signatures on first start, which can take several
 minutes; its data is cached in the `clamav_data` volume.
 
@@ -72,11 +73,17 @@ latency, plus `APP_VERSION`. It never includes error details.
 | `CLAMAV_HOST` unset             | 200  | `ok` (ClamAV check is `skipped`) |
 | Database unreachable or over 3s | 503  | `error`                          |
 
-The container `HEALTHCHECK` uses this endpoint.
+The container `HEALTHCHECK` uses this endpoint. `checks.clamav` is `skipped` when
+`CLAMAV_HOST` is unset, but this does not make uploads available outside
+development/test: scanning then fails closed.
+
+The Proxy matcher excludes `api/uploads` so `/api/uploads/claims` and
+`/api/uploads/claims/[id]/letters` read the original streaming body without the
+Proxy body copy. Every other path keeps session refresh and hardening behavior.
 
 ### Seed data
 
-`npm run db:seed` (also `prisma db seed`) is idempotent and transactional. It
+`npm run db:seed` (also `prisma7 db seed`) is idempotent and transactional. It
 creates the `SUPER_ADMIN`, `HO_USER`, and `PROJECT_MANAGER` roles with default
 permissions only when missing, and creates the `SEED_ADMIN_USERNAME` user
 (default `admin`) as an active Super Admin with an Argon2id password hash,
@@ -107,6 +114,18 @@ transition-only snapshots keep running through the legacy engine; a published
 `/admin/workflow`. The raw RoutingDesigner, WorkflowBuilder and rule editors are
 preserved under `/admin/workflow/advanced`.
 
+Phase 4 adds the additive Prisma 7 migration
+`prisma/migrations/20261206090000_phase4_documents_financials`. It adds
+`Document.storageProvider` (default `LOCAL`) and `Document.storageKey`, a
+trigger that makes `Matter.initialClaimedAmount` immutable after creation, a
+`NOT VALID` priority check for `Low`/`Medium`/`High`/`Critical`, and a one-time
+allowlist backfill only when the stored value is still the exact pre-Phase-4
+default. It must be applied by the migration owner after a verified backup and
+after the priority preflight in `docs/operator-runbook.md`; existing free-text
+priority rows make updated rows fail the new check. It adds no amount
+cross-field constraint. The reviewed rollback is
+`docs/migrations/phase4-rollback.sql`; see `docs/phase-4-report.md` for evidence.
+
 The transition matrix is illustrative and requires business validation before
 workflow use. Its activate/continue actions use the `edit` permission, and
 start-review/return use `verify`; closure uses `close`. Completion submission
@@ -116,10 +135,19 @@ closure requires remarks plus a designated closure document. A PM's
 until an authorized HO `reopen` transition clears them. Workflow enforcement is
 implemented in `lib/workflow.ts` and wired through the matter workflow panel.
 
-The seed also records the 50 MiB upload limit, file-extension allowlist, and
-future-date warning policy; enforcement belongs to the later document and
-matter features. The standard party list is seeded and remains editable in the
-masters UI. `npm run seed:access` additionally seeds the explicit 18-account
+The seed also records the runtime upload policy: a 50 MiB per-file ceiling
+(52,428,800 bytes), the broad allowlist (`pdf`, `doc`, `docx`, `xls`, `xlsx`,
+`jpg`, `jpeg`, `png`, `msg`, `eml`) and the future-date policy (`warn` by
+default). `/admin/settings` is the runtime source of truth, so a change applies
+on the next upload. Exactly 50 MiB per file is accepted and more is rejected.
+Each letter allows at most 10 files and 500 MiB (524,288,000 bytes) in total by
+default: exactly 500 MiB is accepted and an 11th file fails. A future
+`letterDate` or `receivedSentDate` is warned (saved, with `futureDateWarnings`
+in the `correspondence.create` audit metadata) or blocked according to that
+setting; `dueDate` is excluded from this policy. Outside development/test a
+missing `CLAMAV_HOST` fails closed rather than using the local EICAR fallback.
+The standard party list is seeded and remains editable in the masters UI.
+`npm run seed:access` additionally seeds the explicit 18-account
 Project Manager mapping and the HO account; it reads the temporary password
 from `SEED_TEMP_PASSWORD` or hidden stdin and never logs it. The guarded reset
 commands are documented in `docs/operator-runbook.md` section 8.
@@ -236,7 +264,9 @@ in the Edge runtime. Browser-safe generated enums and types are available from
   `dueDate`, `ageingStartDate`, `letterDate`, and `receivedSentDate` are date-only:
   pass UTC-midnight dates and format as calendar dates without shifting zones.
   Project `lengthKm` is `Decimal(12,3)`, not a floating-point number.
-- `priority` is nullable free text until a business vocabulary is agreed.
+- `priority` is nullable, but a supplied value must be `Low`, `Medium`, `High` or
+  `Critical`. The Phase 4 check is `NOT VALID` so pre-existing rows stay
+  readable, while new inserts and updated rows are enforced.
   Owner, HO handler, due date, closure timestamp, and the latest-correspondence
   pointer may be null. `createdBy` / `updatedBy` / `uploadedBy` are user UUID
   scalar fields; their relations are `creator` / `updater` / `uploader`.
@@ -255,7 +285,9 @@ in the Edge runtime. Browser-safe generated enums and types are available from
 - Document correction links use `supersedesDocumentId`; each upload has a
   unique storage path. Business/history foreign keys restrict deletion rather
   than cascading away records. Deactivate referenced masters instead.
-- Outstanding amount remains computed as `approvedAmount - settledAmount`.
+- Outstanding amount is `approvedAmount - settledAmount`; the dashboard
+  **Balance claim** is `currentClaimedAmount - settledAmount`. Neither formula
+  clamps, so a negative difference remains visible.
   Workflow events store `fromStatusName` and `toStatusName` snapshots.
 
 Database sessions, login/logout, password lockout and change, role permissions,
@@ -273,7 +305,33 @@ database. PostgreSQL's local development user is an owner, not a production
 application role. Audit viewer payloads are redacted/truncated at the viewer
 boundary while stored values are unchanged; retention is approved as indefinite
 with no purge/deletion behavior implemented. The initial workflow and party data still require
-business validation. The storage mount health check is deferred to a later slice.
+business validation. The storage mount or Graph store health check is part of
+`/api/health`; LOCAL uses the `.healthcheck` sentinel in `DOCUMENTS_ROOT`, and
+SHAREPOINT uses the Graph store health probe. Uploads are blocked while the
+document store is unavailable.
+
+### Document storage
+
+LOCAL mode writes under `DOCUMENTS_ROOT` using
+`<entityCode>/<projectCode>/<matterNumber>/<correspondenceId>/<documentId>_<fileName>`.
+When any of the five documented `GRAPH_*` variables is set, SHAREPOINT mode is
+selected instead: a
+partially configured Graph environment fails closed rather than silently using
+LOCAL. The Graph hierarchy is
+`<Entity.code>/<Project.code>/Claims/<Matter.id>/documents/<file>`, where `<file>` is
+`<documentId>_<sanitized original name>`.
+
+Use an app-only Microsoft Graph identity with `Sites.Selected` (or an equivalent
+least-privilege grant) and read/write access to the target site/drive only. The
+five `GRAPH_*` values come from the deployment secret manager and are never
+committed. Application code reads only the environment, never
+`sharepoint_creds.md`; that file is read only by the local development smoke
+script and the isolated live test. Infected files go to local `QUARANTINE_ROOT` (outside `DOCUMENTS_ROOT`
+and the Graph library) and are never downloadable. `npm run graph:spike` is a
+read-only connectivity check, `npm run graph:smoke` is the required development
+write check, and `documents:migrate`/`documents:revert` are dry-run by default.
+The full procedure, including secrets, migration, rollback and standalone
+artifact cleanup, is in `docs/operator-runbook.md` and `docs/phase-4-report.md`.
 
 ## Checks
 
@@ -283,7 +341,6 @@ npm run test
 npm run typecheck
 npm run format:check
 npm run db:validate
-npm test
 npm run build
 ```
 
@@ -311,7 +368,7 @@ seed idempotency.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes to `main`/`dev` and on pull requests,
+`.github/workflows/ci.yml` runs on pushes to `main`/`dev`/`integration` and on pull requests,
 using Node 24. The
 `checks` job validates the schema, lints, typechecks, checks formatting, runs
 unit tests, migrates a PostgreSQL 16 service, fails on migration drift, runs

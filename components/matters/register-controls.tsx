@@ -26,6 +26,8 @@ const COLUMNS: readonly { key: RegisterColumnKey; label: string }[] = [
   { key: "letter", label: "Document reference" },
   { key: "claimed", label: "Claimed Amount" },
   { key: "approved", label: "Approved Amount" },
+  { key: "settled", label: "Received Amount" },
+  { key: "balance", label: "Balance Claim" },
   { key: "status", label: "Status" },
 ] as const;
 
@@ -104,6 +106,58 @@ export function RegisterControls({
     toParties: [],
   };
   const formRef = useRef<HTMLFormElement>(null);
+  const controls = registerControlValues(filters);
+  // Filters without a visible control (or values beyond the first in a
+  // single-select) are carried as hidden inputs so applying the form cannot
+  // silently drop an active URL filter.
+  const hiddenFilters: [string, string][] = [
+    ...filters.entityIds.map(
+      (value) => ["entityIds", value] as [string, string],
+    ),
+    ...filters.projectIds
+      .slice(1)
+      .map((value) => ["project", value] as [string, string]),
+    ...filters.claimTypeIds
+      .slice(1)
+      .map((value) => ["type", value] as [string, string]),
+    ...filters.statusIds
+      .slice(1)
+      .map((value) => ["status", value] as [string, string]),
+    ...filters.letterFrom
+      .slice(1)
+      .map((value) => ["from", value] as [string, string]),
+    ...filters.letterTo
+      .slice(1)
+      .map((value) => ["to", value] as [string, string]),
+    ...filters.raisedBy.map((value) => ["raisedBy", value] as [string, string]),
+    ...filters.raisedAgainst.map(
+      (value) => ["raisedAgainst", value] as [string, string],
+    ),
+    ...(filters.financialYear
+      ? [["financialYear", filters.financialYear] as [string, string]]
+      : []),
+    ...(filters.statusCategory
+      ? [["statusCategory", filters.statusCategory] as [string, string]]
+      : []),
+    ...(!filters.statusCategory && filters.openOnly
+      ? [["openOnly", "1"] as [string, string]]
+      : []),
+    ...(filters.approvedOnly
+      ? [["approvedOnly", "1"] as [string, string]]
+      : []),
+    ...(filters.settledOnly ? [["settledOnly", "1"] as [string, string]] : []),
+    ...filters.owner.map((value) => ["owner", value] as [string, string]),
+    ...filters.hoHandler.map(
+      (value) => ["hoHandler", value] as [string, string],
+    ),
+    ...(filters.dateFrom
+      ? [["dateFrom", filters.dateFrom] as [string, string]]
+      : []),
+    ...(filters.dateTo ? [["dateTo", filters.dateTo] as [string, string]] : []),
+    ...(filters.dateField !== "createdAt"
+      ? [["dateField", filters.dateField] as [string, string]]
+      : []),
+  ];
 
   function setDependentSelect(name: string, value: string) {
     const control = formRef.current?.elements.namedItem(name);
@@ -196,35 +250,35 @@ export function RegisterControls({
           name="project"
           onChange={changeProject}
           options={choices.projects}
-          value={filters.project}
+          value={controls.project}
         />
         <FilterSelect
           id="register-type"
           label="Claim type"
           name="type"
           options={choices.claimTypes}
-          value={filters.type}
+          value={controls.type}
         />
         <FilterSelect
           id="register-status"
           label="Status"
           name="status"
           options={choices.statuses}
-          value={filters.status}
+          value={controls.status}
         />
         <FilterSelect
           id="register-from-party"
           label="From party"
           name="from"
           options={choices.fromParties}
-          value={filters.from}
+          value={controls.from}
         />
         <FilterSelect
           id="register-to-party"
           label="To party"
           name="to"
           options={choices.toParties}
-          value={filters.to}
+          value={controls.to}
         />
         <div>
           <label className={labelClasses} htmlFor="register-page-size">
@@ -246,6 +300,14 @@ export function RegisterControls({
         <input name="sort" type="hidden" value={filters.sort} />
         <input name="dir" type="hidden" value={filters.dir} />
         <input name="cols" type="hidden" value={filters.columns.join(",")} />
+        {hiddenFilters.map(([name, value], index) => (
+          <input
+            key={`${name}-${index}`}
+            name={name}
+            type="hidden"
+            value={value}
+          />
+        ))}
         <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3">
           <button
             className="inline-flex h-9 items-center rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800"

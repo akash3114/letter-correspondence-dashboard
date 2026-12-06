@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   documentCreate: vi.fn(),
   documentFindFirst: vi.fn(),
   transaction: vi.fn(),
+  settingFindMany: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -87,6 +88,7 @@ vi.mock("@/lib/db", () => ({
       findMany: mocks.documentTypeFindMany,
       findFirst: mocks.documentTypeFindFirst,
     },
+    setting: { findMany: mocks.settingFindMany },
     $transaction: mocks.transaction,
   },
 }));
@@ -171,6 +173,7 @@ function openMatter() {
 describe("document availability", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
+    mocks.settingFindMany.mockResolvedValue([]);
     const user = {
       id: "user",
       mustChangePassword: false,
@@ -234,6 +237,41 @@ describe("document availability", () => {
     });
     expect(mocks.logAudit).toHaveBeenCalled();
     expect(mocks.redirect).toHaveBeenCalledWith(`/claims/${ID.matter}`);
+  });
+
+  it("blocks a future letter date before any upload or write", async () => {
+    mocks.settingFindMany.mockResolvedValue([
+      { key: "futureDatePolicy", value: "block" },
+    ]);
+    const form = validCreateForm();
+    form.set("letters.0.letterDate", "2099-01-01");
+
+    const result = await createClaimWithLetters({}, form);
+
+    expect(result.fieldErrors?.["letters.0.letterDate"]).toMatch(/future/i);
+    expect(mocks.saveUpload).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("saves a warned future letter date and records it in the audit", async () => {
+    mocks.settingFindMany.mockResolvedValue([
+      { key: "futureDatePolicy", value: "warn" },
+    ]);
+    const form = validCreateForm();
+    form.set("letters.0.letterDate", "2099-01-01");
+
+    await createClaimWithLetters({}, form);
+
+    const correspondenceAudit = mocks.logAudit.mock.calls
+      .map(([, event]) => event)
+      .find((event) => event.action === "correspondence.create");
+    expect(correspondenceAudit?.meta).toEqual(
+      expect.objectContaining({
+        futureDateWarnings: [
+          { field: "letters.0.letterDate", value: "2099-01-01" },
+        ],
+      }),
+    );
   });
 
   it("adds a letter and persists a PENDING status when the store omits one", async () => {

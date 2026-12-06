@@ -8,6 +8,7 @@ import {
   secondaryButtonClasses,
 } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
+import { exportTruncationWarning } from "@/lib/export/limits";
 import {
   getRegisterFilterOptions,
   listRegisterMatters,
@@ -31,10 +32,11 @@ export async function RegisterView({
   const user = await requireUser();
   const [result, options] = await Promise.all([
     listRegisterMatters(user, filters),
-    getRegisterFilterOptions(user, filters.project),
+    getRegisterFilterOptions(user, filters.projectIds[0] ?? ""),
   ]);
   const params = registerExportParams(filters).toString();
   const exportHref = params ? `/api/export?${params}` : "/api/export";
+  const truncationWarning = exportTruncationWarning(result.total);
 
   return (
     <div className="mx-auto max-w-[90rem] space-y-6">
@@ -55,6 +57,14 @@ export async function RegisterView({
         eyebrow="Workspace"
         title="Claims register"
       />
+      {truncationWarning ? (
+        <p
+          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900"
+          role="status"
+        >
+          {truncationWarning}
+        </p>
+      ) : null}
       <RegisterControls
         basePath={basePath}
         filters={filters}

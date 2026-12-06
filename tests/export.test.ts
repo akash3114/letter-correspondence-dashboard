@@ -214,14 +214,16 @@ describe("GET /api/export", () => {
       expect.anything(),
       expect.objectContaining({
         q: "bridge",
-        entityId: UUID,
-        statusId: UUID,
-        from: "2026-04-01",
-        to: "2027-03-31",
-        openOnly: true,
+        entityIds: [UUID],
+        statusIds: [UUID],
+        dateFrom: "2026-04-01",
+        dateTo: "2027-03-31",
+        dateField: "letterDate",
+        // statusCategory wins over the conflicting openOnly flag.
+        openOnly: false,
         statusCategory: "OPEN",
         page: 1,
-        pageSize: 10000,
+        pageSize: 1000,
       }),
       "export",
     );
@@ -249,16 +251,16 @@ describe("GET /api/export", () => {
     mocks.list
       .mockResolvedValueOnce({
         rows: [row],
-        total: 3,
+        total: 1_500,
         page: 1,
-        pageSize: 2,
+        pageSize: 1_000,
         totalPages: 2,
       })
       .mockResolvedValueOnce({
         rows: [{ ...row, number: "PAGE-2" }],
-        total: 3,
+        total: 1_500,
         page: 2,
-        pageSize: 2,
+        pageSize: 1_000,
         totalPages: 2,
       });
 
@@ -342,6 +344,65 @@ describe("GET /api/export", () => {
         meta: expect.objectContaining({ rowCount: 1 }),
       }),
     );
+  });
+
+  it("exports outstanding as approved less settled without clamping", async () => {
+    mocks.list.mockResolvedValue({
+      rows: [
+        {
+          ...row,
+          approvedAmount: "10000000",
+          settledAmount: "30000000",
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+      totalPages: 1,
+    });
+
+    const response = await GET(
+      request("http://localhost/api/export?format=csv&raw=1"),
+    );
+    const csv = await response.text();
+
+    expect(csv).toContain("Outstanding (INR)");
+    expect(csv).toContain("-20000000");
+    expect(csv).toContain("-₹2.00 crore");
+  });
+
+  it("keeps export outstanding exact above Number.MAX_SAFE_INTEGER", async () => {
+    mocks.list.mockResolvedValue({
+      rows: [
+        {
+          ...row,
+          approvedAmount: "9007199254740995",
+          settledAmount: "1",
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+      totalPages: 1,
+    });
+
+    const response = await GET(
+      request("http://localhost/api/export?format=csv&raw=1"),
+    );
+    const csv = await response.text();
+
+    expect(csv).toContain("9007199254740994");
+  });
+
+  it("reads repeated column keys from the export URL", async () => {
+    const response = await GET(
+      request(
+        "http://localhost/api/export?format=csv&cols=number&cols=entityCode",
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("Entity");
   });
 
   it("supports CSV with the same scoped rows", async () => {

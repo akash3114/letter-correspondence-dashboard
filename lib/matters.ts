@@ -4,11 +4,65 @@ import type { Action, Prisma } from "@/generated/prisma/client";
 import {
   canAny,
   claimTypeScopeWhere,
+  mergeEffectiveAccess,
   projectScopeWhere,
   scopeWhere,
 } from "@/lib/authz";
 import type { CurrentUser } from "@/lib/auth";
+import {
+  correspondenceOrderBy,
+  correspondenceWhere,
+  type CorrespondenceDirection,
+  type CorrespondenceFilters,
+  type CorrespondenceOption,
+  type CorrespondencePartyOptions,
+} from "@/lib/correspondence-filters";
 import { DASHBOARD_QUERY_PREFIX } from "@/lib/dashboard-filters";
+import {
+  DEFAULT_REGISTER_COLUMNS,
+  REGISTER_COLUMNS,
+  REGISTER_PAGE_SIZES,
+  REGISTER_SORT_KEYS,
+  buildRegisterWhere,
+  emptyMatterFilters,
+  matterFilterOrderBy,
+  matterFilterWhere,
+  parseExportFilters,
+  parseRegisterFilters,
+  registerExportParams,
+  registerHref,
+  registerParams,
+  type MatterFilterState,
+  type RegisterColumnKey,
+  type RegisterDirection,
+  type RegisterFilters,
+  type RegisterSortKey,
+  type SearchParams,
+} from "@/lib/matter-filters";
+
+export {
+  DEFAULT_REGISTER_COLUMNS,
+  REGISTER_COLUMNS,
+  REGISTER_PAGE_SIZES,
+  REGISTER_SORT_KEYS,
+  buildRegisterWhere,
+  emptyMatterFilters,
+  matterFilterOrderBy,
+  matterFilterWhere,
+  parseExportFilters,
+  parseRegisterFilters,
+  registerExportParams,
+  registerHref,
+  registerParams,
+};
+export type {
+  MatterFilterState,
+  RegisterColumnKey,
+  RegisterDirection,
+  RegisterFilters,
+  RegisterSortKey,
+  SearchParams,
+};
 
 export type Option = { value: string; label: string };
 
@@ -17,6 +71,8 @@ export type MatterFormOptions = {
   claimTypes: Option[];
   parties: Option[];
   letterTypes: Option[];
+  owners: Option[];
+  hoHandlers: Option[];
 };
 
 /** Access-scoped choices for the register filter form; values match server filters. */
@@ -36,69 +92,8 @@ export function isUuid(value: string): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Register filters — pure helpers shared by the register pages and tests.    */
+/* Register filters - compatibility surface over the canonical contract.     */
 /* -------------------------------------------------------------------------- */
-
-export const REGISTER_COLUMNS = [
-  { key: "number", label: "Number" },
-  { key: "project", label: "Project" },
-  { key: "subject", label: "Description" },
-  { key: "type", label: "Type" },
-  { key: "claimed", label: "Amount" },
-  { key: "remarks", label: "Remarks" },
-  { key: "statedAmount", label: "Amount from description" },
-  { key: "upload", label: "Upload" },
-  { key: "from", label: "From" },
-  { key: "to", label: "To" },
-  { key: "letter", label: "Document reference" },
-  { key: "approved", label: "Approved Amount" },
-  { key: "status", label: "Status" },
-] as const;
-
-export type RegisterColumnKey = (typeof REGISTER_COLUMNS)[number]["key"];
-
-export const DEFAULT_REGISTER_COLUMNS: readonly RegisterColumnKey[] = [
-  "number",
-  "project",
-  "subject",
-  "type",
-  "claimed",
-  "remarks",
-];
-
-export const REGISTER_SORT_KEYS = [
-  "number",
-  "project",
-  "type",
-  "subject",
-  "letterDate",
-  "claimed",
-  "approved",
-  "status",
-] as const;
-
-export type RegisterSortKey = (typeof REGISTER_SORT_KEYS)[number];
-
-export const REGISTER_PAGE_SIZES = [10, 25, 50, 100] as const;
-
-export type RegisterDirection = "asc" | "desc";
-
-export type RegisterFilters = {
-  number: string;
-  project: string;
-  type: string;
-  status: string;
-  from: string;
-  to: string;
-  q: string;
-  sort: RegisterSortKey;
-  dir: RegisterDirection;
-  page: number;
-  pageSize: number;
-  columns: RegisterColumnKey[];
-};
-
-export type SearchParams = Record<string, string | string[] | undefined>;
 
 /**
  * Legacy /claims and /correspondence -> /register: preserve the incoming query
@@ -117,59 +112,8 @@ export function registerRedirectHref(query: SearchParams): string {
   return search ? `/register?${search}` : "/register";
 }
 
-function firstValue(value: string | string[] | undefined): string {
-  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
-}
-
-function textValue(value: string, maxLength: number): string {
-  return value.trim().slice(0, maxLength);
-}
-
-function positiveInt(value: string, fallback: number): number {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-/** Converts untrusted URL search params into a safe, normalised filter object. */
-export function parseRegisterFilters(query: SearchParams): RegisterFilters {
-  const sort = firstValue(query.sort);
-  const dir = firstValue(query.dir);
-  const pageSize = positiveInt(firstValue(query.pageSize), 10);
-  const columnParam = query.columns !== undefined ? query.columns : query.cols;
-  const rawColumns =
-    columnParam === undefined ? undefined : firstValue(columnParam);
-
-  return {
-    number: textValue(firstValue(query.number), 200),
-    project: textValue(firstValue(query.project), 200),
-    type: textValue(firstValue(query.type), 200),
-    status: textValue(firstValue(query.status), 200),
-    from: textValue(firstValue(query.from), 200),
-    to: textValue(firstValue(query.to), 200),
-    q: textValue(firstValue(query.q), 200),
-    sort: (REGISTER_SORT_KEYS as readonly string[]).includes(sort)
-      ? (sort as RegisterSortKey)
-      : "number",
-    dir: dir === "desc" ? "desc" : "asc",
-    page: positiveInt(firstValue(query.page), 1),
-    pageSize: (REGISTER_PAGE_SIZES as readonly number[]).includes(pageSize)
-      ? pageSize
-      : 10,
-    columns:
-      rawColumns === undefined
-        ? [...DEFAULT_REGISTER_COLUMNS]
-        : rawColumns
-            .split(",")
-            .filter((key): key is RegisterColumnKey =>
-              (REGISTER_COLUMNS as readonly { key: string }[]).some(
-                (column) => column.key === key,
-              ),
-            ),
-  };
-}
-
 export function registerPagination(
-  filters: Pick<RegisterFilters, "page" | "pageSize">,
+  filters: Pick<MatterFilterState, "page" | "pageSize">,
 ): { page: number; pageSize: number; skip: number; take: number } {
   const pageSize = (REGISTER_PAGE_SIZES as readonly number[]).includes(
     filters.pageSize,
@@ -186,173 +130,41 @@ export function registerTotalPages(total: number, pageSize: number): number {
   return Math.max(1, Math.ceil(Math.max(0, total) / Math.max(1, pageSize)));
 }
 
-function insensitive(value: string): { contains: string; mode: "insensitive" } {
-  return { contains: value, mode: "insensitive" };
-}
+/** Compatibility alias for the canonical order helper. */
+export const registerOrderBy = matterFilterOrderBy;
 
-/** Combines the caller's scope with the register filters. No query bypasses `scope`. */
-export function buildRegisterWhere(
-  filters: RegisterFilters,
-  scope: Prisma.MatterWhereInput,
-): Prisma.MatterWhereInput {
-  const conditions: Prisma.MatterWhereInput[] = [scope];
-
-  if (filters.number) {
-    conditions.push({ number: insensitive(filters.number) });
-  }
-  if (filters.project) {
-    conditions.push(
-      isUuid(filters.project)
-        ? { projectId: filters.project }
-        : {
-            OR: [
-              { project: { code: insensitive(filters.project) } },
-              { project: { name: insensitive(filters.project) } },
-            ],
-          },
-    );
-  }
-  if (filters.type) {
-    conditions.push(
-      isUuid(filters.type)
-        ? { claimTypeId: filters.type }
-        : { claimType: { name: insensitive(filters.type) } },
-    );
-  }
-  if (filters.status) {
-    conditions.push(
-      isUuid(filters.status)
-        ? { statusId: filters.status }
-        : { status: { name: insensitive(filters.status) } },
-    );
-  }
-
-  // Dropdown filters submit ids; legacy links and bookmarks may still submit
-  // names/codes, so both forms remain supported without weakening the scope.
-  const letterFilters: Prisma.CorrespondenceWhereInput[] = [];
-  if (filters.from) {
-    letterFilters.push(
-      isUuid(filters.from)
-        ? { fromPartyId: filters.from }
-        : { fromParty: { name: insensitive(filters.from) } },
-    );
-  }
-  if (filters.to) {
-    letterFilters.push(
-      isUuid(filters.to)
-        ? { toPartyId: filters.to }
-        : { toParty: { name: insensitive(filters.to) } },
-    );
-  }
-  if (letterFilters.length > 0) {
-    conditions.push({ latestCorrespondence: { AND: letterFilters } });
-  }
-
-  if (filters.q) {
-    conditions.push({
-      OR: [
-        { number: insensitive(filters.q) },
-        { subject: insensitive(filters.q) },
-        { remarks: insensitive(filters.q) },
-        {
-          latestCorrespondence: {
-            OR: [
-              { referenceNo: insensitive(filters.q) },
-              { subject: insensitive(filters.q) },
-            ],
-          },
-        },
-      ],
-    });
-  }
-
-  return { AND: conditions };
-}
-
-export function registerOrderBy(
-  filters: Pick<RegisterFilters, "sort" | "dir">,
-): Prisma.MatterOrderByWithRelationInput[] {
-  const dir: Prisma.SortOrder = filters.dir === "desc" ? "desc" : "asc";
-
-  switch (filters.sort) {
-    case "project":
-      return [{ project: { code: dir } }, { number: dir }];
-    case "type":
-      return [{ claimType: { name: dir } }, { number: dir }];
-    case "subject":
-      return [{ subject: dir }, { number: dir }];
-    case "letterDate":
-      return [{ latestCorrespondence: { letterDate: dir } }, { number: dir }];
-    case "claimed":
-      return [{ currentClaimedAmount: dir }, { number: dir }];
-    case "approved":
-      return [{ approvedAmount: dir }, { number: dir }];
-    case "status":
-      return [{ status: { name: dir } }, { number: dir }];
-    default:
-      return [{ number: dir }];
-  }
-}
-
-/** URL query for the current view; used by links, the export link and the filter form. */
-export function registerParams(filters: RegisterFilters): URLSearchParams {
-  const params = new URLSearchParams();
-  const textKeys = [
-    "number",
-    "project",
-    "type",
-    "status",
-    "from",
-    "to",
-    "q",
-  ] as const;
-
-  for (const key of textKeys) {
-    if (filters[key]) params.set(key, filters[key]);
-  }
-  if (filters.sort !== "number") params.set("sort", filters.sort);
-  if (filters.dir !== "asc") params.set("dir", filters.dir);
-  if (filters.page !== 1) params.set("page", String(filters.page));
-  if (filters.pageSize !== 10) params.set("pageSize", String(filters.pageSize));
-  if (filters.columns.length !== REGISTER_COLUMNS.length) {
-    params.set("cols", filters.columns.join(","));
-  }
-
-  return params;
-}
-
-export function registerHref(
-  basePath: string,
-  filters: RegisterFilters,
-  patch: Partial<RegisterFilters> = {},
-): string {
-  const query = registerParams({ ...filters, ...patch }).toString();
-  return query ? `${basePath}?${query}` : basePath;
-}
-
-/** URL query shared with the export route; the register no longer exposes a date range. */
-export function registerExportParams(
-  filters: RegisterFilters,
-): URLSearchParams {
-  const params = new URLSearchParams();
-  if (filters.q) params.set("q", filters.q);
-  if (filters.sort !== "number") params.set("sort", filters.sort);
-  if (filters.dir !== "asc") params.set("dir", filters.dir);
-  if (filters.columns.length !== REGISTER_COLUMNS.length) {
-    params.set("cols", filters.columns.join(","));
-  }
-  return params;
-}
-
-/** Query shape shared by the register page and the export route. */
+/**
+ * Legacy URL DTO kept for callers that still build a flat query object. New
+ * callers should pass a `MatterFilterState`; the canonical parser is the only
+ * place that owns URL semantics.
+ */
 export type RegisterQuery = {
   q?: string;
+  number?: string;
   entityId?: string;
   projectId?: string;
   claimTypeId?: string;
   statusId?: string;
+  entityIds?: string[];
+  projectIds?: string[];
+  claimTypeIds?: string[];
+  statusIds?: string[];
+  raisedBy?: string[];
+  raisedAgainst?: string[];
+  letterFrom?: string[];
+  letterTo?: string[];
+  financialYear?: string;
+  statusCategory?: string;
+  openOnly?: boolean;
+  approvedOnly?: boolean;
+  settledOnly?: boolean;
+  owner?: string[];
+  hoHandler?: string[];
   from?: string;
   to?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  dateField?: "createdAt" | "letterDate";
   sort?: string;
   dir?: "asc" | "desc";
   page?: number;
@@ -415,14 +227,76 @@ function clampQueryInt(
   return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
-function queryDate(
-  value: string | undefined,
-  endOfDay = false,
-): Date | undefined {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+function isIsoDateValue(value: string | undefined): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime())) return undefined;
-  return endOfDay ? new Date(date.getTime() + 86_400_000 - 1) : date;
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+
+/** Legacy flat queries are converted once into the canonical state. */
+function isMatterFilterState(
+  query: RegisterQuery | MatterFilterState,
+): query is MatterFilterState {
+  const candidate = query as MatterFilterState;
+  return (
+    Array.isArray(candidate.entityIds) &&
+    Array.isArray(candidate.projectIds) &&
+    Array.isArray(candidate.columns)
+  );
+}
+
+function filtersFromRegisterQuery(query: RegisterQuery): MatterFilterState {
+  const params = new URLSearchParams();
+  const set = (key: string, value: string | undefined) => {
+    if (value) params.set(key, value);
+  };
+  const append = (key: string, values: readonly string[] | undefined) => {
+    for (const value of values ?? []) if (value) params.append(key, value);
+  };
+
+  set("q", query.q);
+  set("number", query.number);
+  set("entityId", query.entityId);
+  set("projectId", query.projectId);
+  set("claimTypeId", query.claimTypeId);
+  set("statusId", query.statusId);
+  append("entityIds", query.entityIds);
+  append("projectIds", query.projectIds);
+  append("claimTypeIds", query.claimTypeIds);
+  append("statusIds", query.statusIds);
+  append("raisedBy", query.raisedBy);
+  append("raisedAgainst", query.raisedAgainst);
+  append("letterFrom", query.letterFrom);
+  append("letterTo", query.letterTo);
+  set("financialYear", query.financialYear);
+  set("statusCategory", query.statusCategory);
+  if (query.openOnly) params.set("openOnly", "1");
+  if (query.approvedOnly) params.set("approvedOnly", "1");
+  if (query.settledOnly) params.set("settledOnly", "1");
+  append("owner", query.owner);
+  append("hoHandler", query.hoHandler);
+  // The flat DTO's `from`/`to` were dates on the old export route. Preserve
+  // that meaning for valid ISO values, but never silently drop a party name.
+  if (query.from) {
+    if (isIsoDateValue(query.from)) set("from", query.from);
+    else params.append("letterFrom", query.from);
+  }
+  if (query.to) {
+    if (isIsoDateValue(query.to)) set("to", query.to);
+    else params.append("letterTo", query.to);
+  }
+  set("dateFrom", query.dateFrom);
+  set("dateTo", query.dateTo);
+  set("dateField", query.dateField);
+  set("sort", query.sort);
+  set("dir", query.dir);
+  if (query.page) params.set("page", String(query.page));
+  if (query.pageSize) params.set("pageSize", String(query.pageSize));
+  append("cols", query.columns);
+
+  return parseExportFilters(params);
 }
 
 /**
@@ -431,131 +305,21 @@ function queryDate(
  * `scopeWhere(user, action)`, which defaults to `"view"` for the register and
  * is `"export"` for the export route.
  */
-function isLegacyRegisterFilters(
-  value: RegisterQuery | RegisterFilters,
-): value is RegisterFilters {
-  const candidate = value as RegisterFilters;
-  return (
-    typeof candidate.number === "string" ||
-    typeof candidate.status === "string" ||
-    typeof candidate.project === "string"
-  );
-}
-
-function querySortKey(sort: string | undefined): RegisterSortKey {
-  switch (sort) {
-    case "currentClaimedAmount":
-    case "claimed":
-      return "claimed";
-    case "approvedAmount":
-    case "approved":
-      return "approved";
-    case "letterDate":
-    case "referenceNo":
-    case "statedAmount":
-    case "latestFrom":
-    case "latestTo":
-    case "documentCount":
-      return "letterDate";
-    case "subject":
-      return "subject";
-    case "status":
-      return "status";
-    case "type":
-      return "type";
-    case "project":
-      return "project";
-    default:
-      return "number";
-  }
-}
-
 export async function listRegisterMatters(
   user: CurrentUser,
-  query: RegisterQuery | RegisterFilters,
+  query: RegisterQuery | MatterFilterState,
   action: Action = "view",
 ): Promise<RegisterResult> {
   const { db } = await import("@/lib/db");
-  const legacy = isLegacyRegisterFilters(query);
-  const filters: RegisterFilters = legacy
+  const filters = isMatterFilterState(query)
     ? query
-    : {
-        number: "",
-        project: "",
-        type: "",
-        status: "",
-        from: "",
-        to: "",
-        q: query.q ?? "",
-        sort: querySortKey(query.sort),
-        dir: query.dir === "desc" ? "desc" : "asc",
-        page: query.page ?? 1,
-        pageSize: query.pageSize ?? 10,
-        columns: (query.columns ?? [...DEFAULT_REGISTER_COLUMNS]).filter(
-          (key): key is RegisterColumnKey =>
-            (REGISTER_COLUMNS as readonly { key: string }[]).some(
-              (column) => column.key === key,
-            ),
-        ),
-      };
+    : filtersFromRegisterQuery(query);
 
-  const pagination = legacy
-    ? registerPagination(filters)
-    : {
-        page: clampQueryInt(filters.page, 1, 1, 1_000_000),
-        pageSize: clampQueryInt(filters.pageSize, 25, 1, 1000),
-        skip:
-          (clampQueryInt(filters.page, 1, 1, 1_000_000) - 1) *
-          clampQueryInt(filters.pageSize, 25, 1, 1000),
-        take: clampQueryInt(filters.pageSize, 25, 1, 1000),
-      };
-  const { page, pageSize } = pagination;
-  const conditions: Prisma.MatterWhereInput[] = [scopeWhere(user, action)];
-
-  if (legacy) {
-    // Text filters (number/project/type/status/parties/dates) keep their
-    // existing contains semantics for the register UI.
-    conditions.push(buildRegisterWhere(filters, {}));
-  } else {
-    const source = query as RegisterQuery;
-    const search = source.q?.trim();
-    if (search) {
-      conditions.push({
-        OR: [
-          { number: { contains: search, mode: "insensitive" } },
-          { subject: { contains: search, mode: "insensitive" } },
-          {
-            latestCorrespondence: {
-              referenceNo: { contains: search, mode: "insensitive" },
-            },
-          },
-        ],
-      });
-    }
-    if (source.entityId) conditions.push({ entityId: source.entityId });
-    if (source.projectId) conditions.push({ projectId: source.projectId });
-    if (source.claimTypeId)
-      conditions.push({ claimTypeId: source.claimTypeId });
-    if (source.statusId) conditions.push({ statusId: source.statusId });
-
-    const from = queryDate(source.from);
-    const to = queryDate(source.to, true);
-    if (from || to) {
-      const range = {
-        ...(from ? { gte: from } : {}),
-        ...(to ? { lte: to } : {}),
-      };
-      // A matter without a letter is dated by creation; otherwise by letter date.
-      conditions.push({
-        OR: [
-          { latestCorrespondence: { letterDate: range } },
-          { latestCorrespondence: null, createdAt: range },
-        ],
-      });
-    }
-  }
-
-  const where: Prisma.MatterWhereInput = { AND: conditions };
+  const page = clampQueryInt(filters.page, 1, 1, 1_000_000);
+  // Keep the pre-Task-10 export ceiling: the route loops with
+  // MAX_EXPORT_PAGES, so a larger page size would silently expand the cap.
+  const pageSize = clampQueryInt(filters.pageSize, 25, 1, 1_000);
+  const where = buildRegisterWhere(filters, scopeWhere(user, action));
   const [matters, total] = await Promise.all([
     db.matter.findMany({
       where,
@@ -695,6 +459,62 @@ export async function getMatterFormOptions(
     }),
   ]);
 
+  const users = await db.user.findMany({
+    where: { isActive: true },
+    orderBy: [{ displayName: "asc" }, { username: "asc" }],
+    select: {
+      id: true,
+      displayName: true,
+      username: true,
+      role: {
+        select: {
+          key: true,
+          permissions: { select: { action: true } },
+        },
+      },
+      customRole: {
+        select: {
+          id: true,
+          isActive: true,
+          permissions: { select: { action: true } },
+          scopeGrants: {
+            select: {
+              effect: true,
+              entityId: true,
+              projectId: true,
+              claimTypeId: true,
+              actions: true,
+            },
+          },
+        },
+      },
+      scopeGrants: {
+        select: {
+          effect: true,
+          entityId: true,
+          projectId: true,
+          claimTypeId: true,
+          actions: true,
+        },
+      },
+    },
+  });
+
+  const userOptions = users.map((person) => {
+    const access = mergeEffectiveAccess({
+      rolePermissions: person.role.permissions,
+      personalScopeGrants: person.scopeGrants,
+      customRole: person.customRole,
+    });
+    return {
+      option: { value: person.id, label: person.displayName },
+      access: {
+        role: { key: person.role.key, permissions: access.permissions },
+        scopeGrants: access.scopeGrants,
+      },
+    };
+  });
+
   return {
     projects: projects.map((project) => ({
       value: project.id,
@@ -706,6 +526,12 @@ export async function getMatterFormOptions(
       value: id,
       label: name,
     })),
+    owners: userOptions.map(({ option }) => option),
+    // The HO picker is a convenience list. The Server Action still re-checks
+    // `can(candidate, "verify", scope)` for the selected project and claim type.
+    hoHandlers: userOptions
+      .filter(({ access }) => canAny(access, "verify"))
+      .map(({ option }) => option),
   };
 }
 
@@ -912,6 +738,7 @@ export async function getMatterDetail(user: CurrentUser, matterId: string) {
       subject: true,
       description: true,
       remarks: true,
+      priority: true,
       initialClaimedAmount: true,
       currentClaimedAmount: true,
       approvedAmount: true,
@@ -1000,6 +827,135 @@ export async function getMatterDetail(user: CurrentUser, matterId: string) {
 export type MatterDetail = NonNullable<
   Awaited<ReturnType<typeof getMatterDetail>>
 >;
+
+export type MatterCorrespondenceRow = {
+  id: string;
+  direction: CorrespondenceDirection;
+  referenceNo: string;
+  letterDate: Date;
+  receivedSentDate: Date;
+  subject: string;
+  summary: string | null;
+  remarks: string | null;
+  statedAmount: bigint | null;
+  fromParty: { id: string; name: string };
+  toParty: { id: string; name: string };
+};
+
+export type MatterCorrespondenceResult = {
+  rows: MatterCorrespondenceRow[];
+  total: number;
+  fromParties: CorrespondenceOption[];
+  toParties: CorrespondenceOption[];
+  /** Grouped form of the two party lists. */
+  options: CorrespondencePartyOptions;
+  filters: CorrespondenceFilters;
+};
+
+function emptyMatterCorrespondence(
+  filters: CorrespondenceFilters,
+): MatterCorrespondenceResult {
+  const fromParties: CorrespondenceOption[] = [];
+  const toParties: CorrespondenceOption[] = [];
+  return {
+    rows: [],
+    total: 0,
+    fromParties,
+    toParties,
+    options: { fromParties, toParties },
+    filters,
+  };
+}
+
+function partyOptions(
+  items: readonly { id: string; name: string }[],
+): CorrespondenceOption[] {
+  const byId = new Map<string, string>();
+  for (const item of items) byId.set(item.id, item.name);
+  return [...byId.entries()]
+    .sort((left, right) => left[1].localeCompare(right[1]))
+    .map(([value, label]) => ({ value, label }));
+}
+
+/**
+ * Scoped, server-side correspondence query for one matter.
+ *
+ * The matter is re-read with `scopeWhere(user, "view")` before any letter is
+ * loaded, and the same scope is repeated on the correspondence query. Party
+ * options intentionally come from every letter in the matter, not from the
+ * filtered rows, so a filter cannot hide the choices needed to remove it.
+ */
+export async function listMatterCorrespondence(
+  user: CurrentUser,
+  matterId: string,
+  filters: CorrespondenceFilters,
+): Promise<MatterCorrespondenceResult> {
+  // Party columns are UUID foreign keys. Drop malformed values here so a
+  // crafted URL cannot make PostgreSQL raise 22P02/P2023 as a 500.
+  const fromPartyId = filters.fromPartyId.trim();
+  const toPartyId = filters.toPartyId.trim();
+  const appliedFilters: CorrespondenceFilters = {
+    ...filters,
+    fromPartyId: isUuid(fromPartyId) ? fromPartyId : "",
+    toPartyId: isUuid(toPartyId) ? toPartyId : "",
+  };
+
+  if (!isUuid(matterId)) return emptyMatterCorrespondence(appliedFilters);
+
+  const { db } = await import("@/lib/db");
+  const scope = scopeWhere(user, "view");
+  const matter = await db.matter.findFirst({
+    where: { AND: [{ id: matterId }, scope] },
+    select: { id: true },
+  });
+  if (!matter) return emptyMatterCorrespondence(appliedFilters);
+
+  const where: Prisma.CorrespondenceWhereInput = {
+    AND: [{ matterId }, { matter: scope }, correspondenceWhere(appliedFilters)],
+  };
+
+  const [letters, total, letterParties] = await Promise.all([
+    db.correspondence.findMany({
+      where,
+      orderBy: correspondenceOrderBy(appliedFilters),
+      select: {
+        id: true,
+        direction: true,
+        referenceNo: true,
+        letterDate: true,
+        receivedSentDate: true,
+        subject: true,
+        summary: true,
+        remarks: true,
+        statedAmount: true,
+        fromParty: { select: { id: true, name: true } },
+        toParty: { select: { id: true, name: true } },
+      },
+    }),
+    db.correspondence.count({ where }),
+    db.correspondence.findMany({
+      where: { AND: [{ matterId }, { matter: scope }] },
+      select: {
+        fromParty: { select: { id: true, name: true } },
+        toParty: { select: { id: true, name: true } },
+      },
+    }),
+  ]);
+
+  const fromParties = partyOptions(
+    letterParties.map((letter) => letter.fromParty),
+  );
+  const toParties = partyOptions(letterParties.map((letter) => letter.toParty));
+
+  return {
+    rows: letters,
+    total,
+    fromParties,
+    toParties,
+    options: { fromParties, toParties },
+    filters: appliedFilters,
+  };
+}
 
 export type MatterAuditRow = {
   id: string;

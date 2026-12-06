@@ -1,12 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import {
-  createClaimWithLetters,
-  type FormState,
-} from "@/app/(workspace)/claims/actions";
 import {
   SelectField,
   TextAreaField,
@@ -20,21 +17,91 @@ import {
   SubmitButton,
   textValue,
 } from "@/components/matters/letter-fields";
+import { balanceClaimed } from "@/lib/financials";
 import type { MatterFormOptions } from "@/lib/matters";
 import { convertCroreToRupees, formatRupeesAsCroreInput } from "@/lib/money";
+import type { UploadPolicy } from "@/lib/uploads/policy";
+import { MATTER_PRIORITIES } from "@/lib/validation/matter";
 
-const initialState: FormState = {};
 const MAX_LETTERS = 10;
+const PRIORITY_OPTIONS = MATTER_PRIORITIES.map((priority) => ({
+  value: priority,
+  label: priority,
+}));
 
-export function NewMatterForm({ options }: { options: MatterFormOptions }) {
-  const [state, formAction, pending] = useActionState(
-    createClaimWithLetters,
-    initialState,
-  );
+export function NewMatterForm({
+  options,
+  uploadPolicy,
+}: {
+  options: MatterFormOptions;
+  uploadPolicy: UploadPolicy;
+}) {
+  const router = useRouter();
+  const [state, setState] = useState<{
+    message?: string;
+    fieldErrors?: Record<string, string>;
+  }>({});
+  const [pending, setPending] = useState(false);
   const [letterCount, setLetterCount] = useState(1);
   const errors = state.fieldErrors;
-  const values = state.values;
+  // The form stays mounted on a validation error, so browser fields keep their
+  // values; only the server-derived error state needs to be initialised here.
+  const values: Record<string, string | string[]> | undefined = undefined;
   const letterIndexes = Array.from({ length: letterCount }, (_, i) => i);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+
+    setPending(true);
+    setState({});
+    try {
+      const response = await fetch("/api/uploads/claims", {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new FormData(event.currentTarget),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        fieldErrors?: Record<string, string>;
+        matterId?: string;
+        warnings?: unknown[];
+      };
+
+      if (response.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!response.ok) {
+        setState({
+          message:
+            payload.error ?? "The claim could not be saved. Please try again.",
+          fieldErrors: payload.fieldErrors,
+        });
+        return;
+      }
+      if (!payload.matterId) {
+        setState({
+          message: "The claim was saved but its page could not be opened.",
+        });
+        return;
+      }
+
+      const notice =
+        Array.isArray(payload.warnings) && payload.warnings.length > 0
+          ? "?notice=future-date"
+          : "";
+      router.push(`/claims/${encodeURIComponent(payload.matterId)}${notice}`);
+      router.refresh();
+    } catch {
+      setState({
+        message:
+          "The claim could not be saved. Check your connection and try again.",
+      });
+    } finally {
+      setPending(false);
+    }
+  }
   const [claimedAmount, setClaimedAmount] = useState(
     textValue(values, "claimedAmountCrore") ??
       textValue(values, "initialClaimedAmountCrore") ??
@@ -46,25 +113,25 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
 
   // Balance claimed is derived in the browser only; it is never posted or
   // stored. Invalid/incomplete input shows a placeholder until it is editable.
-  function balanceClaimed(): { value: string; invalid: boolean } {
+  function calculateBalance(): { value: string; invalid: boolean } {
     try {
       const claimed = convertCroreToRupees(claimedAmount);
       const received = receivedAmount.trim()
         ? convertCroreToRupees(receivedAmount)
         : BigInt(0);
-      const balance = claimed - received;
-      if (balance < BigInt(0)) {
-        return { value: "0", invalid: true };
-      }
-      return { value: formatRupeesAsCroreInput(balance), invalid: false };
+      const balance = balanceClaimed(claimed, received);
+      return {
+        value: formatRupeesAsCroreInput(balance),
+        invalid: balance < BigInt(0),
+      };
     } catch {
       return { value: "—", invalid: false };
     }
   }
-  const balance = balanceClaimed();
+  const balance = calculateBalance();
 
   return (
-    <form action={formAction} className="space-y-6">
+    <form aria-busy={pending} className="space-y-6" onSubmit={handleSubmit}>
       <FormMessage formError={errors?.form} message={state.message} />
 
       <FormSection
@@ -90,6 +157,16 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
             name="claimTypeId"
             options={options.claimTypes}
             required
+          />
+          <SelectField
+            defaultValue={textValue(values, "priority")}
+            error={errors?.priority}
+            hint="Optional. Helps the Head Office prioritise the claim."
+            id="priority"
+            label="Priority"
+            name="priority"
+            options={PRIORITY_OPTIONS}
+            placeholder="No priority"
           />
           <div className="sm:col-span-2">
             <TextField
@@ -120,6 +197,35 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
             name="raisedAgainstId"
             options={options.parties}
             required
+          />
+          <SelectField
+            defaultValue={textValue(values, "ownerUserId")}
+            error={errors?.ownerUserId}
+            hint="Optional. The person responsible for this claim."
+            id="ownerUserId"
+            label="Owner"
+            name="ownerUserId"
+            options={options.owners}
+            placeholder="No owner"
+          />
+          <SelectField
+            defaultValue={textValue(values, "hoHandlerUserId")}
+            error={errors?.hoHandlerUserId}
+            hint="Optional. Must be able to verify this claim's project."
+            id="hoHandlerUserId"
+            label="HO handler"
+            name="hoHandlerUserId"
+            options={options.hoHandlers}
+            placeholder="No HO handler"
+          />
+          <TextField
+            defaultValue={textValue(values, "dueDate")}
+            error={errors?.dueDate}
+            hint="Optional. The date the claim is due."
+            id="dueDate"
+            label="Due date"
+            name="dueDate"
+            type="date"
           />
           <TextField
             error={
@@ -226,6 +332,7 @@ export function NewMatterForm({ options }: { options: MatterFormOptions }) {
             <LetterFilesField
               error={errors?.[`files.${index}`]}
               name={`files.${index}`}
+              policy={uploadPolicy}
             />
           </FormSection>
         );

@@ -3,12 +3,22 @@ import {
   buildDashboardKpis,
   type DashboardKpiHref,
 } from "@/lib/dashboard-kpis";
-import { formatRupeesAsCrore, nonNegativeBalance } from "@/lib/money";
+import { balanceClaimed } from "@/lib/financials";
+import {
+  emptyMatterFilters,
+  REGISTER_COLUMNS,
+  registerHref as canonicalRegisterHref,
+} from "@/lib/matter-filters";
+import { formatRupeesAsCrore } from "@/lib/money";
 
-const registerHref: DashboardKpiHref = (params = {}) => {
-  const query = new URLSearchParams(params).toString();
-  return query ? `/register?${query}` : "/register";
-};
+const ALL_COLUMNS = REGISTER_COLUMNS.map((column) => column.key);
+
+const registerHref: DashboardKpiHref = (patch = {}) =>
+  canonicalRegisterHref("/register", {
+    ...emptyMatterFilters(),
+    ...patch,
+    columns: patch.columns ?? ALL_COLUMNS,
+  });
 
 const financials = {
   claimed: "123456789",
@@ -37,17 +47,20 @@ describe("dashboard KPIs", () => {
       "₹12.35 crore",
       "₹9.88 crore",
       "₹1.23 crore",
-      "₹8.64 crore",
+      "₹11.11 crore",
     ]);
     expect(kpis.map(({ href }) => href)).toEqual([
       "/register",
-      "/register?cols=number%2Cclaimed%2Capproved",
-      "/register?cols=number%2Cclaimed%2Capproved",
-      "/register?cols=number%2Cclaimed%2Capproved",
+      "/register?approvedOnly=1&cols=number%2Cclaimed%2Capproved%2Csettled%2Cbalance",
+      "/register?settledOnly=1&cols=number%2Cclaimed%2Capproved%2Csettled%2Cbalance",
+      "/register?cols=number%2Cclaimed%2Capproved%2Csettled%2Cbalance",
     ]);
+    expect(REGISTER_COLUMNS.map((column) => column.key)).toEqual(
+      expect.arrayContaining(["settled", "balance"]),
+    );
   });
 
-  it("derives Balance claim as approved minus Received amount", () => {
+  it("derives Balance claim as current claimed minus Received amount", () => {
     const kpis = buildDashboardKpis(
       {
         claimed: "60000000",
@@ -59,42 +72,54 @@ describe("dashboard KPIs", () => {
 
     expect(kpis.at(-1)).toMatchObject({
       label: "Balance claim",
-      value: "₹2.00 crore",
+      value: "₹3.00 crore",
     });
-    expect(nonNegativeBalance(50000000n, 30000000n)).toBe(20000000n);
+    expect(balanceClaimed(60000000n, 30000000n)).toBe(30000000n);
   });
 
-  it("never lets a displayed balance become negative", () => {
-    const approved = "10000000";
-    const settled = "30000000";
+  it("uses the claimed amount, not the approved amount, for Balance claim", () => {
     const kpis = buildDashboardKpis(
-      { claimed: "40000000", approved, settled },
+      {
+        claimed: "40000000",
+        approved: "10000000",
+        settled: "30000000",
+      },
       registerHref,
     );
 
-    // An unclamped builder would display -₹2.00 crore here.
-    expect(formatRupeesAsCrore(BigInt(approved) - BigInt(settled))).toBe(
-      "-₹2.00 crore",
+    // An outstanding-style calculation from approved would display -₹2.00 crore.
+    expect(balanceClaimed(40000000n, 30000000n)).toBe(10000000n);
+    expect(kpis.at(-1)?.value).toBe("₹1.00 crore");
+  });
+
+  it("never clamps a negative balance claim", () => {
+    const claimed = "20000000";
+    const settled = "30000000";
+    const kpis = buildDashboardKpis(
+      { claimed, approved: "10000000", settled },
+      registerHref,
     );
-    expect(nonNegativeBalance(approved, settled)).toBe(0n);
-    expect(nonNegativeBalance("0", "0")).toBe(0n);
-    expect(kpis.at(-1)?.value).toBe("₹0.00 crore");
+
+    expect(
+      formatRupeesAsCrore(balanceClaimed(BigInt(claimed), BigInt(settled))),
+    ).toBe("-₹1.00 crore");
+    expect(kpis.at(-1)?.value).toBe("-₹1.00 crore");
   });
 
   it("keeps BigInt precision through the KPI builder", () => {
-    const approved = "9007199254740993000000000";
+    const claimed = "9007199254740993000000000";
     const settled = "1";
     const kpis = buildDashboardKpis(
-      { claimed: approved, approved, settled },
+      { claimed, approved: "1", settled },
       registerHref,
     );
 
-    expect(nonNegativeBalance(approved, settled)).toBe(
-      BigInt(approved) - BigInt(settled),
+    expect(balanceClaimed(BigInt(claimed), BigInt(settled))).toBe(
+      BigInt(claimed) - BigInt(settled),
     );
     // A Number-based builder would lose precision before formatting.
     expect(kpis.at(-1)?.value).toBe(
-      formatRupeesAsCrore(BigInt(approved) - BigInt(settled)),
+      formatRupeesAsCrore(BigInt(claimed) - BigInt(settled)),
     );
   });
 });

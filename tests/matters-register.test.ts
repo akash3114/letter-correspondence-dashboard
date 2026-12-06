@@ -45,8 +45,8 @@ describe("register filter helpers", () => {
     expect(filters.sort).toBe("number");
     expect(filters.dir).toBe("asc");
     expect(filters.columns).toEqual(["number", "status"]);
-    expect(filters).not.toHaveProperty("dateFrom");
-    expect(filters).not.toHaveProperty("dateTo");
+    expect(filters.dateFrom).toBe("");
+    expect(filters.dateTo).toBe("2026-03-01");
     expect(filters.q).toBe("road");
   });
 
@@ -83,9 +83,9 @@ describe("register filter helpers", () => {
     );
     const serialized = JSON.stringify(where);
     expect(serialized).toContain("service road");
-    // The register no longer exposes a document date range.
-    expect(serialized).not.toContain("2026-01-01T00:00:00.000Z");
-    expect(serialized).not.toContain("2026-12-31T00:00:00.000Z");
+    // Canonical date fields default to the created-date dimension.
+    expect(serialized).toContain("2026-01-01T00:00:00.000Z");
+    expect(serialized).toContain("2026-12-31T23:59:59.999Z");
     expect(serialized).not.toContain("letterDate");
   });
 
@@ -146,6 +146,30 @@ describe("listRegisterMatters", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.scopeWhere.mockReturnValue({ projectId: "scoped-project" });
+  });
+
+  it("keeps a flat legacy party value instead of silently treating it as a date", async () => {
+    const user = { id: "user" } as never;
+    mocks.count.mockResolvedValue(0);
+    mocks.findMany.mockResolvedValue([]);
+
+    await listRegisterMatters(user, { from: "NHAI" });
+
+    const serialized = JSON.stringify(mocks.count.mock.calls[0][0].where);
+    expect(serialized).toContain("fromParty");
+    expect(serialized).toContain("NHAI");
+  });
+
+  it("keeps a flat legacy ISO value as a letter-date filter", async () => {
+    const user = { id: "user" } as never;
+    mocks.count.mockResolvedValue(0);
+    mocks.findMany.mockResolvedValue([]);
+
+    await listRegisterMatters(user, { from: "2026-01-01" });
+
+    const serialized = JSON.stringify(mocks.count.mock.calls[0][0].where);
+    expect(serialized).toContain("letterDate");
+    expect(serialized).toContain("2026-01-01T00:00:00.000Z");
   });
 
   it("uses scopeWhere(view) for both count and rows", async () => {

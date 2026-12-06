@@ -5,6 +5,7 @@ import type {
 } from "../../generated/prisma/client";
 import { hashPassword, validatePasswordPolicy } from "../../lib/auth/password";
 import { AUTH_SETTING_DEFAULTS } from "../../lib/auth/policy";
+import { DEFAULT_ALLOWED_FILE_EXTENSIONS } from "../../lib/validation/files";
 import { removeHoAuditAccess } from "./ho-audit";
 import { ROLE_DEFAULTS } from "./roles";
 import masterData from "./projects.json";
@@ -17,9 +18,13 @@ import {
 } from "./masters";
 import { TRANSITIONS } from "./transitions";
 
-/** Non-authentication settings seeded for every environment. */
+/**
+ * Non-authentication settings seeded for every environment. The Phase 4
+ * migration replaces only the exact pre-Phase-4 allowedFileExtensions value;
+ * an administrator-edited value is never overwritten.
+ */
 export const NON_AUTH_SETTING_DEFAULTS = {
-  allowedFileExtensions: ["pdf", "docx", "xlsx", "jpg", "jpeg", "png"],
+  allowedFileExtensions: [...DEFAULT_ALLOWED_FILE_EXTENSIONS],
   futureDatePolicy: "warn",
   maxFileSizeBytes: 50 * 1024 * 1024,
 } as const;

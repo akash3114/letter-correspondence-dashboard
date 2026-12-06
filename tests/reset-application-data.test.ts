@@ -27,6 +27,7 @@ const manifest: StorageManifest = {
   version: 1,
   documentsRoot: path.join("C:", "docs"),
   stagingRoot: path.join("C:", "staging"),
+  quarantineRoot: path.join("C:", "quarantine"),
   documents: [],
   staging: [],
   quarantineKnown: [],

@@ -89,6 +89,7 @@ export type ResetArgs = {
   adminUsername: string;
   documentsRoot: string;
   stagingRoot: string;
+  quarantineRoot: string;
 };
 
 export type AssignmentPreview = {
@@ -161,6 +162,7 @@ export type ResetTransactionOptions = {
   temporaryPassword: string;
   documentsRoot: string;
   stagingRoot: string;
+  quarantineRoot: string;
   /** After reviewing the dry-run, allow removal of non-demo extra projects. */
   allowExtraProjects?: boolean;
   /** Only for an intentional admin rename; the default preserved name is admin. */
@@ -178,6 +180,7 @@ export type ResetPlan = {
   adminUsername: string;
   documentsRoot: string;
   stagingRoot: string;
+  quarantineRoot: string;
 };
 
 type BuildPreviewInput = ResetPlan & { databaseUrl: string };
@@ -188,6 +191,7 @@ export type ExecuteResetInput = {
   adminUsername: string;
   documentsRoot: string;
   stagingRoot: string;
+  quarantineRoot: string;
   temporaryPassword: string;
   allowActiveConnections: boolean;
   allowExtraProjects: boolean;
@@ -247,6 +251,9 @@ export function parseResetArgs(argv: string[]): ResetArgs {
       process.env.DOCUMENTS_ROOT || "./storage/documents",
     ),
     stagingRoot: path.resolve(process.env.STAGING_ROOT || "./storage/staging"),
+    quarantineRoot: path.resolve(
+      process.env.QUARANTINE_ROOT || "./storage/quarantine",
+    ),
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -304,6 +311,11 @@ export function parseResetArgs(argv: string[]): ResetArgs {
       case "--staging-root":
         args.stagingRoot = path.resolve(
           requireValue(argv, ++index, "--staging-root"),
+        );
+        break;
+      case "--quarantine-root":
+        args.quarantineRoot = path.resolve(
+          requireValue(argv, ++index, "--quarantine-root"),
         );
         break;
       default:
@@ -381,7 +393,11 @@ function isInsideRoot(root: string, candidate: string) {
 
 export async function verifyBackupFile(
   backupPath: string,
-  roots: { documentsRoot: string; stagingRoot: string },
+  roots: {
+    documentsRoot: string;
+    stagingRoot: string;
+    quarantineRoot?: string;
+  },
 ): Promise<BackupVerification> {
   const resolvedPath = path.resolve(backupPath);
   let information;
@@ -401,7 +417,10 @@ export async function verifyBackupFile(
   }
   if (
     isInsideRoot(roots.documentsRoot, resolvedPath) ||
-    isInsideRoot(roots.stagingRoot, resolvedPath)
+    isInsideRoot(roots.stagingRoot, resolvedPath) ||
+    (roots.quarantineRoot
+      ? isInsideRoot(roots.quarantineRoot, resolvedPath)
+      : false)
   ) {
     fail("The backup file must not be inside a configured storage root.");
   }
@@ -955,6 +974,7 @@ export async function performResetTransaction(
   const storageManifest = await collectStorageManifest({
     documentsRoot: options.documentsRoot,
     stagingRoot: options.stagingRoot,
+    quarantineRoot: options.quarantineRoot,
     documentPaths,
   });
 
@@ -1144,6 +1164,7 @@ async function defaultBuildPreview(
       const storageManifest = await collectStorageManifest({
         documentsRoot: input.documentsRoot,
         stagingRoot: input.stagingRoot,
+        quarantineRoot: input.quarantineRoot,
         documentPaths,
       });
       return {
@@ -1175,6 +1196,7 @@ async function defaultExecuteReset(
           temporaryPassword: input.temporaryPassword,
           documentsRoot: input.documentsRoot,
           stagingRoot: input.stagingRoot,
+          quarantineRoot: input.quarantineRoot,
           allowExtraProjects: input.allowExtraProjects,
           log: input.log,
         }),
@@ -1225,6 +1247,7 @@ export async function runResetCommand(
   const backup = await verifyBackupFile(args.backupFile, {
     documentsRoot: args.documentsRoot,
     stagingRoot: args.stagingRoot,
+    quarantineRoot: args.quarantineRoot,
   });
   const confirmationToken = createConfirmationToken(databaseUrl, backup.sha256);
   const plan: ResetPlan = {
@@ -1235,6 +1258,7 @@ export async function runResetCommand(
     adminUsername: args.adminUsername,
     documentsRoot: args.documentsRoot,
     stagingRoot: args.stagingRoot,
+    quarantineRoot: args.quarantineRoot,
   };
 
   log(
@@ -1290,6 +1314,7 @@ export async function runResetCommand(
     adminUsername: args.adminUsername,
     documentsRoot: args.documentsRoot,
     stagingRoot: args.stagingRoot,
+    quarantineRoot: args.quarantineRoot,
     temporaryPassword,
     allowActiveConnections: args.allowActiveConnections,
     allowExtraProjects: args.allowExtraProjects,

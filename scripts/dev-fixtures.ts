@@ -430,7 +430,8 @@ async function main() {
     await db.matter.upsert({
       where: { number: fixture.number },
       create: { number: fixture.number, ...matterData },
-      update: matterData,
+      // The Phase 4 trigger makes the initial amount immutable after creation.
+      update: { ...matterData, initialClaimedAmount: undefined },
     });
   }
 

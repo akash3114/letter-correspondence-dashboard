@@ -44,5 +44,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Proxy clones and buffers request bodies (10 MB by default). Uploads are
+  // excluded so the streaming route reads the original body without that copy;
+  // every other path keeps the session and hardening behavior.
+  matcher: ["/((?!api/uploads|_next/static|_next/image|favicon.ico).*)"],
 };

@@ -7,6 +7,7 @@ import { Prisma, type Action } from "@/generated/prisma/client";
 import { reviseAmount, type AmountField } from "@/lib/amount-revisions";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
+import type { FutureDateWarning } from "@/lib/claims/upload";
 import {
   ACTIONS,
   can,
@@ -19,13 +20,20 @@ import {
   matterNumberPrefix,
   nextMatterSequence,
 } from "@/lib/matter-number";
+import { resolveMatterAssignments } from "@/lib/matter-assignments";
 import {
   CLOSED_MATTER_MESSAGE,
   getEditableMatterState,
   isUuid,
 } from "@/lib/matters";
-import { discardUpload, saveUpload } from "@/lib/storage";
+import { discardStoredUpload, saveUpload } from "@/lib/storage";
+import type { SavedUpload } from "@/lib/uploads/staging";
+import { getUploadPolicy, type UploadPolicy } from "@/lib/uploads/policy";
 import { correspondenceSchema } from "@/lib/validation/correspondence";
+import {
+  currentBusinessDate,
+  evaluateFutureDate,
+} from "@/lib/validation/dates";
 import { validateUploadFiles } from "@/lib/validation/files";
 import { matterCreateSchema } from "@/lib/validation/matter";
 import { toUtcDate } from "@/lib/validation/shared";
@@ -46,8 +54,12 @@ const MATTER_FIELDS = [
   "subject",
   "description",
   "remarks",
+  "priority",
   "raisedById",
   "raisedAgainstId",
+  "ownerUserId",
+  "hoHandlerUserId",
+  "dueDate",
   "claimedAmountCrore",
   "approvedAmountCrore",
   "receivedAmountCrore",
@@ -165,10 +177,44 @@ type LetterInput = Extract<
   { success: true }
 >["data"];
 
+/**
+ * Applies the future-date policy to the two letter dates. Matter due dates are
+ * scheduling data and deliberately never pass through this evaluator.
+ */
+function futureDateIssues(
+  letter: { letterDate: string; receivedSentDate: string },
+  prefix: string,
+  policy: UploadPolicy,
+  today: string,
+): { fieldErrors: Record<string, string>; warnings: FutureDateWarning[] } {
+  const fieldErrors: Record<string, string> = {};
+  const warnings: FutureDateWarning[] = [];
+
+  for (const field of ["letterDate", "receivedSentDate"] as const) {
+    const value = letter[field];
+    const state = evaluateFutureDate(
+      value,
+      today,
+      policy.futureDatePolicy,
+    ).state;
+    if (state === "block") {
+      fieldErrors[`${prefix}${field}`] =
+        field === "letterDate"
+          ? "The document date cannot be in the future."
+          : "The received/sent date cannot be in the future.";
+    } else if (state === "warn") {
+      warnings.push({ field: `${prefix}${field}`, value });
+    }
+  }
+
+  return { fieldErrors, warnings };
+}
+
 type StoragePathMeta = {
   entityCode: string;
   projectCode: string;
   matterNumber: string;
+  matterId: string;
 };
 
 /** Writes the letter, its references and its files. Saved file paths are pushed to `written`. */
@@ -180,7 +226,8 @@ async function insertLetter(
     letter: LetterInput;
     files: File[];
     paths: StoragePathMeta;
-    written: string[];
+    policy: UploadPolicy;
+    written: SavedUpload[];
     scanModes?: string[];
   },
 ): Promise<string> {
@@ -215,12 +262,16 @@ async function insertLetter(
 
   for (const file of args.files) {
     const documentId = randomUUID();
-    const saved = await saveUpload(file, {
-      ...args.paths,
-      correspondenceId: correspondence.id,
-      documentId,
-    });
-    args.written.push(saved.storagePath);
+    const saved = await saveUpload(
+      file,
+      {
+        ...args.paths,
+        correspondenceId: correspondence.id,
+        documentId,
+      },
+      args.policy,
+    );
+    args.written.push(saved);
     // The storage contract adds `scanStatus` once scanning is wired up; until
     // then a newly written document is PENDING and cannot be downloaded.
     const scanStatus =
@@ -238,6 +289,8 @@ async function insertLetter(
         // Letter type lives on the document until Correspondence.letterTypeId exists.
         documentTypeId: letter.letterTypeId,
         storagePath: saved.storagePath,
+        storageProvider: saved.storageProvider,
+        storageKey: saved.storageKey,
         originalName: saved.originalName,
         sizeBytes: saved.sizeBytes,
         mimeType: saved.mimeType,
@@ -269,8 +322,10 @@ async function refreshLatestLetter(tx: Tx, matterId: string, userId: string) {
   });
 }
 
-async function discardAll(paths: readonly string[]) {
-  await Promise.all(paths.map((path) => discardUpload(path).catch(() => {})));
+async function discardAll(paths: readonly SavedUpload[]) {
+  await Promise.all(
+    paths.map((saved) => discardStoredUpload(saved).catch(() => {})),
+  );
 }
 
 function describeDbError(error: unknown): string {
@@ -284,6 +339,12 @@ function describeDbError(error: unknown): string {
   return "The record could not be saved. Please try again.";
 }
 
+/**
+ * Compatibility entry point for callers that still submit a small form to the
+ * Server Action. The create/add-letter UI now posts to the streaming
+ * `/api/uploads` routes, so this action stays inside the framework's non-file
+ * body limit and is not a path for large uploads.
+ */
 export async function createClaimWithLetters(
   _previous: FormState,
   formData: FormData,
@@ -308,6 +369,9 @@ export async function createClaimWithLetters(
   const filesByLetter = Array.from({ length: letterCount }, (_, index) =>
     readFiles(formData, `files.${index}`),
   );
+  const uploadPolicy = await getUploadPolicy();
+  const today = currentBusinessDate(new Date());
+  const futureDateWarnings = new Map<number, FutureDateWarning[]>();
   const values: Record<string, string | string[]> = {
     ...matterRaw,
     letterCount: String(letterCount),
@@ -324,6 +388,16 @@ export async function createClaimWithLetters(
 
     if (letter.parsed.success) {
       parsedLetters.push(letter.parsed.data);
+      const future = futureDateIssues(
+        letter.parsed.data,
+        letterPrefix(index),
+        uploadPolicy,
+        today,
+      );
+      Object.assign(fieldErrors, future.fieldErrors);
+      if (future.warnings.length > 0) {
+        futureDateWarnings.set(index, future.warnings);
+      }
     } else {
       Object.assign(
         fieldErrors,
@@ -331,13 +405,17 @@ export async function createClaimWithLetters(
       );
     }
 
-    const fileError = validateUploadFiles(filesByLetter[index]);
+    const fileError = validateUploadFiles(filesByLetter[index], uploadPolicy);
     if (fileError) {
       fieldErrors[`files.${index}`] = fileError;
     }
   });
 
-  if (!matter.success || parsedLetters.length !== letterCount) {
+  if (
+    !matter.success ||
+    parsedLetters.length !== letterCount ||
+    Object.keys(fieldErrors).length > 0
+  ) {
     return invalid(values, fieldErrors);
   }
 
@@ -388,6 +466,22 @@ export async function createClaimWithLetters(
       projectId: "You do not have permission to create claims in this project.",
     });
   }
+  const assignments = await resolveMatterAssignments(
+    {
+      priority: matter.data.priority,
+      ownerUserId: matter.data.ownerUserId,
+      hoHandlerUserId: matter.data.hoHandlerUserId,
+      dueDate: matter.data.dueDate,
+    },
+    {
+      entityId: project.entityId,
+      projectId: project.id,
+      claimTypeId: matter.data.claimTypeId,
+    },
+  );
+  if (!assignments.ok) {
+    return invalid(values, assignments.fieldErrors);
+  }
   if (!initialStatus) {
     return {
       message:
@@ -424,7 +518,7 @@ export async function createClaimWithLetters(
 
   // Retry when two people create a claim for the same project at the same moment.
   for (let attempt = 0; attempt < 3 && !matterId; attempt += 1) {
-    const written: string[] = [];
+    const written: SavedUpload[] = [];
     try {
       matterId = await db.$transaction(
         async (tx) => {
@@ -449,8 +543,12 @@ export async function createClaimWithLetters(
               subject: matter.data.subject,
               description: matter.data.description,
               remarks: matter.data.remarks,
+              priority: assignments.priority,
               raisedById: matter.data.raisedById,
               raisedAgainstId: matter.data.raisedAgainstId,
+              ownerUserId: assignments.ownerUserId,
+              hoHandlerUserId: assignments.hoHandlerUserId,
+              dueDate: assignments.dueDate,
               statusId: initialStatus.id,
               ageingStartDate,
               initialClaimedAmount: claimedAmount,
@@ -474,11 +572,14 @@ export async function createClaimWithLetters(
                 entityCode: project.entity.code,
                 projectCode: project.code,
                 matterNumber: number,
+                matterId: created.id,
               },
+              policy: uploadPolicy,
               written,
               scanModes,
             });
 
+            const warnings = futureDateWarnings.get(index) ?? [];
             await logAudit(tx, {
               userId: user.id,
               action: "correspondence.create",
@@ -487,6 +588,9 @@ export async function createClaimWithLetters(
               meta: {
                 matterId: created.id,
                 ...(scanModes.length > 0 ? { scanModes } : {}),
+                ...(warnings.length > 0
+                  ? { futureDateWarnings: warnings }
+                  : {}),
               },
             });
           }
@@ -518,6 +622,7 @@ export async function createClaimWithLetters(
   redirect(`/claims/${matterId}`);
 }
 
+/** Compatibility entry point; the add-document UI uses the streaming route. */
 export async function addLetterToMatter(
   matterId: string,
   _previous: FormState,
@@ -568,12 +673,26 @@ export async function addLetterToMatter(
 
   const { parsed: letter, values } = readLetter(formData);
   const files = readFiles(formData);
-  const fileError = validateUploadFiles(files);
+  const uploadPolicy = await getUploadPolicy();
+  const fileError = validateUploadFiles(files, uploadPolicy);
+  const future = letter.success
+    ? futureDateIssues(
+        letter.data,
+        "",
+        uploadPolicy,
+        currentBusinessDate(new Date()),
+      )
+    : { fieldErrors: {}, warnings: [] };
 
-  if (!letter.success || fileError) {
+  if (
+    !letter.success ||
+    fileError ||
+    Object.keys(future.fieldErrors).length > 0
+  ) {
     return invalid(values, {
       ...(letter.success ? {} : letterErrors(letter.error.issues)),
       ...(fileError ? { files: fileError } : {}),
+      ...future.fieldErrors,
     });
   }
 
@@ -597,7 +716,7 @@ export async function addLetterToMatter(
     return invalid(values, { letterTypeId: "Select a letter type." });
   }
 
-  const written: string[] = [];
+  const written: SavedUpload[] = [];
   try {
     await db.$transaction(
       async (tx) => {
@@ -611,7 +730,9 @@ export async function addLetterToMatter(
             entityCode: matter.entity.code,
             projectCode: matter.project.code,
             matterNumber: matter.number,
+            matterId: matter.id,
           },
+          policy: uploadPolicy,
           written,
           scanModes,
         });
@@ -624,6 +745,9 @@ export async function addLetterToMatter(
           meta: {
             matterId: matter.id,
             ...(scanModes.length > 0 ? { scanModes } : {}),
+            ...(future.warnings.length > 0
+              ? { futureDateWarnings: future.warnings }
+              : {}),
           },
         });
       },

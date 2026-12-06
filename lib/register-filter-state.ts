@@ -1,4 +1,4 @@
-import type { RegisterColumnKey, RegisterFilters } from "@/lib/matters";
+import type { MatterFilterState } from "@/lib/matter-filters";
 
 /** Free-text controls only; selects and ids keep their exact submitted value. */
 const TRIMMED_FORM_FIELDS = new Set(["q", "number"]);
@@ -26,7 +26,7 @@ export function registerFilterParams(formData: FormData): URLSearchParams {
 export function registerFilterHref(
   basePath: string,
   formData: FormData,
-  columns: readonly RegisterColumnKey[],
+  columns: readonly string[],
 ): string {
   const params = registerFilterParams(formData);
   params.set("cols", columns.join(","));
@@ -34,23 +34,29 @@ export function registerFilterHref(
   return query ? `${basePath}?${query}` : basePath;
 }
 
-/** The register filters that are edited as selects in the filter form. */
-export type RegisterControlValues = Pick<
-  RegisterFilters,
-  "project" | "type" | "status" | "from" | "to"
->;
+/**
+ * The register controls are still a single-select UI. They read and write the
+ * first canonical value; the parser keeps any additional URL values.
+ */
+export type RegisterControlValues = {
+  project: string;
+  type: string;
+  status: string;
+  from: string;
+  to: string;
+};
 
 export type RegisterControlField = keyof RegisterControlValues;
 
 export function registerControlValues(
-  filters: RegisterFilters,
+  filters: MatterFilterState,
 ): RegisterControlValues {
   return {
-    project: filters.project,
-    type: filters.type,
-    status: filters.status,
-    from: filters.from,
-    to: filters.to,
+    project: filters.projectIds[0] ?? "",
+    type: filters.claimTypeIds[0] ?? "",
+    status: filters.statusIds[0] ?? "",
+    from: filters.letterFrom[0] ?? "",
+    to: filters.letterTo[0] ?? "",
   };
 }
 

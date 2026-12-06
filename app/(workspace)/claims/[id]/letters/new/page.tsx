@@ -13,6 +13,7 @@ import {
   type MatterDetail,
   type Option,
 } from "@/lib/matters";
+import { getUploadPolicy } from "@/lib/uploads/policy";
 
 export default function AddLetterPage({
   params,
@@ -62,7 +63,10 @@ async function AddLetterView({ params }: { params: Promise<{ id: string }> }) {
 }
 
 async function AddLetterFields({ matter }: { matter: MatterDetail }) {
-  const options = await getMatterFormOptions();
+  const [options, uploadPolicy] = await Promise.all([
+    getMatterFormOptions(),
+    getUploadPolicy(),
+  ]);
 
   const earlierLetters: EarlierLetter[] = matter.correspondence.map(
     (letter) => ({
@@ -82,6 +86,7 @@ async function AddLetterFields({ matter }: { matter: MatterDetail }) {
       letterTypes={letterTypes}
       matterId={matter.id}
       parties={parties}
+      uploadPolicy={uploadPolicy}
     />
   );
 }

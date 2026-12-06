@@ -10,6 +10,16 @@ import {
   requiredTextSchema,
 } from "./shared";
 
+export const MATTER_PRIORITIES = ["Low", "Medium", "High", "Critical"] as const;
+
+export type MatterPriority = (typeof MATTER_PRIORITIES)[number];
+
+function optionalPriority(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  return trimmed === "" ? undefined : trimmed;
+}
+
 export const matterCreateSchema = z
   .object({
     projectId: requiredIdSchema,
@@ -17,7 +27,10 @@ export const matterCreateSchema = z
     subject: requiredTextSchema(500),
     description: optionalTextSchema(10_000),
     remarks: optionalTextSchema(4_000),
-    priority: optionalTextSchema(32),
+    priority: z.preprocess(
+      optionalPriority,
+      z.enum(MATTER_PRIORITIES).optional(),
+    ),
     raisedById: requiredIdSchema,
     raisedAgainstId: requiredIdSchema,
     ownerUserId: optionalIdSchema,

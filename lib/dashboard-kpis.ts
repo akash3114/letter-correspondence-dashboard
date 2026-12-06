@@ -1,4 +1,6 @@
-import { formatRupeesAsCrore, nonNegativeBalance } from "@/lib/money";
+import { balanceClaimed } from "@/lib/financials";
+import type { MatterFilterState } from "@/lib/matter-filters";
+import { formatRupeesAsCrore } from "@/lib/money";
 
 export type DashboardKpiKey =
   "totalClaimed" | "approvedClaim" | "receivedAmount" | "balanceClaim";
@@ -17,14 +19,18 @@ export type DashboardFinancials = {
   settled: string;
 };
 
-export type DashboardKpiHref = (params?: Record<string, string>) => string;
+export type DashboardKpiHref = (patch?: Partial<MatterFilterState>) => string;
+
+// Each KPI link must expose the measure it summarises; export then carries the
+// same canonical columns so the clicked-through rows can be reconciled.
+const AMOUNT_COLUMNS = ["number", "claimed", "approved", "settled", "balance"];
 
 const amount = (value: string): bigint => BigInt(value || "0");
 
 /**
- * The dashboard's four confirmed financial measures. Balance claim is derived
- * from approved minus received/settled (not read from `financials.outstanding`)
- * and is clamped at zero so the UI never shows a negative balance.
+ * The dashboard's four confirmed financial measures. Balance claim is the
+ * current claimed amount less received/settled (not the approved-based
+ * outstanding amount) and stays exact even when negative.
  */
 export function buildDashboardKpis(
   financials: DashboardFinancials,
@@ -32,7 +38,7 @@ export function buildDashboardKpis(
 ): DashboardKpi[] {
   const claimed = amount(financials.claimed);
   const approved = amount(financials.approved);
-  const received = amount(financials.settled);
+  const settled = amount(financials.settled);
 
   return [
     {
@@ -47,21 +53,27 @@ export function buildDashboardKpis(
       label: "Approved claim",
       value: formatRupeesAsCrore(approved),
       note: "Approved in your scope",
-      href: registerHref({ cols: "number,claimed,approved" }),
+      href: registerHref({
+        approvedOnly: true,
+        columns: AMOUNT_COLUMNS,
+      }),
     },
     {
       key: "receivedAmount",
       label: "Received amount",
-      value: formatRupeesAsCrore(received),
+      value: formatRupeesAsCrore(settled),
       note: "Settled in your scope",
-      href: registerHref({ cols: "number,claimed,approved" }),
+      href: registerHref({
+        settledOnly: true,
+        columns: AMOUNT_COLUMNS,
+      }),
     },
     {
       key: "balanceClaim",
       label: "Balance claim",
-      value: formatRupeesAsCrore(nonNegativeBalance(approved, received)),
-      note: "Approved less received",
-      href: registerHref({ cols: "number,claimed,approved" }),
+      value: formatRupeesAsCrore(balanceClaimed(claimed, settled)),
+      note: "Claimed less received",
+      href: registerHref({ columns: AMOUNT_COLUMNS }),
     },
   ];
 }

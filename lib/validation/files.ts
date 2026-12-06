@@ -1,31 +1,78 @@
 import { Buffer } from "node:buffer";
 
 export const MAX_FILES_PER_LETTER = 10;
+
+/** Legacy form-hint/test defaults; runtime enforcement uses UploadPolicy. */
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+/** @deprecated Runtime totals now come from UploadPolicy.maxTotalBytes. */
 export const MAX_TOTAL_UPLOAD_BYTES = 25 * 1024 * 1024;
-export const ALLOWED_FILE_EXTENSIONS = [
-  ".pdf",
-  ".doc",
-  ".docx",
-  ".xls",
-  ".xlsx",
-  ".jpg",
-  ".jpeg",
-  ".png",
-  ".msg",
-  ".eml",
+
+/** Broad default allowlist, stored without the leading dot like the seed does. */
+export const DEFAULT_ALLOWED_FILE_EXTENSIONS = [
+  "pdf",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "jpg",
+  "jpeg",
+  "png",
+  "msg",
+  "eml",
 ] as const;
 
+/** Dotted form used by the file input, MIME checks and legacy callers. */
+export const ALLOWED_FILE_EXTENSIONS: readonly string[] =
+  DEFAULT_ALLOWED_FILE_EXTENSIONS.map((extension) => `.${extension}`);
+
 export type UploadCandidate = { name: string; size: number };
+
+/** The subset of UploadPolicy needed to validate a submitted file list. */
+export type UploadFilePolicy = {
+  maxFileSizeBytes: number;
+  maxFilesPerLetter: number;
+  maxTotalBytes: number;
+  allowedExtensions: readonly string[];
+};
 
 export function getFileExtension(fileName: string): string {
   const dot = fileName.lastIndexOf(".");
   return dot === -1 ? "" : fileName.slice(dot).toLowerCase();
 }
 
+/**
+ * Lowercases extensions, adds a leading dot when missing, and removes
+ * duplicates while preserving the configured order.
+ */
+export function normalizeFileExtensions(
+  extensions: readonly string[],
+): string[] {
+  const normalized: string[] = [];
+  for (const extension of extensions) {
+    const trimmed = extension.trim().toLowerCase();
+    if (!trimmed) continue;
+    const dotted = trimmed.startsWith(".") ? trimmed : `.${trimmed}`;
+    if (!normalized.includes(dotted)) normalized.push(dotted);
+  }
+  return normalized;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    const megabytes = bytes / (1024 * 1024);
+    return `${Number.isInteger(megabytes) ? megabytes : megabytes.toFixed(2)} MB`;
+  }
+  if (bytes >= 1024) {
+    const kilobytes = bytes / 1024;
+    return `${Number.isInteger(kilobytes) ? kilobytes : kilobytes.toFixed(2)} KB`;
+  }
+  return `${bytes} bytes`;
+}
+
 /** Returns an error message, or undefined when the file list is acceptable. */
 export function validateUploadFiles(
   files: readonly UploadCandidate[],
+  policy: UploadFilePolicy,
 ): string | undefined {
   const realFiles = files.filter((file) => file.name !== "" || file.size > 0);
 
@@ -33,37 +80,35 @@ export function validateUploadFiles(
     return "Attach at least one file (the scanned letter).";
   }
 
-  if (realFiles.length > MAX_FILES_PER_LETTER) {
-    return `Attach at most ${MAX_FILES_PER_LETTER} files per letter.`;
+  if (realFiles.length > policy.maxFilesPerLetter) {
+    return `Attach at most ${policy.maxFilesPerLetter} files per letter.`;
   }
 
+  const allowedExtensions = normalizeFileExtensions(policy.allowedExtensions);
   let total = 0;
   for (const file of realFiles) {
     const extension = getFileExtension(file.name);
-    if (!(ALLOWED_FILE_EXTENSIONS as readonly string[]).includes(extension)) {
-      return `"${file.name}" is not an allowed file type. Allowed: ${ALLOWED_FILE_EXTENSIONS.join(", ")}.`;
+    if (!allowedExtensions.includes(extension)) {
+      return `"${file.name}" is not an allowed file type. Allowed: ${allowedExtensions.join(", ")}.`;
     }
     if (file.size === 0) {
       return `"${file.name}" is empty.`;
     }
-    if (file.size > MAX_FILE_BYTES) {
-      return `"${file.name}" is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`;
+    if (file.size > policy.maxFileSizeBytes) {
+      return `"${file.name}" is larger than ${formatBytes(policy.maxFileSizeBytes)}.`;
     }
     total += file.size;
   }
 
-  if (total > MAX_TOTAL_UPLOAD_BYTES) {
-    return `Files together must be under ${MAX_TOTAL_UPLOAD_BYTES / 1024 / 1024} MB.`;
+  if (total > policy.maxTotalBytes) {
+    return `Files together must be ${formatBytes(policy.maxTotalBytes)} or smaller.`;
   }
 
   return undefined;
 }
 
 /** Canonical MIME types for the allowed extensions (PLAN.md §11). */
-export const MIME_BY_EXTENSION: Record<
-  (typeof ALLOWED_FILE_EXTENSIONS)[number],
-  string
-> = {
+export const MIME_BY_EXTENSION: Record<string, string> = {
   ".pdf": "application/pdf",
   ".doc": "application/msword",
   ".docx":
@@ -109,16 +154,21 @@ export function detectMimeType(
   fileName: string,
   head: Uint8Array,
   tail: Uint8Array,
+  allowedExtensions: readonly string[],
 ): string {
   const extension = getFileExtension(fileName);
-  if (!(ALLOWED_FILE_EXTENSIONS as readonly string[]).includes(extension)) {
+  const allowed = normalizeFileExtensions(allowedExtensions);
+  if (!allowed.includes(extension)) {
     throw new Error(
-      `"${fileName}" is not an allowed file type. Allowed: ${ALLOWED_FILE_EXTENSIONS.join(", ")}.`,
+      `"${fileName}" is not an allowed file type. Allowed: ${allowed.join(", ")}.`,
     );
   }
 
-  const mimeType =
-    MIME_BY_EXTENSION[extension as keyof typeof MIME_BY_EXTENSION];
+  const mimeType = MIME_BY_EXTENSION[extension];
+  if (!mimeType) {
+    throw new Error(`"${fileName}" does not have a supported content check.`);
+  }
+
   const contents = Buffer.concat([Buffer.from(head), Buffer.from(tail)]);
   const isZip = ZIP_SIGNATURES.some((signature) => startsWith(head, signature));
   const isOle2 = startsWith(head, OLE2_SIGNATURE);

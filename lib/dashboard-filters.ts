@@ -400,3 +400,12 @@ export function dashboardFilterWhere(
 
   return conditions.length === 0 ? {} : { AND: conditions };
 }
+
+/**
+ * Canonical adapters live with the shared contract; re-exported here so
+ * dashboard callers have one obvious import surface.
+ */
+export {
+  dashboardFiltersToMatterFilters,
+  matterFiltersToDashboardParams,
+} from "@/lib/matter-filters";

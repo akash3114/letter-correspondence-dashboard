@@ -47,6 +47,12 @@ COPY lib/auth/password.ts ./lib/auth/password.ts
 COPY lib/auth/policy.ts ./lib/auth/policy.ts
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/entrypoint
 
+# Create the non-production document/staging/quarantine roots and the LOCAL
+# store sentinel before dropping privileges. Named volumes inherit this layout.
+RUN mkdir -p /app/storage/documents /app/storage/staging /app/storage/quarantine \
+    && touch /app/storage/documents/.healthcheck \
+    && chown -R node:node /app/storage
+
 USER node
 EXPOSE 3000
 

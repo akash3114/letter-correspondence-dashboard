@@ -59,6 +59,13 @@ enum ScanStatus {
   FAILED
 }
 
+/// Which configured backend owns a document. LOCAL keeps the original file on
+/// the local document mount; SHAREPOINT stores it in the Graph document library.
+enum StorageProvider {
+  LOCAL
+  SHAREPOINT
+}
+
 enum AmountField {
   currentClaimedAmount
   approvedAmount
@@ -408,6 +415,8 @@ model Document {
   correspondenceId         String          @db.Uuid
   documentTypeId           String          @db.Uuid
   storagePath              String          @unique
+  storageProvider          StorageProvider @default(LOCAL)
+  storageKey               String?
   originalName             String
   sizeBytes                BigInt
   mimeType                 String

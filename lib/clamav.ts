@@ -91,8 +91,25 @@ export function isClamavConfigured(): boolean {
   return Boolean(/*turbopackIgnore: true*/ process.env.CLAMAV_HOST?.trim());
 }
 
+/**
+ * The EICAR-only fallback is a development/test convenience. Production and
+ * staging fail closed unless a real clamd host is configured.
+ */
+export function isLocalScanFallbackAllowed(): boolean {
+  return (
+    /*turbopackIgnore: true*/ process.env.NODE_ENV === "development" ||
+    /*turbopackIgnore: true*/ process.env.NODE_ENV === "test"
+  );
+}
+
 export function getScanMode(): ScanMode {
-  return isClamavConfigured() ? "clamav" : "local-signature";
+  if (isClamavConfigured()) return "clamav";
+  if (!isLocalScanFallbackAllowed()) {
+    throw new Error(
+      "CLAMAV_HOST must be set to scan uploads outside development and test.",
+    );
+  }
+  return "local-signature";
 }
 
 export function resolveClamdOptions(
@@ -269,9 +286,19 @@ export async function scanFileWithLocalSignatures(
   return { verdict: "CLEAN", mode: "local-signature" };
 }
 
-/** Uses clamd when configured, otherwise the documented local fallback. */
+/**
+ * Uses clamd when configured. Without it, development and test may use the
+ * local EICAR fallback; every other environment fails closed so an unscanned
+ * file is never promoted.
+ */
 export function scanStagedFile(filePath: string): Promise<ClamScanResult> {
-  return isClamavConfigured()
-    ? scanFileWithClamd(filePath)
-    : scanFileWithLocalSignatures(filePath);
+  if (isClamavConfigured()) return scanFileWithClamd(filePath);
+  if (!isLocalScanFallbackAllowed()) {
+    return Promise.reject(
+      new Error(
+        "Upload scanning is unavailable: CLAMAV_HOST is not configured outside development and test.",
+      ),
+    );
+  }
+  return scanFileWithLocalSignatures(filePath);
 }

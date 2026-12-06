@@ -291,11 +291,11 @@ audit history. No purge/deletion behavior is implemented.
 | Immutable published config versions                                                                          | Phase 3 additive migration trigger                               | Enforced in the database once the additive migration is applied         |
 | Production DB identity                                                                                       | `letters_app` role with `SELECT`/`INSERT` only on history tables | Connect with this role in production; provision credentials out of band |
 
-`scripts/append-only.sql` is idempotent, is not run by `prisma migrate deploy`
+`scripts/append-only.sql` is idempotent, is not run by `prisma7 migrate deploy`
 or the app entrypoint, and never touches migration history. It creates
 `letters_app` if missing, clears stale direct grants, revokes
 `UPDATE`/`DELETE`/`TRUNCATE` from `PUBLIC` as well as the role, and grants
-`USAGE`/`SELECT`/`INSERT` on the three history tables. The tables must remain
+`USAGE`/`SELECT`/`INSERT` on the five history tables. The tables must remain
 owned by the migration/DBA role and `letters_app` must not inherit a broader
 role, otherwise ownership or membership can bypass these grants. The local
 Docker/owner user remains intentionally unrestricted so migrations, seeds and

@@ -1,11 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
-import {
-  addLetterToMatter,
-  type FormState,
-} from "@/app/(workspace)/claims/actions";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import {
   FormMessage,
   FormSection,
@@ -14,6 +11,7 @@ import {
   SubmitButton,
 } from "@/components/matters/letter-fields";
 import type { Option } from "@/lib/matters";
+import type { UploadPolicy } from "@/lib/uploads/policy";
 
 export type EarlierLetter = {
   id: string;
@@ -23,31 +21,89 @@ export type EarlierLetter = {
   letterType: string;
 };
 
-const initialState: FormState = {};
-
 export function AddLetterForm({
   earlierLetters,
   letterTypes,
   matterId,
   parties,
+  uploadPolicy,
 }: {
   earlierLetters: readonly EarlierLetter[];
   letterTypes: readonly Option[];
   matterId: string;
   parties: readonly Option[];
+  uploadPolicy: UploadPolicy;
 }) {
-  const [state, formAction, pending] = useActionState(
-    addLetterToMatter.bind(null, matterId),
-    initialState,
-  );
+  const router = useRouter();
+  const [state, setState] = useState<{
+    message?: string;
+    fieldErrors?: Record<string, string>;
+  }>({});
+  const [pending, setPending] = useState(false);
   const errors = state.fieldErrors;
-  const selectedReferences = new Set(
-    state.values?.referencedCorrespondenceIds ?? [],
-  );
+  // The form remains mounted when validation fails, so checked boxes and text
+  // fields keep their browser state without a server round-trip.
+  const selectedReferences = new Set<string>();
   const referenceError = errors?.referencedCorrespondenceIds;
 
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+
+    setPending(true);
+    setState({});
+    try {
+      const response = await fetch(`/api/uploads/claims/${matterId}/letters`, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new FormData(event.currentTarget),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        fieldErrors?: Record<string, string>;
+        matterId?: string;
+        warnings?: unknown[];
+      };
+
+      if (response.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!response.ok) {
+        setState({
+          message:
+            payload.error ??
+            "The document could not be saved. Please try again.",
+          fieldErrors: payload.fieldErrors,
+        });
+        return;
+      }
+      if (!payload.matterId) {
+        setState({
+          message:
+            "The document was saved but its claim page could not be opened.",
+        });
+        return;
+      }
+
+      const notice =
+        Array.isArray(payload.warnings) && payload.warnings.length > 0
+          ? "?notice=future-date"
+          : "";
+      router.push(`/claims/${encodeURIComponent(payload.matterId)}${notice}`);
+      router.refresh();
+    } catch {
+      setState({
+        message:
+          "The document could not be saved. Check your connection and try again.",
+      });
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
-    <form action={formAction} className="space-y-6">
+    <form aria-busy={pending} className="space-y-6" onSubmit={handleSubmit}>
       <FormMessage formError={errors?.form} message={state.message} />
 
       <FormSection
@@ -101,9 +157,9 @@ export function AddLetterForm({
           errors={errors}
           letterTypes={letterTypes}
           parties={parties}
-          values={state.values}
+          values={undefined}
         />
-        <LetterFilesField error={errors?.files} />
+        <LetterFilesField error={errors?.files} policy={uploadPolicy} />
       </FormSection>
 
       <div className="flex items-center justify-end gap-3">

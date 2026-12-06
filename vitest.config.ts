@@ -21,7 +21,17 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["tests/**/*.test.ts", "lib/**/*.test.ts"],
-          exclude: ["tests/**/*.db.test.ts"],
+          exclude: ["tests/**/*.db.test.ts", "tests/graph-live.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "live",
+          include: ["tests/graph-live.test.ts"],
+          fileParallelism: false,
+          testTimeout: 180_000,
+          hookTimeout: 180_000,
         },
       },
       {
