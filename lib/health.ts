@@ -1,10 +1,14 @@
 import { Socket } from "node:net";
 
+import type { DocumentStore, StorageProvider } from "@/lib/documents/store";
+
 export type CheckStatus = "ok" | "error" | "skipped";
 
 export type CheckResult = {
   status: CheckStatus;
   latencyMs?: number;
+  /** Present on the documents check when a store is configured. */
+  provider?: StorageProvider;
 };
 
 export type HealthReport = {
@@ -22,7 +26,9 @@ export type HealthDependencies = {
   checkDatabase: () => Promise<void>;
   /** Returns `null` when the check is not configured. */
   checkClamav: (() => Promise<void>) | null;
-  /** Document-store mount (sentinel file); `null` when not configured. */
+  /** Active document store; when supplied its `healthy()` runs automatically. */
+  documentStore?: DocumentStore | null;
+  /** Explicit override for the documents check; `null` when not configured. */
   checkDocuments?: (() => Promise<void>) | null;
   version?: string;
   now?: () => Date;
@@ -31,6 +37,21 @@ export type HealthDependencies = {
 };
 
 export const DEFAULT_TIMEOUT_MS = 3_000;
+
+/**
+ * Wraps a store's `healthy()` in the check contract. A remote SharePoint store
+ * checks token/site/drive inside that method; a failure is reported as a
+ * degraded documents check rather than leaking provider details.
+ */
+export function documentStoreHealthCheck(
+  store: DocumentStore,
+): () => Promise<void> {
+  return async () => {
+    if (!(await store.healthy())) {
+      throw new Error("The document store health check failed.");
+    }
+  };
+}
 
 export function withTimeout<T>(
   promise: Promise<T>,
@@ -79,11 +100,22 @@ export async function runHealthChecks(
   deps: HealthDependencies,
 ): Promise<{ httpStatus: 200 | 503; report: HealthReport }> {
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const [database, clamav, documents] = await Promise.all([
+  const storeCheck = deps.documentStore
+    ? documentStoreHealthCheck(deps.documentStore)
+    : null;
+  const [database, clamav, documentsResult] = await Promise.all([
     runCheck("database", deps.checkDatabase, timeoutMs, deps.onError),
     runCheck("clamav", deps.checkClamav, timeoutMs, deps.onError),
-    runCheck("documents", deps.checkDocuments ?? null, timeoutMs, deps.onError),
+    runCheck(
+      "documents",
+      deps.checkDocuments ?? storeCheck,
+      timeoutMs,
+      deps.onError,
+    ),
   ]);
+  const documents = deps.documentStore
+    ? { ...documentsResult, provider: deps.documentStore.provider }
+    : documentsResult;
 
   const status =
     database.status === "error"

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { correspondenceSchema } from "./correspondence";
-import { validateUploadFiles } from "./files";
+import { ALLOWED_FILE_EXTENSIONS, validateUploadFiles } from "./files";
+
+const uploadPolicy = {
+  maxFileSizeBytes: 20 * 1024 * 1024,
+  maxFilesPerLetter: 10,
+  maxTotalBytes: 25 * 1024 * 1024,
+  allowedExtensions: [...ALLOWED_FILE_EXTENSIONS],
+  futureDatePolicy: "warn" as const,
+};
 
 const validCorrespondence = {
   direction: "INCOMING",
@@ -108,27 +116,35 @@ describe("correspondence validation", () => {
 
 describe("upload file validation", () => {
   it("requires at least one file and ignores the empty browser placeholder", () => {
-    expect(validateUploadFiles([{ name: "", size: 0 }])).toMatch(
+    expect(validateUploadFiles([{ name: "", size: 0 }], uploadPolicy)).toMatch(
       /at least one/,
     );
   });
 
   it("accepts allowed files and rejects disallowed, empty, or oversized ones", () => {
-    expect(validateUploadFiles([{ name: "Letter.PDF", size: 1024 }])).toBe(
-      undefined,
-    );
-    expect(validateUploadFiles([{ name: "run.exe", size: 10 }])).toMatch(
-      /not an allowed/,
-    );
-    expect(validateUploadFiles([{ name: "a.pdf", size: 0 }])).toMatch(/empty/);
     expect(
-      validateUploadFiles([{ name: "a.pdf", size: 21 * 1024 * 1024 }]),
+      validateUploadFiles([{ name: "Letter.PDF", size: 1024 }], uploadPolicy),
+    ).toBe(undefined);
+    expect(
+      validateUploadFiles([{ name: "run.exe", size: 10 }], uploadPolicy),
+    ).toMatch(/not an allowed/);
+    expect(
+      validateUploadFiles([{ name: "a.pdf", size: 0 }], uploadPolicy),
+    ).toMatch(/empty/);
+    expect(
+      validateUploadFiles(
+        [{ name: "a.pdf", size: 21 * 1024 * 1024 }],
+        uploadPolicy,
+      ),
     ).toMatch(/larger than/);
     expect(
-      validateUploadFiles([
-        { name: "a.pdf", size: 15 * 1024 * 1024 },
-        { name: "b.pdf", size: 15 * 1024 * 1024 },
-      ]),
+      validateUploadFiles(
+        [
+          { name: "a.pdf", size: 15 * 1024 * 1024 },
+          { name: "b.pdf", size: 15 * 1024 * 1024 },
+        ],
+        uploadPolicy,
+      ),
     ).toMatch(/together/);
   });
 });

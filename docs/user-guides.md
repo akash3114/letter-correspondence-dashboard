@@ -22,7 +22,7 @@ assigned entity / project / claim-type scope.
 - **Primary board:** exactly four financial KPI cards across the full content
   width: **Total claimed** (the claimed amount), **Approved claim** (the
   approved amount), **Received amount** (the settled amount), and **Balance
-  claim** (approved minus received, never shown below zero). Below them, one
+  claim** (current claimed minus received, shown exactly even if negative). Below them, one
   combined panel ranks entities (SPV) beside a claim-type donut and compact
   legend, and a project panel ranks projects with approved and closed counts.
   The ageing comparison sits last as a full-width compact row list. Each view
@@ -31,7 +31,7 @@ assigned entity / project / claim-type scope.
 - **Project-wise claims:** projects are ranked by combined approved and closed
   activity in a compact list. Teal marks claims with a recorded approved
   amount and amber marks claims in a closed-status category (a closed claim may
-  also be approved). The first six projects are shown; **Show all** reveals the
+  also be approved). The first seven projects are shown; **Show all** reveals the
   rest. Every project row links to the register filtered to that project, and
   the full list remains in the screen-reader table.
 - **Filters:** use the **Filters** button beside the dashboard title to open a
@@ -48,9 +48,17 @@ assigned entity / project / claim-type scope.
 ## SUPER_ADMIN
 
 - **Claims dashboard / register:** portfolio-wide KPIs and the full claims
-  register. Dashboard filters change the charts on that page only; register
-  tiles and links always open an unfiltered register. Export the register view
-  as an `.xlsx`/CSV file; every export is audited.
+  register. Dashboard filters change the charts on that page; a tile or chart
+  link translates the active dashboard filters into the canonical register
+  contract. KPI links expose claimed, approved, received and balance columns so
+  the clicked-through rows reconcile with the tile; export carries the same
+  rows and measures. Export the register view
+  as an `.xlsx`/CSV file; every export is audited. A single export contains at
+  most 500,000 rows; when more claims match, the register shows an explicit
+  warning and the file and response are marked truncated. Never treat a marked
+  export as complete. Financial year means 1 April to 31 March of the latest
+  document date, falling back to the claim's created date when it has no
+  document.
 - **Claims:** open any matter in scope, including matters owned by others, and
   use "Preview effective access" in Users & access to check what another role
   can see/do before granting it.
@@ -123,6 +131,16 @@ assigned entity / project / claim-type scope.
   (`/claims/[id]/letters/new`), choosing incoming/outgoing direction, reference,
   dates, from/to parties, subject, stated amount and any earlier documents in the
   same matter that it refers to.
+- **Upload limits:** each document allows at most 10 files. The per-file ceiling
+  is set by the administrator (50 MiB by default, exactly 50 MiB accepted) and
+  the files for one document may total 10x that ceiling (500 MiB by default,
+  exactly 500 MiB accepted). Allowed types are PDF, DOC/DOCX, XLS/XLSX,
+  JPG/JPEG, PNG, MSG and EML. Files are scanned before they are accepted and
+  only clean files can be downloaded.
+- **Future dates:** the document date and received/sent date follow the future
+  date policy. Under **warn**, a future value is saved and recorded in the
+  audit metadata; under **block**, it is rejected with a field error. The claim
+  due date is a scheduling field and is not subject to this policy.
 - **Claims register:** filter and sort your own matters, save filters in the URL,
   and check the latest document reference and attachment count.
 - **Amounts and status:** update claimed amounts with a **mandatory reason**

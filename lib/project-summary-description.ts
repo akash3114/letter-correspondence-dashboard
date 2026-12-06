@@ -1,5 +1,5 @@
 import type { ProjectSummaryItem } from "@/lib/analytics";
-import { formatRupeesAsCrore, nonNegativeBalance } from "@/lib/money";
+import { formatRupeesAsCrore } from "@/lib/money";
 
 export type ProjectSummaryTotals = {
   projects: number;
@@ -14,9 +14,9 @@ export type ProjectSummaryTotals = {
 /**
  * Aggregate the already-filtered project rows with BigInt arithmetic.
  *
- * `balance` sums each project's clamped balance, so it agrees with the table
- * and can never present a negative receivable. Every rupee value stays exact
- * even when it exceeds Number.MAX_SAFE_INTEGER.
+ * `balance` sums each project's exact outstanding balance, so it agrees with
+ * the table. Every rupee value stays exact even when it exceeds
+ * Number.MAX_SAFE_INTEGER or is negative.
  */
 export function buildProjectSummaryTotals(
   items: readonly ProjectSummaryItem[],
@@ -29,7 +29,7 @@ export function buildProjectSummaryTotals(
       approved: totals.approved + BigInt(item.approved),
       rejected: totals.rejected + BigInt(item.rejected),
       received: totals.received + BigInt(item.received),
-      balance: totals.balance + nonNegativeBalance(item.balance, 0n),
+      balance: totals.balance + BigInt(item.balance),
     }),
     {
       projects: 0,
@@ -61,6 +61,6 @@ export function formatProjectSummaryDescription(
     `${formatRupeesAsCrore(totals.rejected)} is rejected. ` +
     `Received amounts total ${formatRupeesAsCrore(totals.received)}; ` +
     `the outstanding balance is ${formatRupeesAsCrore(totals.balance)}, ` +
-    `calculated per project as approved less received and never below zero.`
+    `calculated per project as approved less received.`
   );
 }

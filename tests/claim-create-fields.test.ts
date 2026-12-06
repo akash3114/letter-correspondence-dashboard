@@ -78,6 +78,17 @@ describe("claim creation amount fields", () => {
     expect(form).toContain("Balance claimed");
     expect(form).not.toMatch(/name="balance[a-zA-Z]*"/);
   });
+
+  it("derives the balance preview through the shared unclamped helper", () => {
+    const form = read("components/matters/new-matter-form.tsx");
+
+    expect(form).toContain('import { balanceClaimed } from "@/lib/financials"');
+    expect(form).toContain("balanceClaimed(claimed, received)");
+    expect(form).toContain("formatRupeesAsCroreInput(balance)");
+    expect(form).toContain("invalid: balance < BigInt(0)");
+    expect(form).not.toMatch(/value:\s*"0"/);
+    expect(form).not.toContain("if (balance < BigInt(0))");
+  });
 });
 
 describe("correspondence summary requirement", () => {
@@ -128,5 +139,44 @@ describe("claim creation persistence mapping", () => {
     expect(actions).toMatch(/initialClaimedAmount:[\s\S]*claimed/);
     expect(actions).toMatch(/approvedAmount:[\s\S]*approved/);
     expect(actions).toMatch(/settledAmount:[\s\S]*received/);
+  });
+
+  it("posts the optional priority, owner, HO handler and due date fields", () => {
+    const form = read("components/matters/new-matter-form.tsx");
+
+    expect(form).toContain("MATTER_PRIORITIES");
+    expect(form).toContain('name="priority"');
+    expect(form).toContain("options={options.owners}");
+    expect(form).toContain('name="ownerUserId"');
+    expect(form).toContain("options={options.hoHandlers}");
+    expect(form).toContain('name="hoHandlerUserId"');
+    expect(form).toContain('name="dueDate"');
+    expect(form).toContain('type="date"');
+  });
+
+  it("keeps and persists all four optional assignment fields", () => {
+    const actions = read("app/(workspace)/claims/actions.ts");
+
+    expect(actions).toContain("resolveMatterAssignments");
+    for (const field of [
+      "priority",
+      "ownerUserId",
+      "hoHandlerUserId",
+      "dueDate",
+    ]) {
+      expect(actions).toContain(`"${field}"`);
+    }
+    expect(actions).toMatch(/priority:\s*assignments\.priority/);
+    expect(actions).toMatch(/ownerUserId:\s*assignments\.ownerUserId/);
+    expect(actions).toMatch(/hoHandlerUserId:\s*assignments\.hoHandlerUserId/);
+    expect(actions).toMatch(/dueDate:\s*assignments\.dueDate/);
+  });
+
+  it("selects and renders the matter priority in the summary", () => {
+    const matters = read("lib/matters.ts");
+    const detail = read("app/(workspace)/claims/[id]/page.tsx");
+
+    expect(matters).toMatch(/getMatterDetail[\s\S]*?priority: true/);
+    expect(detail).toMatch(/\["Priority", matter\.priority \?\? "—"\]/);
   });
 });

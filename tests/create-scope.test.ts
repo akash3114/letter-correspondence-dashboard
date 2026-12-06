@@ -13,6 +13,8 @@ const ID = {
   status: "77777777-7777-4777-8777-777777777777",
   matter: "11111111-1111-4111-8111-111111111111",
   correspondence: "88888888-8888-4888-8888-888888888888",
+  owner: "99999999-9999-4999-8999-999999999999",
+  hoHandler: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 };
 
 const mocks = vi.hoisted(() => ({
@@ -25,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   logAudit: vi.fn(),
   redirect: vi.fn(),
   revalidatePath: vi.fn(),
+  resolveMatterAssignments: vi.fn(),
   saveUpload: vi.fn(),
   discardUpload: vi.fn(),
   matterFindMany: vi.fn(),
@@ -38,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   correspondenceFindFirstOrThrow: vi.fn(),
   documentCreate: vi.fn(),
   transaction: vi.fn(),
+  settingFindMany: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireUser: mocks.requireUser }));
@@ -49,6 +53,9 @@ vi.mock("@/lib/authz", () => ({
   claimTypeScopeWhere: mocks.claimTypeScopeWhere,
 }));
 vi.mock("@/lib/audit", () => ({ logAudit: mocks.logAudit }));
+vi.mock("@/lib/matter-assignments", () => ({
+  resolveMatterAssignments: mocks.resolveMatterAssignments,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
@@ -77,6 +84,7 @@ vi.mock("@/lib/db", () => ({
       findFirstOrThrow: mocks.correspondenceFindFirstOrThrow,
     },
     document: { create: mocks.documentCreate, findFirst: vi.fn() },
+    setting: { findMany: mocks.settingFindMany },
     $transaction: (
       fn: (tx: Record<string, unknown>) => Promise<unknown>,
       options: unknown,
@@ -168,6 +176,7 @@ function validCreateForm(
 describe("createClaimWithLetters project scope", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
+    mocks.settingFindMany.mockResolvedValue([]);
     const authz =
       await vi.importActual<typeof import("@/lib/authz")>("@/lib/authz");
     mocks.can.mockImplementation(authz.can);
@@ -212,6 +221,13 @@ describe("createClaimWithLetters project scope", () => {
     );
     mocks.statusFindFirst.mockResolvedValue({ id: ID.status });
     mocks.documentTypeFindMany.mockResolvedValue([{ id: ID.letterType }]);
+    mocks.resolveMatterAssignments.mockResolvedValue({
+      ok: true,
+      priority: null,
+      ownerUserId: null,
+      hoHandlerUserId: null,
+      dueDate: null,
+    });
     mocks.matterFindMany.mockResolvedValue([]);
     mocks.matterCreate.mockResolvedValue({ id: ID.matter });
     mocks.correspondenceCreate.mockResolvedValue({ id: ID.correspondence });
@@ -340,6 +356,66 @@ describe("createClaimWithLetters project scope", () => {
       select: expect.anything(),
     });
     expect(result.fieldErrors?.projectId).toMatch(/active project/i);
+    expect(mocks.matterCreate).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("persists the validated priority, owner, HO handler and due date", async () => {
+    const dueDate = new Date("2026-02-01T00:00:00.000Z");
+    mocks.resolveMatterAssignments.mockResolvedValue({
+      ok: true,
+      priority: "High",
+      ownerUserId: ID.owner,
+      hoHandlerUserId: ID.hoHandler,
+      dueDate,
+    });
+    const form = validCreateForm();
+    form.set("priority", "High");
+    form.set("ownerUserId", ID.owner);
+    form.set("hoHandlerUserId", ID.hoHandler);
+    form.set("dueDate", "2026-02-01");
+
+    const result = await createClaimWithLetters({}, form);
+
+    expect(result?.message ?? "").toBe("");
+    expect(mocks.resolveMatterAssignments).toHaveBeenCalledWith(
+      {
+        priority: "High",
+        ownerUserId: ID.owner,
+        hoHandlerUserId: ID.hoHandler,
+        dueDate: "2026-02-01",
+      },
+      {
+        entityId: "entity-a",
+        projectId: ID.projectA,
+        claimTypeId: ID.claimType,
+      },
+    );
+    expect(mocks.matterCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        priority: "High",
+        ownerUserId: ID.owner,
+        hoHandlerUserId: ID.hoHandler,
+        dueDate,
+      }),
+      select: { id: true },
+    });
+  });
+
+  it("rejects an ineligible HO handler from a direct post before any write", async () => {
+    mocks.resolveMatterAssignments.mockResolvedValue({
+      ok: false,
+      fieldErrors: {
+        hoHandlerUserId:
+          "Select an active Head Office handler who can verify this project.",
+      },
+    });
+    const form = validCreateForm();
+    form.set("hoHandlerUserId", ID.hoHandler);
+
+    const result = await createClaimWithLetters({}, form);
+
+    expect(result.fieldErrors?.hoHandlerUserId).toMatch(/verify/i);
     expect(mocks.matterCreate).not.toHaveBeenCalled();
     expect(mocks.transaction).not.toHaveBeenCalled();
   });

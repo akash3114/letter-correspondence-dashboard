@@ -1,4 +1,5 @@
 import { deflateRawSync } from "node:zlib";
+import type { ExportNotice } from "@/lib/export/limits";
 
 export type ExportColumn = { header: string; key: string };
 
@@ -262,16 +263,45 @@ export function buildXlsxWorkbook(sheets: readonly XlsxSheet[]): Uint8Array {
   return new Uint8Array(writeZip(entries));
 }
 
+/** A6-style worksheet that makes a truncated export impossible to miss. */
+function exportNoticeSheet(notice: ExportNotice): XlsxSheet {
+  const truncated = notice.truncated || notice.exportedRows < notice.totalRows;
+  return {
+    name: "Export notice",
+    columns: [
+      { header: "Export notice", key: "field" },
+      { header: "Value", key: "value" },
+    ],
+    rows: [
+      { field: "Status", value: "EXPORT TRUNCATED" },
+      { field: "Truncated", value: truncated ? "Yes" : "No" },
+      { field: "Exported rows", value: String(notice.exportedRows) },
+      { field: "Total matching rows", value: String(notice.totalRows) },
+      { field: "Row cap", value: String(notice.rowCap) },
+      { field: "Filters", value: notice.filters || "None" },
+    ],
+  };
+}
+
 /**
- * Single-sheet convenience wrapper used by the register export. Kept separate
- * so its existing call sites and sheet-name option stay unchanged.
+ * Register export workbook. The first sheet stays the data sheet; a truncated
+ * export appends a second "Export notice" sheet with the exact counts and
+ * filters, so no consumer can mistake a partial file for a complete one.
  */
 export function buildRegisterXlsx(
   rows: Array<Record<string, string>>,
   columns: Array<{ header: string; key: string }>,
-  options: { sheetName?: string } = {},
+  options: { sheetName?: string; notice?: ExportNotice } = {},
 ): Uint8Array {
-  return buildXlsxWorkbook([
+  const sheets: XlsxSheet[] = [
     { name: options.sheetName ?? "Register", rows, columns },
-  ]);
+  ];
+  if (
+    options.notice &&
+    (options.notice.truncated ||
+      options.notice.exportedRows < options.notice.totalRows)
+  ) {
+    sheets.push(exportNoticeSheet(options.notice));
+  }
+  return buildXlsxWorkbook(sheets);
 }

@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { z } from "zod";
+import { DEFAULT_ALLOWED_FILE_EXTENSIONS } from "@/lib/validation/files";
 import {
   parseSettingValue,
   SETTING_DEFINITIONS,
@@ -16,13 +17,13 @@ export type SystemSettings = {
   futureDatePolicy: "warn" | "block";
 };
 
-/** Defaults mirror the seed. This reader does not change enforcement paths. */
+/** Defaults mirror the seed; the runtime upload policy reads these values. */
 export const SYSTEM_SETTING_DEFAULTS: SystemSettings = {
   sessionIdleTimeoutSeconds: 1800,
   loginFailureThreshold: 5,
   loginLockoutSeconds: 900,
   maxFileSizeBytes: 50 * 1024 * 1024,
-  allowedFileExtensions: ["pdf", "docx", "xlsx", "jpg", "jpeg", "png"],
+  allowedFileExtensions: [...DEFAULT_ALLOWED_FILE_EXTENSIONS],
   futureDatePolicy: "warn",
 };
 

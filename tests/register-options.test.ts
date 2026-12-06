@@ -27,7 +27,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-import { getRegisterFilterOptions } from "@/lib/matters";
+import { emptyMatterFilters, getRegisterFilterOptions } from "@/lib/matters";
 import {
   changeRegisterControl,
   registerControlValues,
@@ -197,17 +197,12 @@ describe("getRegisterFilterOptions", () => {
 
 describe("register filter state", () => {
   const filters = {
-    number: "",
-    project: "project-1",
-    type: "type-1",
-    status: "status-1",
-    from: "party-nhai",
-    to: "party-spv",
-    q: "",
-    sort: "number" as const,
-    dir: "asc" as const,
-    page: 1,
-    pageSize: 10,
+    ...emptyMatterFilters(),
+    projectIds: ["project-1"],
+    claimTypeIds: ["type-1"],
+    statusIds: ["status-1"],
+    letterFrom: ["party-nhai"],
+    letterTo: ["party-spv"],
     columns: [],
   };
 

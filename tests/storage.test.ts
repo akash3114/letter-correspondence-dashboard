@@ -42,7 +42,9 @@ vi.mock("@/lib/audit", () => ({ logAudit: mocks.logAudit }));
 
 import { GET } from "@/app/api/documents/[id]/download/route";
 import { EICAR_TEST_STRING } from "@/lib/clamav";
+import { sharepointDocumentStore } from "@/lib/documents/sharepoint-store";
 import {
+  discardStoredUpload,
   discardUpload,
   isDocumentStoreAvailable,
   isUploadScanningAvailable,
@@ -51,7 +53,10 @@ import {
   type UploadMeta,
 } from "@/lib/storage";
 import { sanitizePathSegment } from "@/lib/storage-paths";
+import { buildUploadStoragePath } from "@/lib/uploads/staging";
+import { createUploadPolicy } from "@/lib/uploads/policy";
 import {
+  ALLOWED_FILE_EXTENSIONS,
   MAX_FILE_BYTES,
   detectMimeType,
   getFileExtension,
@@ -59,10 +64,12 @@ import {
 } from "@/lib/validation/files";
 
 const DOCUMENT_ID = "123e4567-e89b-42d3-a456-426614174000";
+const MATTER_ID = "123e4567-e89b-42d3-a456-426614174000";
 const META: UploadMeta = {
-  entityCode: "SPV",
+  entityCode: "NHIT-EASTERN",
   projectCode: "NH48",
   matterNumber: "NH48-2026-0007",
+  matterId: MATTER_ID,
   correspondenceId: "corr-1",
   documentId: "doc-1",
 };
@@ -71,6 +78,32 @@ const PDF_BYTES = Buffer.from(
   "latin1",
 );
 const OLE2 = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+const UPLOAD_POLICY = createUploadPolicy({
+  maxFileSizeBytes: MAX_FILE_BYTES,
+  allowedFileExtensions: [...ALLOWED_FILE_EXTENSIONS],
+  futureDatePolicy: "warn",
+});
+
+describe("upload storage path selection", () => {
+  it("derives the SharePoint path from entity, project and matter, not a client path", () => {
+    expect(buildUploadStoragePath(META, "letter.pdf", "SHAREPOINT")).toBe(
+      `NHIT-EASTERN/NH48/Claims/${MATTER_ID}/documents/doc-1_letter.pdf`,
+    );
+    expect(buildUploadStoragePath(META, "letter.pdf", "LOCAL")).toBe(
+      "NHIT-EASTERN/NH48/NH48-2026-0007/corr-1/doc-1_letter.pdf",
+    );
+  });
+
+  it("refuses an unsafe project value instead of falling back to a local path", () => {
+    expect(() =>
+      buildUploadStoragePath(
+        { ...META, projectCode: "NH/48" },
+        "letter.pdf",
+        "SHAREPOINT",
+      ),
+    ).toThrow(/project/i);
+  });
+});
 
 function pdfFile(name = "letter.pdf", bytes = PDF_BYTES): File {
   return new File([bytes], name, { type: "application/pdf" });
@@ -89,17 +122,26 @@ function fakeZip(entry: string): Buffer {
 let root: string;
 let documentsRoot: string;
 let stagingRoot: string;
+let quarantineRoot: string;
+
+function storedFilePath(storagePath: string): string {
+  return storagePath.startsWith(".quarantine/")
+    ? path.join(quarantineRoot, storagePath.slice(".quarantine/".length))
+    : path.join(documentsRoot, storagePath);
+}
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), "letters-storage-"));
   documentsRoot = path.join(root, "documents");
   stagingRoot = path.join(root, "staging");
+  quarantineRoot = path.join(root, "quarantine");
   await mkdir(documentsRoot, { recursive: true });
   await mkdir(stagingRoot, { recursive: true });
   await writeFile(path.join(documentsRoot, ".healthcheck"), "");
 
   vi.stubEnv("DOCUMENTS_ROOT", documentsRoot);
   vi.stubEnv("STAGING_ROOT", stagingRoot);
+  vi.stubEnv("QUARANTINE_ROOT", quarantineRoot);
   vi.stubEnv("CLAMAV_HOST", "");
   vi.clearAllMocks();
   mocks.getCurrentUser.mockResolvedValue({
@@ -126,11 +168,15 @@ describe("path sanitization", () => {
   });
 
   it("keeps uploads inside the documents root even with hostile metadata", async () => {
-    const saved = await saveUpload(pdfFile(), {
-      ...META,
-      entityCode: "../../escape",
-      projectCode: "proj/../other",
-    });
+    const saved = await saveUpload(
+      pdfFile(),
+      {
+        ...META,
+        entityCode: "../../escape",
+        projectCode: "proj/../other",
+      },
+      UPLOAD_POLICY,
+    );
 
     expect(saved.storagePath).not.toContain("..");
     expect(existsSync(path.join(documentsRoot, saved.storagePath))).toBe(true);
@@ -147,24 +193,35 @@ describe("path sanitization", () => {
 describe("file validation", () => {
   it("validates the extension allowlist and list limits", () => {
     expect(getFileExtension("Letter.PDF")).toBe(".pdf");
-    expect(validateUploadFiles([{ name: "a.pdf", size: 10 }])).toBeUndefined();
-    expect(validateUploadFiles([{ name: "a.exe", size: 10 }])).toMatch(
-      /not an allowed file type/,
-    );
     expect(
-      validateUploadFiles([{ name: "a.pdf", size: MAX_FILE_BYTES + 1 }]),
+      validateUploadFiles([{ name: "a.pdf", size: 10 }], UPLOAD_POLICY),
+    ).toBeUndefined();
+    expect(
+      validateUploadFiles([{ name: "a.exe", size: 10 }], UPLOAD_POLICY),
+    ).toMatch(/not an allowed file type/);
+    expect(
+      validateUploadFiles(
+        [{ name: "a.pdf", size: MAX_FILE_BYTES + 1 }],
+        UPLOAD_POLICY,
+      ),
     ).toMatch(/larger than/);
   });
 
   it("matches magic bytes to the extension", () => {
-    expect(detectMimeType("a.pdf", PDF_BYTES, Buffer.alloc(0))).toBe(
-      "application/pdf",
-    );
+    expect(
+      detectMimeType(
+        "a.pdf",
+        PDF_BYTES,
+        Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
+      ),
+    ).toBe("application/pdf");
     expect(
       detectMimeType(
         "a.png",
         Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
         Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
       ),
     ).toBe("image/png");
     expect(
@@ -172,57 +229,90 @@ describe("file validation", () => {
         "a.jpeg",
         Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
         Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
       ),
     ).toBe("image/jpeg");
     expect(
-      detectMimeType("a.docx", fakeZip("word/document.xml"), Buffer.alloc(0)),
+      detectMimeType(
+        "a.docx",
+        fakeZip("word/document.xml"),
+        Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
+      ),
     ).toMatch(/wordprocessingml/);
     expect(
-      detectMimeType("a.xlsx", fakeZip("xl/workbook.xml"), Buffer.alloc(0)),
+      detectMimeType(
+        "a.xlsx",
+        fakeZip("xl/workbook.xml"),
+        Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
+      ),
     ).toMatch(/spreadsheetml/);
-    expect(detectMimeType("a.doc", OLE2, Buffer.alloc(0))).toBe(
-      "application/msword",
-    );
-    expect(detectMimeType("a.xls", OLE2, Buffer.alloc(0))).toBe(
-      "application/vnd.ms-excel",
-    );
-    expect(detectMimeType("a.msg", OLE2, Buffer.alloc(0))).toBe(
-      "application/vnd.ms-outlook",
-    );
+    expect(
+      detectMimeType("a.doc", OLE2, Buffer.alloc(0), ALLOWED_FILE_EXTENSIONS),
+    ).toBe("application/msword");
+    expect(
+      detectMimeType("a.xls", OLE2, Buffer.alloc(0), ALLOWED_FILE_EXTENSIONS),
+    ).toBe("application/vnd.ms-excel");
+    expect(
+      detectMimeType("a.msg", OLE2, Buffer.alloc(0), ALLOWED_FILE_EXTENSIONS),
+    ).toBe("application/vnd.ms-outlook");
     expect(
       detectMimeType(
         "a.eml",
         Buffer.from("From: a@example.com\r\nSubject: Hi\r\n\r\nBody"),
         Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
       ),
     ).toBe("message/rfc822");
   });
 
   it("rejects mismatched or missing magic bytes", () => {
     expect(() =>
-      detectMimeType("a.pdf", Buffer.from("hello"), Buffer.alloc(0)),
+      detectMimeType(
+        "a.pdf",
+        Buffer.from("hello"),
+        Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
+      ),
     ).toThrow(/does not match/i);
     expect(() =>
-      detectMimeType("a.docx", fakeZip("word/notes.xml"), Buffer.alloc(0)),
+      detectMimeType(
+        "a.docx",
+        fakeZip("word/notes.xml"),
+        Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
+      ),
     ).toThrow(/does not match/i);
-    expect(() => detectMimeType("a.png", PDF_BYTES, Buffer.alloc(0))).toThrow(
-      /does not match/i,
-    );
-    expect(() => detectMimeType("a.txt", PDF_BYTES, Buffer.alloc(0))).toThrow(
-      /not an allowed/i,
-    );
+    expect(() =>
+      detectMimeType(
+        "a.png",
+        PDF_BYTES,
+        Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
+      ),
+    ).toThrow(/does not match/i);
+    expect(() =>
+      detectMimeType(
+        "a.txt",
+        PDF_BYTES,
+        Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
+      ),
+    ).toThrow(/not an allowed/i);
     expect(() =>
       detectMimeType(
         "a.eml",
         Buffer.concat([OLE2, Buffer.from("From: x")]),
         Buffer.alloc(0),
+        ALLOWED_FILE_EXTENSIONS,
       ),
     ).toThrow(/does not match/i);
   });
 
   it("rejects a disallowed extension before reading the upload body", async () => {
     await expect(
-      saveUpload(new File([PDF_BYTES], "script.exe"), META),
+      saveUpload(new File([PDF_BYTES], "script.exe"), META, UPLOAD_POLICY),
     ).rejects.toThrow(/not an allowed file type/);
   });
 
@@ -241,17 +331,21 @@ describe("file validation", () => {
         }),
     } as unknown as File;
 
-    await expect(saveUpload(oversized, META)).rejects.toThrow(/larger than/);
+    await expect(saveUpload(oversized, META, UPLOAD_POLICY)).rejects.toThrow(
+      /larger than/,
+    );
     expect(await readdir(stagingRoot)).toEqual([]);
   });
 });
 
 describe("saveUpload pipeline", () => {
   it("stages, scans and atomically stores a clean file", async () => {
-    const saved = await saveUpload(pdfFile(), META);
+    const saved = await saveUpload(pdfFile(), META, UPLOAD_POLICY);
 
     expect(saved).toMatchObject({
-      storagePath: "SPV/NH48/NH48-2026-0007/corr-1/doc-1_letter.pdf",
+      storagePath: "NHIT-EASTERN/NH48/NH48-2026-0007/corr-1/doc-1_letter.pdf",
+      storageProvider: "LOCAL",
+      storageKey: "NHIT-EASTERN/NH48/NH48-2026-0007/corr-1/doc-1_letter.pdf",
       originalName: "letter.pdf",
       sizeBytes: BigInt(PDF_BYTES.length),
       mimeType: "application/pdf",
@@ -259,7 +353,7 @@ describe("saveUpload pipeline", () => {
       scanStatus: "CLEAN",
       scanMode: "local-signature",
     });
-    expect(await readFile(path.join(documentsRoot, saved.storagePath))).toEqual(
+    expect(await readFile(storedFilePath(saved.storagePath))).toEqual(
       PDF_BYTES,
     );
     expect(await readdir(stagingRoot)).toEqual([]);
@@ -270,23 +364,28 @@ describe("saveUpload pipeline", () => {
       PDF_BYTES,
       Buffer.from(EICAR_TEST_STRING, "latin1"),
     ]);
-    const saved = await saveUpload(pdfFile("virus.pdf", infected), META);
+    const saved = await saveUpload(
+      pdfFile("virus.pdf", infected),
+      META,
+      UPLOAD_POLICY,
+    );
 
     expect(saved.scanStatus).toBe("INFECTED");
+    expect(saved.storageProvider).toBe("LOCAL");
+    expect(saved.storageKey).toBeUndefined();
     expect(saved.storagePath).toMatch(/^\.quarantine\//);
-    expect(await readFile(path.join(documentsRoot, saved.storagePath))).toEqual(
-      infected,
-    );
-    expect(existsSync(path.join(documentsRoot, "SPV"))).toBe(false);
+    expect(await readFile(storedFilePath(saved.storagePath))).toEqual(infected);
+    expect(existsSync(path.join(documentsRoot, "NHIT-EASTERN"))).toBe(false);
+    expect(existsSync(path.join(documentsRoot, ".quarantine"))).toBe(false);
     expect(await readdir(stagingRoot)).toEqual([]);
   });
 
   it("never overwrites an existing document (FR-037)", async () => {
-    const first = await saveUpload(pdfFile(), META);
+    const first = await saveUpload(pdfFile(), META, UPLOAD_POLICY);
     const replacement = Buffer.from("%PDF-1.7\nreplacement\n%%EOF\n", "latin1");
 
     await expect(
-      saveUpload(pdfFile("letter.pdf", replacement), META),
+      saveUpload(pdfFile("letter.pdf", replacement), META, UPLOAD_POLICY),
     ).rejects.toThrow(/already exists|EEXIST/i);
     expect(await readFile(path.join(documentsRoot, first.storagePath))).toEqual(
       PDF_BYTES,
@@ -294,10 +393,39 @@ describe("saveUpload pipeline", () => {
   });
 
   it("discards stored files safely", async () => {
-    const saved = await saveUpload(pdfFile(), META);
+    const saved = await saveUpload(pdfFile(), META, UPLOAD_POLICY);
     await discardUpload(saved.storagePath);
 
     expect(existsSync(path.join(documentsRoot, saved.storagePath))).toBe(false);
+  });
+
+  it("rolls back a SharePoint upload by item id, never by a path", async () => {
+    const remove = vi
+      .spyOn(sharepointDocumentStore, "remove")
+      .mockResolvedValue(undefined);
+    try {
+      await discardStoredUpload({
+        storagePath: "NHIT-EASTERN/NH48/Claims/matter-1/documents/letter.pdf",
+        storageProvider: "SHAREPOINT",
+        storageKey: "item-1",
+      });
+      expect(remove).toHaveBeenCalledWith("item-1");
+    } finally {
+      remove.mockRestore();
+    }
+  });
+
+  it("removes staging and final artifacts when content validation fails", async () => {
+    await expect(
+      saveUpload(
+        pdfFile("fake.pdf", Buffer.from("this is not a pdf", "latin1")),
+        META,
+        UPLOAD_POLICY,
+      ),
+    ).rejects.toThrow(/does not match/i);
+
+    expect(await readdir(stagingRoot)).toEqual([]);
+    expect(existsSync(path.join(documentsRoot, "NHIT-EASTERN"))).toBe(false);
   });
 });
 
@@ -308,14 +436,35 @@ describe("availability and streaming", () => {
 
     await rm(path.join(documentsRoot, ".healthcheck"));
     expect(isDocumentStoreAvailable()).toBe(false);
-    await expect(saveUpload(pdfFile(), META)).rejects.toThrow(
+    await expect(saveUpload(pdfFile(), META, UPLOAD_POLICY)).rejects.toThrow(
       /temporarily unavailable/i,
     );
   });
 
+  it("fails closed in production when CLAMAV_HOST is absent", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("CLAMAV_HOST", "");
+
+    expect(isUploadScanningAvailable()).toBe(false);
+    await expect(saveUpload(pdfFile(), META, UPLOAD_POLICY)).rejects.toThrow(
+      /scanning is unavailable|malware scanning/i,
+    );
+  });
+
+  it("does not require a local documents root when SharePoint is selected", () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("CLAMAV_HOST", "");
+    vi.stubEnv("DOCUMENTS_ROOT", path.join(root, "missing-documents"));
+    vi.stubEnv("GRAPH_SITE_ID", "configured-site");
+
+    expect(isUploadScanningAvailable()).toBe(true);
+  });
+
   it("streams only documents inside the root", async () => {
-    const saved = await saveUpload(pdfFile(), META);
+    const saved = await saveUpload(pdfFile(), META, UPLOAD_POLICY);
     mocks.findUnique.mockResolvedValue({
+      storageProvider: "LOCAL",
+      storageKey: saved.storageKey,
       storagePath: saved.storagePath,
       originalName: "letter.pdf",
       mimeType: "application/pdf",
@@ -338,6 +487,8 @@ describe("availability and streaming", () => {
     expect(Buffer.concat(chunks)).toEqual(PDF_BYTES);
 
     mocks.findUnique.mockResolvedValue({
+      storageProvider: "LOCAL",
+      storageKey: null,
       storagePath: "../secret.txt",
       originalName: "secret.txt",
       mimeType: "text/plain",
@@ -350,8 +501,11 @@ describe("availability and streaming", () => {
         Buffer.concat([PDF_BYTES, Buffer.from(EICAR_TEST_STRING)]),
       ),
       META,
+      UPLOAD_POLICY,
     );
     mocks.findUnique.mockResolvedValue({
+      storageProvider: "LOCAL",
+      storageKey: infected.storageKey,
       storagePath: infected.storagePath,
       originalName: "virus.pdf",
       mimeType: "application/pdf",
@@ -386,9 +540,11 @@ describe("download route", () => {
   });
 
   it("streams a clean file with download headers and an audit event", async () => {
-    const saved = await saveUpload(pdfFile(), META);
+    const saved = await saveUpload(pdfFile(), META, UPLOAD_POLICY);
     mocks.findFirst.mockResolvedValue(cleanRecord());
     mocks.findUnique.mockResolvedValue({
+      storageProvider: "LOCAL",
+      storageKey: saved.storageKey,
       storagePath: saved.storagePath,
       originalName: "letter.pdf",
       mimeType: "application/pdf",

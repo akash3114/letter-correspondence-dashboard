@@ -4,12 +4,16 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/auth";
 import { canViewDashboard, scopeWhere } from "@/lib/authz";
 import {
-  dashboardFilterWhere,
   EMPTY_DASHBOARD_FILTERS,
   hasActiveDashboardFilters,
   type DashboardFilters,
 } from "@/lib/dashboard-filters";
-import { nonNegativeBalance } from "@/lib/money";
+import {
+  dashboardFiltersToMatterFilters,
+  matterFilterWhere,
+} from "@/lib/matter-filters";
+import { financialYearForMatter } from "@/lib/financial-year";
+import { outstandingAmount } from "@/lib/financials";
 
 async function getDb() {
   const { db } = await import("@/lib/db");
@@ -95,7 +99,15 @@ function matterWhere(
 ): Prisma.MatterWhereInput {
   const scope = scopeWhere(user, "view");
   if (!hasActiveDashboardFilters(filters)) return scope;
-  return { AND: [scope, dashboardFilterWhere(filters)] };
+  return {
+    AND: [
+      scope,
+      matterFilterWhere(dashboardFiltersToMatterFilters(filters), {
+        // Dashboard values are ids, not display names.
+        strictIds: true,
+      }),
+    ],
+  };
 }
 
 /** First bucket whose inclusive [minDays, maxDays] range contains `days`. */
@@ -147,39 +159,6 @@ export function agedOpenMatters(
     amount += BigInt(bucket.amount);
   }
   return { count, amount };
-}
-
-/** Indian financial year (April–March), e.g. 2027-01-31 -> "FY2026-27". */
-export function financialYearForDate(date: Date | string | number): string {
-  const value = date instanceof Date ? date : new Date(date);
-  if (Number.isNaN(value.getTime())) {
-    throw new RangeError(
-      "A valid date is required for financial year bucketing.",
-    );
-  }
-  const startYear =
-    value.getUTCMonth() >= 3
-      ? value.getUTCFullYear()
-      : value.getUTCFullYear() - 1;
-  return `FY${startYear}-${String(startYear + 1).slice(-2)}`;
-}
-
-/** Inclusive UTC date bounds for an "FY2026-27" style label. */
-export function financialYearDateRange(label: string): {
-  from: string;
-  to: string;
-} {
-  const match = /^FY(\d{4})-(\d{2})$/.exec(label);
-  if (!match) throw new RangeError("Invalid financial year label.");
-  const startYear = Number(match[1]);
-  const endYear = 2000 + Number(match[2]);
-  if (endYear !== startYear + 1) {
-    throw new RangeError("Invalid financial year label.");
-  }
-  return {
-    from: new Date(Date.UTC(startYear, 3, 1)).toISOString().slice(0, 10),
-    to: new Date(Date.UTC(endYear, 2, 31)).toISOString().slice(0, 10),
-  };
 }
 
 function decimal(value: bigint | null | undefined): string {
@@ -287,7 +266,7 @@ export async function getDashboardSummary(
       approvedAmount: decimal(sums.approvedAmount),
       rejectedAmount: decimal(sums.rejectedAmount),
       settledAmount: decimal(sums.settledAmount),
-      outstandingAmount: (approved - settled).toString(),
+      outstandingAmount: outstandingAmount(approved, settled).toString(),
     },
   };
 }
@@ -527,8 +506,8 @@ export async function getFinancialYearBuckets(
   const rows = await db.matter.findMany({
     where,
     select: {
-      ageingStartDate: true,
       createdAt: true,
+      latestCorrespondence: { select: { letterDate: true } },
       currentClaimedAmount: true,
       approvedAmount: true,
       settledAmount: true,
@@ -540,7 +519,10 @@ export async function getFinancialYearBuckets(
     { count: number; amount: bigint; outstanding: bigint }
   >();
   for (const row of rows) {
-    const label = financialYearForDate(row.ageingStartDate ?? row.createdAt);
+    const label = financialYearForMatter({
+      latestLetterDate: row.latestCorrespondence?.letterDate,
+      createdAt: row.createdAt,
+    });
     const entry = grouped.get(label) ?? {
       count: 0,
       amount: 0n,
@@ -548,7 +530,10 @@ export async function getFinancialYearBuckets(
     };
     entry.count += 1;
     entry.amount += row.currentClaimedAmount ?? 0n;
-    entry.outstanding += (row.approvedAmount ?? 0n) - (row.settledAmount ?? 0n);
+    entry.outstanding += outstandingAmount(
+      row.approvedAmount ?? 0n,
+      row.settledAmount ?? 0n,
+    );
     grouped.set(label, entry);
   }
 
@@ -562,10 +547,8 @@ export async function getFinancialYearBuckets(
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/* Compatibility aliases for callers that used the earlier analytics API. */
+/* Compatibility alias for callers that used the earlier analytics API. */
 export const getAgeingBucket = ageingBucketForDays;
-export const financialYearLabel = (date: Date): string =>
-  financialYearForDate(date);
 
 type StatusCount = {
   id: string;
@@ -617,8 +600,7 @@ export type ProjectStatusItem = {
 };
 /**
  * Filtered financial roll-up for one project. `received` is the settled amount;
- * `balance` is approved less received and is clamped at zero so the summary
- * never presents a negative receivable.
+ * `balance` is the exact approved-less-received outstanding amount.
  */
 export type ProjectSummaryItem = {
   id: string;
@@ -819,7 +801,7 @@ export function buildProjectSummary(
         approved: total.approved.toString(),
         rejected: total.rejected.toString(),
         received: total.received.toString(),
-        balance: nonNegativeBalance(total.approved, total.received).toString(),
+        balance: outstandingAmount(total.approved, total.received).toString(),
       };
     })
     .sort((a, b) => b.claims - a.claims || a.label.localeCompare(b.label));
@@ -903,7 +885,7 @@ export function buildProjectClaims(
         approved: approved.toString(),
         rejected: (matter.rejectedAmount ?? 0n).toString(),
         received: received.toString(),
-        balance: nonNegativeBalance(approved, received).toString(),
+        balance: outstandingAmount(approved, received).toString(),
       };
     })
     .sort(
@@ -1018,6 +1000,7 @@ export async function getDashboardData(
         approvedAmount: true,
         rejectedAmount: true,
         settledAmount: true,
+        latestCorrespondence: { select: { letterDate: true } },
       },
     }),
     db.matter.groupBy({
@@ -1167,7 +1150,7 @@ export async function getDashboardData(
   const approved = totals._sum?.approvedAmount ?? 0n;
   const rejected = totals._sum?.rejectedAmount ?? 0n;
   const settled = totals._sum?.settledAmount ?? 0n;
-  const outstanding = approved - settled;
+  const outstanding = outstandingAmount(approved, settled);
 
   const bucketTotals = new Map<string, { count: number; amount: bigint }>();
   for (const bucket of buckets) {
@@ -1318,7 +1301,10 @@ export async function getDashboardData(
   const createdByMonth = new Map<string, number>();
   const closedByMonth = new Map<string, number>();
   for (const matter of datedMatters) {
-    const fy = financialYearForDate(matter.createdAt);
+    const fy = financialYearForMatter({
+      latestLetterDate: matter.latestCorrespondence?.letterDate,
+      createdAt: matter.createdAt,
+    });
     const fyTotal = fyCounts.get(fy) ?? { count: 0, amount: 0n };
     fyTotal.count += 1;
     fyTotal.amount += matter.currentClaimedAmount ?? 0n;

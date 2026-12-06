@@ -11,6 +11,7 @@ import {
 } from "@/lib/matters";
 import { StatusBadge } from "@/components/matters/status-badge";
 import { ClickableRegisterRow } from "@/components/matters/register-row";
+import { balanceClaimed } from "@/lib/financials";
 import { formatDate } from "@/lib/format";
 import { formatRupeesAsCrore } from "@/lib/money";
 
@@ -180,7 +181,11 @@ function RegisterHeader({
 
 function cellClasses(key: RegisterColumnKey): string {
   const numeric =
-    key === "claimed" || key === "approved" || key === "statedAmount";
+    key === "claimed" ||
+    key === "approved" ||
+    key === "settled" ||
+    key === "balance" ||
+    key === "statedAmount";
   const compact = key === "number" || key === "project";
   return `px-3 py-2.5 text-slate-700 ${compact ? "whitespace-nowrap" : ""} ${numeric ? "text-right whitespace-nowrap tabular-nums" : ""}`;
 }
@@ -240,6 +245,15 @@ function renderCell(row: RegisterRow, key: RegisterColumnKey): React.ReactNode {
       return formatRupeesAsCrore(BigInt(row.claimedAmount));
     case "approved":
       return formatRupeesAsCrore(BigInt(row.approvedAmount));
+    case "settled":
+      return formatRupeesAsCrore(BigInt(row.settledAmount));
+    case "balance":
+      return formatRupeesAsCrore(
+        balanceClaimed(
+          BigInt(row.currentClaimedAmount),
+          BigInt(row.settledAmount),
+        ),
+      );
     case "status":
       return <StatusBadge category={row.statusCategory} name={row.status} />;
   }

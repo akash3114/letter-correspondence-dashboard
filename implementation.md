@@ -102,6 +102,69 @@ Implement the remaining scope in `PLAN.md` in independently verifiable phases. K
 
 **Exit criterion:** AC-04 through AC-07 and AC-05 document paths pass the agreed boundary and reconciliation tests.
 
+#### Phase 4 close-out status (Task 13, 2026-12-06)
+
+**Status:** Implemented in code and covered by unit and database tests. The
+Phase 4 migration, rollback and forward reapply were **Verified at runtime** on
+2026-12-06 against the repository's isolated loopback test database; no
+production database write, deployment or production migration was performed.
+Browser/UI acceptance remains pending. The live Microsoft Graph development
+path was also verified in Task 14; see the Task 14 evidence below and
+`docs/phase-4-report.md`.
+
+**Delivered evidence**
+
+- Matter create/persistence for priority, due date, owner and HO handler, plus
+  the per-matter correspondence filter (`lib/claims/create-claim.ts`,
+  `lib/correspondence-filters.ts`, `components/matters/correspondence-filters.tsx`).
+- Streaming `/api/uploads/claims` and `/api/uploads/claims/[id]/letters` routes
+  with Proxy exclusion, the runtime 50 MiB / 10-file / 500 MiB policy, the broad
+  allowlist and exact-boundary behaviour (`lib/uploads/*`, `lib/claims/upload.ts`,
+  `proxy.ts`).
+- Effective future-date policy for `letterDate` and `receivedSentDate` (warn +
+  `futureDateWarnings` audit metadata, or block); `dueDate` excluded
+  (`lib/validation/dates.ts`, `lib/claims/write.ts`).
+- SharePoint/Graph document storage with `Sites.Selected`-style site-scoped
+  write access, exact `<Entity.code>/<Project.code>/Claims/<Matter.id>/documents/<file>`
+  hierarchy, fail-closed partial configuration, local quarantine, resumable
+  dry-run/execute migration and hash-verified revert (`lib/documents/*`,
+  `scripts/graph-spike.ts`, `scripts/graph-smoke.ts`,
+  `scripts/migrate-documents-to-graph.ts`, `scripts/revert-documents-to-local.ts`).
+- Financial formulas and the migration invariant: `outstanding = approved - settled`,
+  `Balance claim = current - settled`, immutable initial claimed amount trigger,
+  preflights and reviewed rollback
+  (`lib/financials.ts`, `prisma/migrations/20261206090000_phase4_documents_financials`,
+  `docs/migrations/phase4-rollback.sql`; the DB trigger, backfill, rollback and
+  forward reapply are verified against the isolated test database).
+- Canonical dashboard/register/export filters, FY latest-letter/createdAt
+  fallback and explicit 500,000-row export truncation (`lib/dashboard-filters.ts`,
+  `lib/matter-filters.ts`, `lib/financial-year.ts`, `lib/export/limits.ts`,
+  `app/api/export/route.ts`).
+- Secret-manager-only Graph configuration, application code that never reads
+  `sharepoint_creds.md`, local-development-only smoke credential loading and
+  standalone artifact cleanup (`lib/documents/graph-config.ts`,
+  `scripts/clean-standalone-secrets.mjs`).
+- Full operator and user documentation, plus static
+  `tests/docs-phase4.test.ts`; see `docs/phase-4-report.md` for exact RED/GREEN
+  evidence, validation results and remaining risks.
+
+**Evidence commands:** `npx vitest run --project unit tests/docs-phase4.test.ts`
+PASS 15/15; `npm test` PASS 79 files/878 tests after Task 14; `npm run lint`
+PASS; `npm run typecheck` PASS; `npm run build` PASS with known dynamic-FS
+tracing warnings; `npm run graph:spike` and `npm run graph:smoke` PASS against
+the approved development drive. `npm run format:check` still fails only on 5
+pre-existing ignored `.superpowers/` scratch files; all Phase 4 files pass
+Prettier.
+
+**Not verified here:** `npm run test:db`, migration deploy, document migration
+and production rollout. No dependency, lockfile or production database write was
+performed by this close-out. Task 14 repaired the independent review's five
+code/config gaps (compose env/volumes, entrypoint migration switch, multi-suffix
+secret cleanup, generic credential ignores and the dead `graph-spike --smoke`
+branch) and recorded the live development Graph spike/smoke evidence in
+`docs/phase-4-report.md`. Production Graph rollout still needs external
+permission, backup, migration and DBA approvals.
+
 ### Phase 5 - Better Auth feasibility and design gates
 
 1. Gate 0: record user-directed adoption and approvals for decisions 6.13-6.17.

@@ -11,6 +11,8 @@ export type RankedProject = {
   approved: number;
   closed: number;
   href: string;
+  approvedHref: string;
+  closedHref: string;
 };
 
 const focusClasses =
@@ -90,12 +92,14 @@ export function ProjectHistogram({
             : item.label;
           return (
             <li className="min-w-0" key={item.id}>
-              <Link
-                aria-label={`Rank ${index + 1}: ${item.label}: ${item.approved} approved, ${item.closed} closed. Filter the register.`}
-                className={`${rowGrid} hover:bg-brand-soft/60 rounded-md px-1 py-1 transition ${focusClasses}`}
-                href={item.href}
+              <div
+                className={`${rowGrid} hover:bg-brand-soft/60 rounded-md px-1 py-1 transition`}
               >
-                <span className="min-w-0">
+                <Link
+                  aria-label={`Rank ${index + 1}: ${item.label}. Filter the register by project.`}
+                  className={`${focusClasses} min-w-0 rounded-sm`}
+                  href={item.href}
+                >
                   <span
                     className="text-ink block truncate text-[11px] leading-4 font-semibold"
                     title={item.label}
@@ -108,10 +112,17 @@ export function ProjectHistogram({
                   >
                     {name}
                   </span>
-                </span>
-                <span aria-hidden="true" className="min-w-0 space-y-1">
-                  <span className="flex items-center gap-1.5">
-                    <span className="flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-stone-100">
+                </Link>
+                <span className="min-w-0 space-y-1">
+                  <Link
+                    aria-label={`${item.label}: ${item.approved} approved. Filter the register by approved claims.`}
+                    className={`${focusClasses} flex items-center gap-1.5 rounded-sm`}
+                    href={item.approvedHref}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-stone-100"
+                    >
                       <span
                         className="bg-brand block h-full rounded-full"
                         style={{ width: percent(item.approved, max) }}
@@ -120,9 +131,16 @@ export function ProjectHistogram({
                     <span className="text-brand-strong w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums">
                       {item.approved.toLocaleString("en-IN")}
                     </span>
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-stone-100">
+                  </Link>
+                  <Link
+                    aria-label={`${item.label}: ${item.closed} closed. Filter the register by closed claims.`}
+                    className={`${focusClasses} flex items-center gap-1.5 rounded-sm`}
+                    href={item.closedHref}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-stone-100"
+                    >
                       <span
                         className="block h-full rounded-full bg-amber-500"
                         style={{ width: percent(item.closed, max) }}
@@ -131,9 +149,9 @@ export function ProjectHistogram({
                     <span className="w-8 shrink-0 text-right text-[10px] font-semibold text-amber-700 tabular-nums">
                       {item.closed.toLocaleString("en-IN")}
                     </span>
-                  </span>
+                  </Link>
                 </span>
-              </Link>
+              </div>
             </li>
           );
         })}

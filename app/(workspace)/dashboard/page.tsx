@@ -40,18 +40,17 @@ import {
   parseDashboardFilters,
   type DashboardFilters as DashboardFilterState,
 } from "@/lib/dashboard-filters";
-import { projectSummaryExportHref } from "@/lib/dashboard-view";
+import {
+  dashboardExportHref,
+  dashboardRegisterHref,
+  projectDrilldownLinks,
+  projectSummaryExportHref,
+} from "@/lib/dashboard-view";
 import { formatRupeesAsCrore } from "@/lib/money";
 
 type DashboardSearchParams = Record<string, string | string[] | undefined>;
 
 export const instant = false;
-
-/** Dashboard actions always open the canonical register without local filter state. */
-function registerHref(params: Record<string, string> = {}): string {
-  const query = new URLSearchParams(params).toString();
-  return query ? `/register?${query}` : "/register";
-}
 
 const focusClasses =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
@@ -105,7 +104,9 @@ async function DashboardContent({
   // an existing bookmark, the aged marker and the active-filter count agree.
   const ageDays = filters.ageDays;
   const options = buildFilterOptions(data);
-  const kpis = buildDashboardKpis(data.financials, registerHref);
+  const kpis = buildDashboardKpis(data.financials, (patch) =>
+    dashboardRegisterHref(filters, patch),
+  );
   const rankedProjects = data.distributions.projectStatus
     .filter((item) => item.approved > 0 || item.closed > 0)
     .sort(
@@ -113,7 +114,7 @@ async function DashboardContent({
         b.approved + b.closed - (a.approved + a.closed) ||
         a.code.localeCompare(b.code),
     )
-    .map((item) => ({ ...item, href: registerHref({ project: item.code }) }));
+    .map((item) => ({ ...item, ...projectDrilldownLinks(filters, item) }));
 
   return (
     <div className="min-w-0 space-y-3">
@@ -244,6 +245,7 @@ async function DashboardContent({
             panels={chartPanels({
               ageDays,
               data,
+              filters,
               rankedProjects,
             })}
           />
@@ -260,10 +262,12 @@ async function DashboardContent({
 function chartPanels({
   ageDays,
   data,
+  filters,
   rankedProjects,
 }: {
   ageDays: number;
   data: DashboardData;
+  filters: DashboardFilterState;
   rankedProjects: RankedProject[];
 }): AnalyticsPanelSpec[] {
   return [
@@ -272,7 +276,10 @@ function chartPanels({
       content: (
         <AnalyticsPanel
           action={
-            <Link className={panelLinkClasses} href={registerHref()}>
+            <Link
+              className={panelLinkClasses}
+              href={dashboardRegisterHref(filters, { openOnly: true })}
+            >
               Open claims
               <ArrowRight aria-hidden="true" size={13} />
             </Link>
@@ -306,7 +313,13 @@ function chartPanels({
         >
           <EntityClaimPanel
             claimTypes={data.distributions.claimType}
+            entityHrefFor={(item) =>
+              dashboardRegisterHref(filters, { entityIds: [item.id] })
+            }
             entities={data.distributions.entity}
+            claimTypeHrefFor={(item) =>
+              dashboardRegisterHref(filters, { claimTypeIds: [item.id] })
+            }
           />
         </AnalyticsPanel>
       ),
@@ -316,7 +329,10 @@ function chartPanels({
       content: (
         <AnalyticsPanel
           action={
-            <Link className={panelLinkClasses} href={registerHref()}>
+            <Link
+              className={panelLinkClasses}
+              href={dashboardRegisterHref(filters)}
+            >
               Register
               <ArrowRight aria-hidden="true" size={13} />
             </Link>
@@ -366,7 +382,10 @@ function chartPanels({
       content: (
         <AnalyticsPanel
           action={
-            <Link className={panelLinkClasses} href={registerHref()}>
+            <Link
+              className={panelLinkClasses}
+              href={dashboardRegisterHref(filters, { openOnly: true })}
+            >
               Open claims
               <ArrowRight aria-hidden="true" size={13} />
             </Link>
@@ -428,7 +447,7 @@ function DashboardHeading({
         <DashboardFilters idPrefix="dashboard" options={filterOptions} />
         <Link
           className={primaryActionClasses}
-          href="/api/export?format=xlsx"
+          href={dashboardExportHref(filters)}
           title="Export the dashboard report"
         >
           <Download aria-hidden="true" size={15} />
@@ -508,8 +527,14 @@ function DataTable({
   );
 }
 
-/** Entity rows ranked by claim count, each with a claimed-amount readout. */
-function EntityRanking({ items }: { items: DistributionItem[] }) {
+/** Entity rows ranked by claim count, each linking by canonical entity id. */
+function EntityRanking({
+  hrefFor,
+  items,
+}: {
+  hrefFor: (item: DistributionItem) => string;
+  items: DistributionItem[];
+}) {
   if (items.length === 0) {
     return (
       <p className="text-muted-ink py-4 text-center text-xs">No data yet.</p>
@@ -521,34 +546,40 @@ function EntityRanking({ items }: { items: DistributionItem[] }) {
     <ol aria-label="Claims by entity, ranked" className="mt-2 space-y-2">
       {items.map((item, index) => (
         <li className="min-w-0" key={item.id}>
-          <div className="flex items-baseline gap-2">
-            <span className="w-4 shrink-0 text-[10px] font-semibold text-stone-400 tabular-nums">
-              {String(index + 1).padStart(2, "0")}
-            </span>
-            <span
-              className="text-ink min-w-0 flex-1 truncate text-xs font-medium"
-              title={item.label}
-            >
-              {item.label}
-            </span>
-            <span className="text-ink shrink-0 text-xs font-semibold tabular-nums">
-              {item.count.toLocaleString("en-IN")}
-            </span>
-          </div>
-          <div className="mt-1 ml-6 flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-stone-100"
-            >
+          <Link
+            aria-label={`${item.label}: ${item.count} claims. Filter the register.`}
+            className={`${focusClasses} hover:bg-brand-soft/60 block rounded-md px-1 py-0.5 transition`}
+            href={hrefFor(item)}
+          >
+            <span className="flex items-baseline gap-2">
+              <span className="w-4 shrink-0 text-[10px] font-semibold text-stone-400 tabular-nums">
+                {String(index + 1).padStart(2, "0")}
+              </span>
               <span
-                className="bg-brand block h-full rounded-full"
-                style={{ width: `${(item.count / max) * 100}%` }}
-              />
+                className="text-ink min-w-0 flex-1 truncate text-xs font-medium"
+                title={item.label}
+              >
+                {item.label}
+              </span>
+              <span className="text-ink shrink-0 text-xs font-semibold tabular-nums">
+                {item.count.toLocaleString("en-IN")}
+              </span>
             </span>
-            <span className="text-muted-ink w-20 shrink-0 text-right text-[11px] tabular-nums">
-              {formatRupeesAsCrore(BigInt(item.amount))}
+            <span className="mt-1 ml-6 flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-stone-100"
+              >
+                <span
+                  className="bg-brand block h-full rounded-full"
+                  style={{ width: `${(item.count / max) * 100}%` }}
+                />
+              </span>
+              <span className="text-muted-ink w-20 shrink-0 text-right text-[11px] tabular-nums">
+                {formatRupeesAsCrore(BigInt(item.amount))}
+              </span>
             </span>
-          </div>
+          </Link>
         </li>
       ))}
     </ol>
@@ -557,11 +588,15 @@ function EntityRanking({ items }: { items: DistributionItem[] }) {
 
 /** One compact panel: ranked entities on the left, claim-type mix on the right. */
 function EntityClaimPanel({
+  claimTypeHrefFor,
   claimTypes,
   entities,
+  entityHrefFor,
 }: {
+  claimTypeHrefFor: (item: DistributionItem) => string;
   claimTypes: DistributionItem[];
   entities: DistributionItem[];
+  entityHrefFor: (item: DistributionItem) => string;
 }) {
   return (
     <div className="grid min-w-0 gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
@@ -570,7 +605,7 @@ function EntityClaimPanel({
           <h3 className="text-ink text-xs font-semibold">Entity (SPV)</h3>
           <span className="text-muted-ink text-[11px]">by claim count</span>
         </div>
-        <EntityRanking items={entities} />
+        <EntityRanking hrefFor={entityHrefFor} items={entities} />
       </div>
       <div className="border-line min-w-0 lg:border-l lg:pl-3" id="share">
         <div className="flex items-baseline justify-between gap-2">
@@ -580,10 +615,7 @@ function EntityClaimPanel({
           </h3>
           <span className="text-muted-ink text-[11px]">by claimed amount</span>
         </div>
-        <ClaimTypeDonut
-          hrefFor={(item) => registerHref({ type: item.label })}
-          items={claimTypes}
-        />
+        <ClaimTypeDonut hrefFor={claimTypeHrefFor} items={claimTypes} />
       </div>
     </div>
   );

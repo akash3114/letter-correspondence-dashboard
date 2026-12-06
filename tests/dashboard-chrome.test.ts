@@ -71,7 +71,7 @@ describe("dashboard primary board", () => {
     const kpiSource = source("lib/dashboard-kpis.ts");
     expect(dashboard).toContain("const kpis = buildDashboardKpis(");
     expect(dashboard).toContain("data.financials");
-    expect(dashboard).toContain("registerHref");
+    expect(dashboard).toContain("dashboardRegisterHref");
     // Labels are exact and the legacy measures are gone from the KPI block.
     for (const label of [
       "Total claimed",
@@ -188,17 +188,15 @@ describe("dashboard primary board", () => {
     expect(dashboard).not.toContain("scope summary");
     expect(dashboard).toContain("<h1");
     expect(dashboard).toContain("Dashboard");
-    // The report export survives; the three obsolete heading actions do not.
-    expect(dashboard).toContain('href="/api/export?format=xlsx"');
+    // The report export survives and carries the canonical dashboard filters.
+    expect(dashboard).toContain("dashboardExportHref(filters)");
     expect(dashboard).not.toContain('href="/api/export?format=xlsx&raw=1"');
     expect(dashboard).not.toContain("Open register");
     expect(dashboard).not.toContain("Refresh");
     expect(dashboard).not.toContain("Raw amounts");
     // Register drill-down links are still built for every chart.
-    expect(dashboard).toContain(
-      'return query ? `/register?${query}` : "/register"',
-    );
-    expect(dashboard).toContain("registerHref({ project: item.code })");
+    expect(dashboard).toContain("dashboardRegisterHref(filters");
+    expect(dashboard).toContain("projectDrilldownLinks(filters, item)");
   });
 
   it("uses an accessible compact ageing line chart with a fallback table", () => {
@@ -246,7 +244,7 @@ describe("dashboard primary board", () => {
     expect(dashboard).toContain("strokeDasharray=");
     expect(dashboard).toContain('<title id="claim-type-title">');
     expect(dashboard).toContain('<desc id="claim-type-desc">');
-    expect(dashboard).toContain("registerHref({ type: item.label })");
+    expect(dashboard).toContain("claimTypeIds: [item.id]");
     expect(dashboard).not.toContain("h-32 w-full max-w-32");
     // The donut gains a compact visible legend; the sr-only table still lists
     // every claim type individually.
@@ -264,7 +262,7 @@ describe("dashboard primary board", () => {
     expect(project).toContain("<ProjectHistogram");
     expect(project).toContain("Project-wise claims");
     expect(project).toContain("data.distributions.projectStatus");
-    expect(dashboard).toContain("registerHref({ project: item.code })");
+    expect(dashboard).toContain("projectDrilldownLinks(filters, item)");
     expect(project).not.toContain("<ProjectBarPanel");
     expect(dashboard).not.toContain("function ProjectBarPanel");
     expect(projectList).toContain('"use client"');

@@ -5,13 +5,14 @@ import {
   TextField,
 } from "@/components/form-fields";
 import type { Option } from "@/lib/matters";
-import {
-  ALLOWED_FILE_EXTENSIONS,
-  MAX_FILE_BYTES,
-  MAX_FILES_PER_LETTER,
-} from "@/lib/validation/files";
+import type { UploadPolicy } from "@/lib/uploads/policy";
 
 type FormValues = Record<string, string | string[]> | undefined;
+
+function formatMegabytes(bytes: number) {
+  const megabytes = bytes / (1024 * 1024);
+  return `${Number.isInteger(megabytes) ? megabytes : megabytes.toFixed(2)} MB`;
+}
 
 export function textValue(values: FormValues, name: string) {
   const value = values?.[name];
@@ -161,9 +162,14 @@ export function LetterFields({
 export function LetterFilesField({
   error,
   name = "files",
+  policy,
 }: {
   error?: string;
   name?: string;
+  policy: Pick<
+    UploadPolicy,
+    "allowedExtensions" | "maxFilesPerLetter" | "maxFileSizeBytes"
+  >;
 }) {
   const id = name.replaceAll(".", "-");
   const errorId = `${id}-error`;
@@ -185,7 +191,7 @@ export function LetterFilesField({
           size={20}
         />
         <input
-          accept={ALLOWED_FILE_EXTENSIONS.join(",")}
+          accept={policy.allowedExtensions.join(",")}
           aria-describedby={error ? errorId : hintId}
           aria-invalid={error ? true : undefined}
           className="w-full text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-teal-700 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white hover:file:bg-teal-800"
@@ -206,9 +212,9 @@ export function LetterFilesField({
         </p>
       ) : (
         <p className="text-xs leading-5 text-slate-500" id={hintId}>
-          Scanned document plus any annexures. Up to {MAX_FILES_PER_LETTER}{" "}
-          files, {MAX_FILE_BYTES / 1024 / 1024} MB each (
-          {ALLOWED_FILE_EXTENSIONS.join(" ")}
+          Scanned document plus any annexures. Up to {policy.maxFilesPerLetter}{" "}
+          files, {formatMegabytes(policy.maxFileSizeBytes)} each (
+          {policy.allowedExtensions.join(" ")}
           ). Stored in the claim&apos;s document folder.
         </p>
       )}

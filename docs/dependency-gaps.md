@@ -4,10 +4,10 @@
 
 `techstack.md` names **Recharts** (charts) and **ExcelJS** (Excel export), but
 neither `recharts` nor `exceljs` is present in `package.json` or `node_modules`.
-The related package **`xlsx` is also absent**. Under the Phase 5 constraints the
-manifests and lockfile (`package.json`, `package-lock.json`) were **NOT changed**:
-no dependencies were installed, removed or upgraded, and the pre-existing
-modified `package-lock.json` was preserved exactly.
+The related package **`xlsx` is also absent**. The manifests and lockfile
+(`package.json`, `package-lock.json`) are unchanged in this worktree: no
+dependencies were installed, removed or upgraded, and the committed lockfile is
+not modified by Phase 4.
 
 ## Delivered dependency-free fallbacks
 

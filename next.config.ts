@@ -25,12 +25,30 @@ function contentSecurityPolicy(): string {
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The local document store touches the filesystem dynamically, which makes
+  // standalone tracing consider the project root. Never ship local secrets,
+  // scratch reports, backups or uploaded documents in the deployment artifact.
+  outputFileTracingExcludes: {
+    "/*": [
+      "./sharepoint_creds.md",
+      "./*[-_]creds.md",
+      "./*[-_]credentials.md",
+      "./*.secret",
+      "./*.secrets",
+      "./secrets/**",
+      "./.env*",
+      "./.superpowers/**",
+      "./backups/**",
+      "./storage/**",
+    ],
+  },
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
     serverActions: {
-      // Letters are uploaded through Server Actions: 25 MB of files plus form overhead.
-      bodySizeLimit: "26mb",
+      // Uploads stream through /api/uploads. Server Actions stay on the
+      // framework's small default so non-file actions keep their protection.
+      bodySizeLimit: "1mb",
     },
   },
   turbopack: {

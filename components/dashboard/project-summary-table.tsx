@@ -28,7 +28,7 @@ export function ProjectSummaryTable({
       <table className="text-ink w-full table-fixed text-[10px] leading-4 sm:text-xs">
         <caption className="sr-only">
           Project summary: claims, claimed, approved, rejected, received and
-          balance by project. Balance is approved less received, not below zero.
+          balance by project. Balance is approved less received.
         </caption>
         <thead>
           <tr className="border-line/70 text-muted-ink border-b text-[8px] font-medium sm:text-[10px]">
@@ -133,7 +133,7 @@ export function ProjectClaimTable({
           <caption className="sr-only">
             Individual claims: project, claim number, description, claimed,
             approved, rejected, received and balance. Balance is approved less
-            received, not below zero.
+            received.
           </caption>
           <thead>
             <tr className="border-line/70 text-muted-ink border-b text-[9px] font-medium">

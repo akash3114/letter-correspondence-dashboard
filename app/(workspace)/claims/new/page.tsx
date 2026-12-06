@@ -4,6 +4,7 @@ import { NewMatterForm } from "@/components/matters/new-matter-form";
 import { PageHeader, PageLoading } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { getMatterFormOptions } from "@/lib/matters";
+import { getUploadPolicy } from "@/lib/uploads/policy";
 
 export default function NewClaimPage() {
   return (
@@ -23,6 +24,9 @@ export default function NewClaimPage() {
 async function NewClaimFields() {
   await connection();
   const user = await requireUser();
-  const options = await getMatterFormOptions(user);
-  return <NewMatterForm options={options} />;
+  const [options, uploadPolicy] = await Promise.all([
+    getMatterFormOptions(user),
+    getUploadPolicy(),
+  ]);
+  return <NewMatterForm options={options} uploadPolicy={uploadPolicy} />;
 }

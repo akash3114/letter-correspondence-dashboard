@@ -39,9 +39,10 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import {
-  financialYearLabel,
   getAgeingBucket,
   getDashboardData,
+  getDashboardSummary,
+  getFinancialYearBuckets,
 } from "@/lib/analytics";
 
 type TestBucket = { label: string; minDays: number; maxDays: number | null };
@@ -74,35 +75,6 @@ describe("getAgeingBucket", () => {
     expect(
       getAgeingBucket(5, [{ label: "91+", minDays: 91, maxDays: null }]),
     ).toBeNull();
-  });
-});
-
-describe("financialYearLabel", () => {
-  it("starts the financial year in April", () => {
-    expect(financialYearLabel(new Date("2026-04-01T00:00:00Z"))).toBe(
-      "FY2026-27",
-    );
-    expect(financialYearLabel(new Date("2026-08-15T00:00:00Z"))).toBe(
-      "FY2026-27",
-    );
-  });
-
-  it("ends the financial year on 31 March", () => {
-    expect(financialYearLabel(new Date("2027-03-31T00:00:00Z"))).toBe(
-      "FY2026-27",
-    );
-    expect(financialYearLabel(new Date("2027-04-01T00:00:00Z"))).toBe(
-      "FY2027-28",
-    );
-  });
-
-  it("rolls over the calendar year", () => {
-    expect(financialYearLabel(new Date("2025-12-15T00:00:00Z"))).toBe(
-      "FY2025-26",
-    );
-    expect(financialYearLabel(new Date("2026-01-01T00:00:00Z"))).toBe(
-      "FY2025-26",
-    );
   });
 });
 
@@ -206,6 +178,10 @@ describe("getDashboardData", () => {
             projectId: "p1",
             statusId: "s2",
             approvedAmount: 100n,
+            settledAmount: 0n,
+            latestCorrespondence: {
+              letterDate: new Date("2025-12-20T00:00:00Z"),
+            },
           },
           {
             id: "m2",
@@ -218,6 +194,8 @@ describe("getDashboardData", () => {
             projectId: "p1",
             statusId: "s1",
             approvedAmount: 0n,
+            settledAmount: 0n,
+            latestCorrespondence: null,
           },
           {
             id: "m3",
@@ -230,6 +208,8 @@ describe("getDashboardData", () => {
             projectId: "p1",
             statusId: "s2",
             approvedAmount: 10n,
+            settledAmount: 0n,
+            latestCorrespondence: null,
           },
         ];
       },
@@ -292,6 +272,84 @@ describe("getDashboardData", () => {
     expect(typeof data.ageingBuckets[0]?.amount).toBe("string");
   });
 
+  it("returns a negative outstanding without clamping it", async () => {
+    mocks.aggregate.mockResolvedValue({
+      _count: { _all: 1 },
+      _sum: {
+        currentClaimedAmount: 40n,
+        approvedAmount: 10n,
+        rejectedAmount: 0n,
+        settledAmount: 30n,
+      },
+    });
+    mocks.matterFindMany.mockImplementation(
+      async ({ select }: { select: Record<string, boolean> }) => {
+        if ("ageingStartDate" in select) return [];
+        return [
+          {
+            id: "m4",
+            number: "NH48/004",
+            subject: "Negative outstanding",
+            remarks: null,
+            createdAt: new Date("2026-05-10T10:00:00Z"),
+            closedAt: null,
+            currentClaimedAmount: 40n,
+            projectId: "p1",
+            statusId: "s1",
+            approvedAmount: 10n,
+            rejectedAmount: 0n,
+            settledAmount: 30n,
+            latestCorrespondence: {
+              letterDate: new Date("2025-12-15T00:00:00Z"),
+            },
+          },
+        ];
+      },
+    );
+
+    const data = await getDashboardData(user);
+
+    expect(data.financials.outstanding).toBe("-20");
+    expect(data.projectSummary[0]?.balance).toBe("-20");
+    expect(data.projectClaims[0]?.balance).toBe("-20");
+  });
+
+  it("reports a negative outstanding in the standalone summary", async () => {
+    mocks.aggregate.mockResolvedValue({
+      _count: { _all: 1 },
+      _sum: {
+        initialClaimedAmount: 40n,
+        currentClaimedAmount: 40n,
+        approvedAmount: 10n,
+        rejectedAmount: 0n,
+        settledAmount: 30n,
+      },
+    });
+
+    const summary = await getDashboardSummary(user);
+
+    expect(summary.financial.outstandingAmount).toBe("-20");
+  });
+
+  it("buckets financial years by the latest letter date with created-date fallback", async () => {
+    const buckets = await getFinancialYearBuckets(user);
+
+    expect(buckets).toEqual([
+      {
+        label: "FY2025-26",
+        count: 2,
+        amount: "110",
+        outstanding: "110",
+      },
+      {
+        label: "FY2026-27",
+        count: 1,
+        amount: "50",
+        outstanding: "0",
+      },
+    ]);
+  });
+
   it("reconciles status counts, ageing, distributions, workload and trends", async () => {
     const data = await getDashboardData(user);
 
@@ -315,14 +373,14 @@ describe("getDashboardData", () => {
       {
         id: "FY2026-27",
         label: "FY2026-27",
-        count: 2,
-        amount: "150",
+        count: 1,
+        amount: "50",
       },
       {
         id: "FY2025-26",
         label: "FY2025-26",
-        count: 1,
-        amount: "10",
+        count: 2,
+        amount: "110",
       },
     ]);
     expect(data.distributions.entity[0]?.amount).toBe("150");

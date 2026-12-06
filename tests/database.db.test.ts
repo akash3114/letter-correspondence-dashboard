@@ -4,6 +4,7 @@ import { afterAll, test } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./support/test-db";
 import { can, scopeWhere, type AuthorizationUser } from "@/lib/authz";
+import { outstandingAmount } from "@/lib/financials";
 
 const largeAmount = 9_007_199_254_740_993n;
 const instant = new Date("2026-11-25T17:48:28.656+05:30");
@@ -60,6 +61,8 @@ async function createFixture(tx: Prisma.TransactionClient) {
     ageingStartDate: new Date("2026-11-25T00:00:00.000Z"),
     initialClaimedAmount: largeAmount,
     currentClaimedAmount: largeAmount,
+    approvedAmount: largeAmount - 1n,
+    settledAmount: largeAmount,
     createdBy: user.id,
     updatedBy: user.id,
     createdAt: instant,
@@ -232,7 +235,12 @@ test("round-trips exact rupees, dates, optional fields, and relation metadata", 
 
     assert.equal(matter.currentClaimedAmount, largeAmount);
     assert.equal(matter.initialClaimedAmount, largeAmount);
-    assert.equal(matter.approvedAmount - matter.settledAmount, 0n);
+    assert.equal(matter.approvedAmount, largeAmount - 1n);
+    assert.equal(matter.settledAmount, largeAmount);
+    assert.equal(
+      outstandingAmount(matter.approvedAmount, matter.settledAmount),
+      -1n,
+    );
     assert.equal(matter.createdAt.toISOString(), "2026-11-25T12:18:28.656Z");
     assert.equal(
       matter.ageingStartDate.toISOString(),
@@ -315,6 +323,19 @@ test("accepts same-matter references and latest pointers; preserves document/his
     });
     assert.equal(correction.supersedesDocument?.id, original.id);
     assert.equal(correction.scanStatus, "PENDING");
+    assert.equal(correction.storageProvider, "LOCAL");
+    assert.equal(correction.storageKey, null);
+
+    const remote = await tx.document.create({
+      data: {
+        ...documentData,
+        storagePath: `${fixture.matter.id}/remote.pdf`,
+        storageProvider: "SHAREPOINT",
+        storageKey: "remote-item-1",
+      },
+    });
+    assert.equal(remote.storageProvider, "SHAREPOINT");
+    assert.equal(remote.storageKey, "remote-item-1");
 
     const revision = await tx.amountRevision.create({
       data: {
@@ -359,6 +380,62 @@ test("accepts same-matter references and latest pointers; preserves document/his
     });
     assert.equal(audit.userId, null);
     assert.deepEqual(audit.before, { amount: largeAmount.toString() });
+  });
+});
+
+test("keeps the initial claimed amount immutable after creation", async () => {
+  await withFixture(async (tx, fixture) => {
+    await assert.rejects(
+      tx.matter.update({
+        where: { id: fixture.matter.id },
+        data: { initialClaimedAmount: largeAmount + 1n },
+      }),
+      /initialClaimedAmount|immutable/i,
+    );
+  });
+
+  await withFixture(async (tx, fixture) => {
+    const updated = await tx.matter.update({
+      where: { id: fixture.matter.id },
+      data: { currentClaimedAmount: largeAmount + 1n },
+    });
+    assert.equal(updated.currentClaimedAmount, largeAmount + 1n);
+    assert.equal(updated.initialClaimedAmount, largeAmount);
+  });
+});
+
+test("enforces the four fixed priorities on new writes", async () => {
+  await withFixture(async (tx, fixture) => {
+    await assert.rejects(
+      tx.matter.create({
+        data: {
+          ...fixture.matterData,
+          number: `INVALID-PRIORITY-${fixture.matter.id}`,
+          priority: "Urgent",
+        },
+      }),
+      /Matter_priority_check|check constraint/i,
+    );
+  });
+
+  await withFixture(async (tx, fixture) => {
+    await assert.rejects(
+      tx.matter.update({
+        where: { id: fixture.matter.id },
+        data: { priority: "Urgent" },
+      }),
+      /Matter_priority_check|check constraint/i,
+    );
+  });
+
+  await withFixture(async (tx, fixture) => {
+    for (const priority of ["Low", "Medium", "High", "Critical"]) {
+      const updated = await tx.matter.update({
+        where: { id: fixture.matter.id },
+        data: { priority },
+      });
+      assert.equal(updated.priority, priority);
+    }
   });
 });
 
