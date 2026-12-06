@@ -74,15 +74,28 @@ describe("Phase 4 deployment configuration", () => {
     const dockerignore = source(".dockerignore");
 
     for (const contents of [gitignore, dockerignore]) {
-      expect(contents).toContain("*[-_]creds.md");
-      expect(contents).toContain("*[-_]credentials.md");
       expect(contents).toContain("*.secret");
       expect(contents).toContain("*.secrets");
-      expect(contents).toContain("!*[-_]creds.example.md");
-      expect(contents).toContain("!*[-_]credentials.example.md");
     }
+    expect(gitignore).toContain("*[-_]creds.md");
+    expect(gitignore).toContain("*[-_]credentials.md");
+    expect(gitignore).toContain("!*[-_]creds.example.md");
+    expect(gitignore).toContain("!*[-_]credentials.example.md");
     expect(gitignore).toContain("!.env.example");
     expect(dockerignore).toContain("!.env.example");
+    expect(dockerignore).not.toContain("*[-_]");
+    for (const pattern of [
+      "*-creds.md",
+      "*_creds.md",
+      "*-credentials.md",
+      "*_credentials.md",
+      "!*-creds.example.md",
+      "!*_creds.example.md",
+      "!*-credentials.example.md",
+      "!*_credentials.example.md",
+    ]) {
+      expect(dockerignore).toContain(pattern);
+    }
     for (const localOnly of [
       ".opencode",
       ".superpowers",
