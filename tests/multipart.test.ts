@@ -404,6 +404,15 @@ describe("parseMultipartStream framing", () => {
     ]);
   });
 
+  it("rejects an oversized adversarial preamble instead of buffering it", async () => {
+    const tokenLine = Buffer.from(`\n--${BOUNDARY}X`, "latin1");
+    const body = Buffer.concat(Array.from({ length: 2048 }, () => tokenLine));
+
+    await expect(
+      collectParts(body, { ...LIMITS, maxHeaderBytes: 1024 }, 32),
+    ).rejects.toThrow(/preamble.*larger/i);
+  });
+
   it("rejects a body whose final boundary is missing", async () => {
     const body = Buffer.from(
       `--${BOUNDARY}\r\nContent-Disposition: form-data; name="document"; filename="letter.pdf"\r\n\r\npayload`,

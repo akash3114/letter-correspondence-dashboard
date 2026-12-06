@@ -461,15 +461,26 @@ class MultipartSource {
   }
 
   /** Finds the first boundary at the start of a line, discarding the preamble. */
-  async readInitialBoundary(): Promise<BoundaryKind> {
+  async readInitialBoundary(maxPreambleBytes: number): Promise<BoundaryKind> {
     const token = this.boundaryToken;
     let atLineStart = true;
+    let discarded = 0;
+
+    const assertPreambleLimit = () => {
+      if (discarded + this.buffer.length > maxPreambleBytes) {
+        throw malformed(`preamble is larger than ${maxPreambleBytes} bytes.`);
+      }
+    };
 
     while (true) {
       let searchFrom = 0;
       while (true) {
         const index = this.buffer.indexOf(token, searchFrom);
         if (index === -1) break;
+
+        if (discarded + index > maxPreambleBytes) {
+          throw malformed(`preamble is larger than ${maxPreambleBytes} bytes.`);
+        }
 
         const lineStart =
           index === 0 ? atLineStart : this.buffer[index - 1] === LF;
@@ -486,9 +497,12 @@ class MultipartSource {
         searchFrom = index + 1;
       }
 
+      assertPreambleLimit();
+
       const keep = token.length - 1;
       if (this.buffer.length > keep) {
         const drop = this.buffer.length - keep;
+        discarded += drop;
         atLineStart = this.buffer[drop - 1] === LF;
         this.buffer = this.buffer.subarray(drop);
       }
@@ -727,7 +741,7 @@ export async function* parseMultipartStream(
   let fileCount = 0;
 
   try {
-    const initial = await source.readInitialBoundary();
+    const initial = await source.readInitialBoundary(limits.maxHeaderBytes);
     if (initial === "end") return;
 
     while (true) {
