@@ -6,11 +6,50 @@ import { verifyPassword } from "@/lib/auth/password";
 import { AUTH_SETTING_DEFAULTS } from "@/lib/auth/policy";
 
 const cookie = vi.hoisted(() => ({ value: null as string | null }));
-vi.mock("@/lib/auth/session", () => ({
-  readSessionId: async () => cookie.value,
-  setSessionCookie: async (id: string) => {
-    cookie.value = id;
+const providerState = vi.hoisted(() => ({
+  current: null as {
+    sessionId: string;
+    userId: string;
+    token: string;
+  } | null,
+  signInCalls: 0,
+}));
+vi.mock("@/lib/auth/provider", () => ({
+  signInWithUsername: async (input: {
+    username: string;
+    password: string;
+  }) => {
+    providerState.signInCalls += 1;
+    const { db } = await import("@/lib/db");
+    const { randomBytes } = await import("node:crypto");
+    const user = await db.user.findUniqueOrThrow({
+      where: { username: input.username },
+      select: { id: true },
+    });
+    const token = randomBytes(32).toString("base64url");
+    const row = await db.session.create({
+      data: {
+        token,
+        userId: user.id,
+        lastSeenAt: new Date(),
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+      },
+    });
+    providerState.current = { sessionId: row.id, userId: user.id, token };
+    cookie.value = token;
+    return providerState.current;
   },
+  getProviderSession: async () => providerState.current,
+  revokeProviderSession: async (session: { sessionId: string }) => {
+    const { db } = await import("@/lib/db");
+    await db.session.deleteMany({ where: { id: session.sessionId } });
+    if (providerState.current?.sessionId === session.sessionId) {
+      providerState.current = null;
+      cookie.value = null;
+    }
+  },
+}));
+vi.mock("@/lib/auth/session", () => ({
   clearSessionCookie: async () => {
     cookie.value = null;
   },
@@ -28,6 +67,7 @@ const suffix = randomUUID();
 const username = `auth-test-${suffix}`;
 const password = "correct horse battery";
 let userId: string;
+let originalHash: string;
 let createdRoleId: string | null = null;
 let originalSettings: { key: string; value: unknown }[] = [];
 
@@ -42,24 +82,45 @@ beforeAll(async () => {
     update: {},
   });
   if (!existingRole) createdRoleId = role.id;
+  originalHash = await hashPassword(password);
   const user = await db.user.create({
     data: {
       username,
       displayName: "Test",
-      passwordHash: await hashPassword(password),
+      passwordHash: originalHash,
       roleId: role.id,
       mustChangePassword: false,
     },
   });
   userId = user.id;
+  await db.account.create({
+    data: {
+      accountId: user.id,
+      providerId: "credential",
+      userId: user.id,
+      password: originalHash,
+    },
+  });
 });
 
 beforeEach(async () => {
   cookie.value = null;
+  providerState.current = null;
+  providerState.signInCalls = 0;
   await db.session.deleteMany({ where: { userId } });
   await db.user.update({
     where: { id: userId },
-    data: { isActive: true, failedLoginCount: 0, lockedUntil: null },
+    data: {
+      isActive: true,
+      failedLoginCount: 0,
+      lockedUntil: null,
+      mustChangePassword: false,
+      passwordHash: originalHash,
+    },
+  });
+  await db.account.updateMany({
+    where: { userId, providerId: "credential" },
+    data: { password: originalHash },
   });
   for (const [key, value] of Object.entries(AUTH_SETTING_DEFAULTS)) {
     await db.setting.upsert({
@@ -73,6 +134,7 @@ beforeEach(async () => {
 afterAll(async () => {
   await db.session.deleteMany({ where: { userId } });
   await db.auditEvent.deleteMany({ where: { userId } });
+  await db.account.deleteMany({ where: { userId } });
   await db.user.delete({ where: { id: userId } });
   if (createdRoleId) await db.role.delete({ where: { id: createdRoleId } });
   for (const key of Object.keys(AUTH_SETTING_DEFAULTS)) {
@@ -90,7 +152,9 @@ afterAll(async () => {
 });
 
 test("login, session validation and logout write audit records", async () => {
-  expect(await auth.login(username, password)).toEqual({ ok: true });
+  const login = await auth.login(username, password);
+  expect(login.ok).toBe(true);
+  expect(providerState.signInCalls).toBe(1);
   expect(cookie.value).not.toBeNull();
   expect((await auth.getCurrentUser())?.id).toBe(userId);
   await auth.logout();
@@ -133,7 +197,7 @@ test("configured lockout threshold and duration are enforced", async () => {
 
 test("shortening the timeout expires and revokes an existing idle session", async () => {
   await auth.login(username, password);
-  const sessionId = cookie.value!;
+  const sessionId = providerState.current!.sessionId;
   await db.session.update({
     where: { id: sessionId },
     data: {
@@ -156,7 +220,7 @@ test("shortening the timeout expires and revokes an existing idle session", asyn
 
 test("lengthening the timeout extends a session that has not expired", async () => {
   await auth.login(username, password);
-  const sessionId = cookie.value!;
+  const sessionId = providerState.current!.sessionId;
   await db.session.update({
     where: { id: sessionId },
     data: {
@@ -210,7 +274,7 @@ test("admin password reset revokes sessions and records the change", async () =>
         expiresAt: new Date(Date.now() + 60_000),
       },
     });
-    expect(await auth.login(username, password)).toEqual({ ok: true });
+    expect((await auth.login(username, password)).ok).toBe(true);
     const form = new FormData();
     form.set("userId", target.id);
     form.set("password", "new temporary password");
@@ -247,7 +311,7 @@ test("admin password reset revokes sessions and records the change", async () =>
 
 test("password changes revoke other sessions and audit the change", async () => {
   await auth.login(username, password);
-  const currentId = cookie.value!;
+  const currentId = providerState.current!.sessionId;
   const other = await db.session.create({
     data: {
       userId,
@@ -294,7 +358,12 @@ async function asSuperAdmin(run: () => Promise<void>) {
         expiresAt: new Date(Date.now() + 60_000),
       },
     });
-    cookie.value = session.id;
+    cookie.value = session.token;
+    providerState.current = {
+      sessionId: session.id,
+      userId,
+      token: session.token,
+    };
     await run();
   } finally {
     await db.user.update({

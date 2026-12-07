@@ -151,9 +151,7 @@ describe("route and landing enforcement", () => {
     expect(home).toContain("landingPathFor(user)");
 
     const actions = source("lib/auth/actions.ts");
-    expect(actions).toContain(
-      'redirect(user ? landingPathFor(user) : "/login")',
-    );
+    expect(actions).toContain("redirect(landingPathFor(result.user))");
     expect(actions).toContain("destination: landingPathFor(user)");
   });
 

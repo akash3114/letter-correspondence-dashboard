@@ -46,11 +46,11 @@ export async function loginAction(
   );
 
   if (result.ok) {
-    // The destination is derived from the role stored in the database session
-    // that was just created — never from form data or a query parameter — so it
-    // cannot be steered to an external site (no open-redirect surface).
-    const user = await getCurrentUser();
-    redirect(user ? landingPathFor(user) : "/login");
+    // The destination is derived from the database user returned by the login
+    // transaction — never from form data or a query parameter — so it cannot be
+    // steered to an external site (no open-redirect surface). Do not re-read
+    // the session cookie here: it is not committed until the action returns.
+    redirect(landingPathFor(result.user));
   }
   if (result.reason === "locked") {
     return { error: "This account is temporarily locked. Try again later." };
