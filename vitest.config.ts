@@ -15,6 +15,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    setupFiles: ["./tests/setup.ts"],
     projects: [
       {
         extends: true,
