@@ -6,11 +6,13 @@ import { createAuth, getAuth, getInternalAuth } from "@/lib/auth/better-auth";
 
 const suffix = randomUUID().replaceAll("-", "");
 const username = `provider_test_${suffix}`;
+const hyphenUsername = `provider-test-${suffix}`;
 const password = "correct horse battery staple";
 const origin = "http://localhost:3000";
 const baseUrl = `${origin}/api/auth`;
 
 let userId: string;
+let hyphenUserId: string;
 let roleId: string;
 let createdRoleId: string | null = null;
 
@@ -65,12 +67,33 @@ beforeAll(async () => {
       password: passwordHash,
     },
   });
+
+  const hyphenUser = await db.user.create({
+    data: {
+      username: hyphenUsername,
+      displayName: "Hyphen Provider Test",
+      authEmail: null,
+      passwordHash,
+      roleId,
+      mustChangePassword: false,
+    },
+  });
+  hyphenUserId = hyphenUser.id;
+  await db.account.create({
+    data: {
+      accountId: hyphenUser.id,
+      providerId: "credential",
+      userId: hyphenUser.id,
+      password: passwordHash,
+    },
+  });
 });
 
 afterAll(async () => {
-  await db.session.deleteMany({ where: { userId } });
-  await db.account.deleteMany({ where: { userId } });
-  await db.user.deleteMany({ where: { id: userId } });
+  const userIds = [userId, hyphenUserId];
+  await db.session.deleteMany({ where: { userId: { in: userIds } } });
+  await db.account.deleteMany({ where: { userId: { in: userIds } } });
+  await db.user.deleteMany({ where: { id: { in: userIds } } });
   if (createdRoleId) await db.role.delete({ where: { id: createdRoleId } });
   await db.$disconnect();
 });
@@ -104,6 +127,38 @@ describe("Better Auth provider endpoints", () => {
     };
     expect(session.user?.id).toBe(userId);
     expect(session.user?.email).toBeNull();
+  });
+
+  it("signs in a username containing a hyphen", async () => {
+    const auth = createAuth({ disabledPaths: [] });
+
+    const response = await post(auth, "/sign-in/username", {
+      username: hyphenUsername,
+      password,
+    });
+    expect(response.status).toBe(200);
+
+    const cookie = getSessionCookie(response).split(";")[0];
+    const sessionResponse = await auth.handler(
+      new Request(`${baseUrl}/get-session`, {
+        headers: { cookie, origin },
+      }),
+    );
+    expect(sessionResponse.status).toBe(200);
+    const session = (await sessionResponse.json()) as {
+      user?: { id?: string };
+    };
+    expect(session.user?.id).toBe(hyphenUserId);
+  });
+
+  it("signs in a username containing a hyphen through the internal seam", async () => {
+    const result = await getInternalAuth().api.signInUsername({
+      body: { username: hyphenUsername, password },
+      headers: new Headers(),
+    });
+
+    expect(result.token).toBeTruthy();
+    expect(result.user.id).toBe(hyphenUserId);
   });
 
   it("rejects a wrong password with 401", async () => {

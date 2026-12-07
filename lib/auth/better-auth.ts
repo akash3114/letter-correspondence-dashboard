@@ -33,6 +33,13 @@ export const PUBLIC_DISABLED_PATHS = [
 
 type BetterAuthInstance = ReturnType<typeof createAuth>;
 
+/**
+ * Keep the provider's username validator in lockstep with the app login
+ * contract used by the admin form and seed assignments:
+ * lower-case letters, digits, dot, underscore and hyphen, 3-64 characters.
+ */
+const APP_USERNAME_PATTERN = /^[a-z0-9._-]{3,64}$/;
+
 export function createAuth(overrides: { disabledPaths?: string[] } = {}) {
   const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -91,6 +98,7 @@ export function createAuth(overrides: { disabledPaths?: string[] } = {}) {
         displayUsername: false,
         minUsernameLength: 3,
         maxUsernameLength: 64,
+        usernameValidator: (value) => APP_USERNAME_PATTERN.test(value),
       }),
       nextCookies(),
     ],
