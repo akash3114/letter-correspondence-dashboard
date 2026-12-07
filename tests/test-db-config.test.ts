@@ -16,7 +16,7 @@ const read = (relative: string) =>
   );
 
 const TEST_SECRET = "test-only-better-auth-secret-000000000000";
-const TEST_URL = "http://127.0.0.1:3000";
+const TEST_URL = "http://localhost:3000";
 
 const DISPOSABLE_TEST_DATABASE_URL =
   "postgresql://letters_test:letters_test_local@127.0.0.1:55432/letters_test?schema=public";
@@ -113,7 +113,7 @@ describe("Task 2 disposable Docker PostgreSQL db-test", () => {
     expect(process.env.BETTER_AUTH_SECRET).toBe(TEST_SECRET);
     expect(TEST_SECRET.length).toBeGreaterThanOrEqual(32);
     expect(process.env.BETTER_AUTH_URL).toBe(TEST_URL);
-    expect(new URL(TEST_URL).hostname).toBe("127.0.0.1");
+    expect(new URL(TEST_URL).hostname).toBe("localhost");
 
     const vitestConfig = read("vitest.config.ts");
     expect(vitestConfig).toContain("setupFiles");

@@ -158,6 +158,7 @@ export async function login(
       await tx.session.create({
         data: {
           id: sessionId,
+          token: sessionId,
           userId: user.id,
           lastSeenAt: now,
           expiresAt: new Date(

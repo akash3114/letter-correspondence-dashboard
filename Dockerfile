@@ -11,21 +11,24 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 
-# Full dependency tree for the build (postinstall runs `prisma generate`).
+# Full dependency tree for the build (postinstall runs `prisma7 generate --config prisma7.config.ts`).
 FROM base AS deps
-COPY package.json package-lock.json prisma.config.ts prisma7.config.ts ./
+COPY package.json package-lock.json prisma7.config.ts ./
 COPY prisma ./prisma
 RUN npm ci
 
 # Runtime dependencies: Prisma CLI for migrations, tsx + argon2 for the seed.
 FROM base AS prod-deps
-COPY package.json package-lock.json prisma.config.ts prisma7.config.ts ./
+COPY package.json package-lock.json prisma7.config.ts ./
 COPY prisma ./prisma
 RUN npm ci --omit=dev && npm cache clean --force
 
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Build-only placeholder: the runtime stage receives the real secret from the
+# deployment environment; this value is never copied into the runtime image.
+ENV BETTER_AUTH_SECRET=build-only-not-a-production-secret-000000
 RUN npm run db:generate && npm run build
 
 FROM base AS runtime
@@ -41,7 +44,7 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/generated ./generated
-COPY package.json prisma.config.ts prisma7.config.ts tsconfig.json ./
+COPY package.json prisma7.config.ts tsconfig.json ./
 COPY prisma ./prisma
 COPY lib/auth/password.ts ./lib/auth/password.ts
 COPY lib/auth/policy.ts ./lib/auth/policy.ts

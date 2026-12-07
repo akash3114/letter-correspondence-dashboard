@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/constants";
-import { proxy } from "../proxy";
+import { config, proxy } from "../proxy";
 
 const SESSION_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -40,4 +40,13 @@ describe("workspace routing", () => {
       expect(response.cookies.get(SESSION_COOKIE_NAME)?.value).toBe(SESSION_ID);
     },
   );
+
+  it("excludes Better Auth endpoint probes from the proxy matcher", () => {
+    const matcher = new RegExp(`^${config.matcher[0]}$`);
+
+    expect(matcher.test("/api/auth/sign-up/email")).toBe(false);
+    expect(matcher.test("/api/auth/sign-in/username")).toBe(false);
+    expect(matcher.test("/api/auth/get-session")).toBe(false);
+    expect(matcher.test("/dashboard")).toBe(true);
+  });
 });
