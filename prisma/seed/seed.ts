@@ -3,10 +3,10 @@ import type {
   PrismaClient,
   RoleKey,
 } from "../../generated/prisma/client";
+import { createCredentialAccount } from "../../lib/auth/credential-account";
 import { hashPassword, validatePasswordPolicy } from "../../lib/auth/password";
 import { AUTH_SETTING_DEFAULTS } from "../../lib/auth/policy";
 import { DEFAULT_ALLOWED_FILE_EXTENSIONS } from "../../lib/validation/files";
-import { ensureCredentialAccount } from "./access";
 import { removeHoAuditAccess } from "./ho-audit";
 import { ROLE_DEFAULTS } from "./roles";
 import masterData from "./projects.json";
@@ -378,7 +378,7 @@ export async function seedWith(
       mustChangePassword: true,
     },
   });
-  await ensureCredentialAccount(tx, admin.id, passwordHash);
+  await createCredentialAccount(tx, admin.id, passwordHash);
   await tx.auditEvent.create({
     data: {
       action: "user.seeded",

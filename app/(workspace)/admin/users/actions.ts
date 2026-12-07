@@ -4,6 +4,10 @@ import { refresh } from "next/cache";
 import type { Action } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
+import {
+  createCredentialAccount,
+  updateCredentialPassword,
+} from "@/lib/auth/credential-account";
 import { hashPassword, validatePasswordPolicy } from "@/lib/auth/password";
 import { ACTIONS, canManageUsers } from "@/lib/authz";
 
@@ -48,6 +52,22 @@ function hasPrismaCode(error: unknown, code: string) {
   );
 }
 
+function duplicateTargets(error: unknown) {
+  if (!hasPrismaCode(error, "P2002")) return [];
+  const found: string[] = [];
+  const visit = (value: unknown) => {
+    if (typeof value === "string") {
+      found.push(value);
+    } else if (Array.isArray(value)) {
+      value.forEach(visit);
+    } else if (typeof value === "object" && value !== null) {
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit((error as { meta?: unknown }).meta);
+  return found;
+}
+
 async function requireConfigurator() {
   const actor = await requireUser();
   if (!canManageUsers(actor)) {
@@ -64,7 +84,14 @@ async function submit(
     await work();
   } catch (error) {
     if (error instanceof UserFacingError) return { error: error.message };
-    if (hasPrismaCode(error, "P2002")) return { error: duplicateMessage };
+    if (hasPrismaCode(error, "P2002")) {
+      if (
+        duplicateTargets(error).some((target) => target.includes("authEmail"))
+      ) {
+        return { error: "That email is already in use." };
+      }
+      return { error: duplicateMessage };
+    }
     if (hasPrismaCode(error, "P2025")) {
       return { error: "That record no longer exists. Refresh and try again." };
     }
@@ -104,11 +131,13 @@ export async function createUserAction(
           username,
           displayName,
           email,
+          authEmail: email,
           roleId: role.id,
           passwordHash,
           mustChangePassword: true,
         },
       });
+      await createCredentialAccount(tx, user.id, passwordHash);
       await logAudit(tx, {
         userId: actor.id,
         action: "user.created",
@@ -270,6 +299,7 @@ export async function resetUserPasswordAction(
           lockedUntil: null,
         },
       });
+      await updateCredentialPassword(tx, user.id, passwordHash);
       await tx.session.deleteMany({ where: { userId } });
       await logAudit(tx, {
         userId: actor.id,

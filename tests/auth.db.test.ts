@@ -15,10 +15,7 @@ const providerState = vi.hoisted(() => ({
   signInCalls: 0,
 }));
 vi.mock("@/lib/auth/provider", () => ({
-  signInWithUsername: async (input: {
-    username: string;
-    password: string;
-  }) => {
+  signInWithUsername: async (input: { username: string; password: string }) => {
     providerState.signInCalls += 1;
     const { db } = await import("@/lib/db");
     const { randomBytes } = await import("node:crypto");
@@ -253,13 +250,22 @@ test("admin password reset revokes sessions and records the change", async () =>
     create: { key: "SUPER_ADMIN", name: "Super Admin" },
     update: {},
   });
+  const targetHash = await hashPassword(password);
   const target = await db.user.create({
     data: {
       username: `reset-test-${suffix}`,
       displayName: "Reset target",
-      passwordHash: await hashPassword(password),
+      passwordHash: targetHash,
       roleId: originalRole.roleId,
       mustChangePassword: false,
+    },
+  });
+  await db.account.create({
+    data: {
+      accountId: target.id,
+      providerId: "credential",
+      userId: target.id,
+      password: targetHash,
     },
   });
   try {
@@ -291,6 +297,15 @@ test("admin password reset revokes sessions and records the change", async () =>
     expect(
       await verifyPassword(updated.passwordHash, "new temporary password"),
     ).toBe(true);
+    const account = await db.account.findFirstOrThrow({
+      where: { userId: target.id, providerId: "credential" },
+    });
+    expect(account.accountId).toBe(target.id);
+    expect(account.password).toBe(updated.passwordHash);
+    expect(
+      await verifyPassword(account.password!, "new temporary password"),
+    ).toBe(true);
+    expect(await db.account.count({ where: { userId: target.id } })).toBe(1);
     expect(await db.session.count({ where: { userId: target.id } })).toBe(0);
     expect(
       await db.auditEvent.count({
@@ -299,6 +314,7 @@ test("admin password reset revokes sessions and records the change", async () =>
     ).toBe(1);
   } finally {
     await db.session.deleteMany({ where: { userId: target.id } });
+    await db.account.deleteMany({ where: { userId: target.id } });
     await db.user.delete({ where: { id: target.id } });
     await db.user.update({
       where: { id: userId },
@@ -306,6 +322,200 @@ test("admin password reset revokes sessions and records the change", async () =>
     });
     if (!existingAdminRole)
       await db.role.delete({ where: { id: adminRole.id } });
+  }
+});
+
+test("creating a user writes one credential account with the same hash and auth email", async () => {
+  const { createUserAction } =
+    await import("@/app/(workspace)/admin/users/actions");
+  const createdUsername = `created-${suffix}`;
+  const createdEmail = `created-${suffix}@example.test`;
+  const createdPassword = "new user password";
+
+  try {
+    await asSuperAdmin(async () => {
+      const { roleId } = await db.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { roleId: true },
+      });
+      expect(
+        await createUserAction(
+          {},
+          formOf({
+            username: createdUsername,
+            displayName: "Created user",
+            email: createdEmail,
+            roleId,
+            password: createdPassword,
+          }),
+        ),
+      ).toEqual({ ok: true });
+
+      const created = await db.user.findUniqueOrThrow({
+        where: { username: createdUsername },
+        include: {
+          accounts: { where: { providerId: "credential" } },
+        },
+      });
+      expect(created.email).toBe(createdEmail);
+      expect(created.authEmail).toBe(createdEmail);
+      expect(created.accounts).toHaveLength(1);
+      expect(created.accounts[0]).toMatchObject({
+        accountId: created.id,
+        userId: created.id,
+        password: created.passwordHash,
+      });
+      expect(await verifyPassword(created.passwordHash, createdPassword)).toBe(
+        true,
+      );
+
+      const audit = await db.auditEvent.findFirstOrThrow({
+        where: { action: "user.created", entityId: created.id },
+      });
+      expect(audit.userId).toBe(userId);
+    });
+  } finally {
+    const created = await db.user.findUnique({
+      where: { username: createdUsername },
+      select: { id: true },
+    });
+    if (created) {
+      await db.account.deleteMany({ where: { userId: created.id } });
+      await db.auditEvent.deleteMany({ where: { entityId: created.id } });
+      await db.user.delete({ where: { id: created.id } });
+    }
+  }
+});
+
+test("a duplicate auth email returns a user-facing error and writes nothing", async () => {
+  const { createUserAction } =
+    await import("@/app/(workspace)/admin/users/actions");
+  const duplicateEmail = `duplicate-${suffix}@example.test`;
+  const holderRole = await db.role.findFirstOrThrow();
+  const holder = await db.user.create({
+    data: {
+      username: `holder-${suffix}`,
+      displayName: "Email holder",
+      email: duplicateEmail,
+      authEmail: duplicateEmail,
+      passwordHash: "fixture-only",
+      roleId: holderRole.id,
+    },
+  });
+
+  try {
+    await asSuperAdmin(async () => {
+      const { roleId } = await db.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { roleId: true },
+      });
+      const before = {
+        users: await db.user.count(),
+        accounts: await db.account.count(),
+        audits: await auditCount(),
+      };
+
+      expect(
+        await createUserAction(
+          {},
+          formOf({
+            username: `duplicate-${suffix}`,
+            displayName: "Duplicate email",
+            email: duplicateEmail,
+            roleId,
+            password: "long enough password",
+          }),
+        ),
+      ).toEqual({ error: "That email is already in use." });
+
+      expect(await db.user.count()).toBe(before.users);
+      expect(await db.account.count()).toBe(before.accounts);
+      expect(await auditCount()).toBe(before.audits);
+    });
+  } finally {
+    await db.auditEvent.deleteMany({ where: { entityId: holder.id } });
+    await db.account.deleteMany({ where: { userId: holder.id } });
+    await db.user.delete({ where: { id: holder.id } });
+  }
+});
+
+test("deactivation revokes sessions and keeps the account, and reactivation works", async () => {
+  const { updateUserAction } =
+    await import("@/app/(workspace)/admin/users/actions");
+  const hoRole = await db.role.findUniqueOrThrow({ where: { key: "HO_USER" } });
+  const targetPasswordHash = await hashPassword(password);
+  const target = await db.user.create({
+    data: {
+      username: `deactivate-${suffix}`,
+      displayName: "Deactivation target",
+      email: `deactivate-${suffix}@example.test`,
+      authEmail: `deactivate-${suffix}@example.test`,
+      passwordHash: targetPasswordHash,
+      roleId: hoRole.id,
+      mustChangePassword: false,
+    },
+  });
+  await db.account.create({
+    data: {
+      accountId: target.id,
+      providerId: "credential",
+      userId: target.id,
+      password: targetPasswordHash,
+    },
+  });
+
+  try {
+    await asSuperAdmin(async () => {
+      await db.session.create({
+        data: {
+          userId: target.id,
+          token: randomUUID(),
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+
+      expect(
+        await updateUserAction(
+          {},
+          formOf({ userId: target.id, roleId: hoRole.id }),
+        ),
+      ).toEqual({ ok: true });
+      expect(
+        (await db.user.findUniqueOrThrow({ where: { id: target.id } }))
+          .isActive,
+      ).toBe(false);
+      expect(await db.session.count({ where: { userId: target.id } })).toBe(0);
+      expect(
+        await db.account.count({
+          where: { userId: target.id, providerId: "credential" },
+        }),
+      ).toBe(1);
+
+      expect(
+        await updateUserAction(
+          {},
+          formOf({
+            userId: target.id,
+            roleId: hoRole.id,
+            isActive: "on",
+          }),
+        ),
+      ).toEqual({ ok: true });
+      expect(
+        (await db.user.findUniqueOrThrow({ where: { id: target.id } }))
+          .isActive,
+      ).toBe(true);
+      expect(
+        await db.account.count({
+          where: { userId: target.id, providerId: "credential" },
+        }),
+      ).toBe(1);
+    });
+  } finally {
+    await db.session.deleteMany({ where: { userId: target.id } });
+    await db.account.deleteMany({ where: { userId: target.id } });
+    await db.auditEvent.deleteMany({ where: { entityId: target.id } });
+    await db.user.delete({ where: { id: target.id } });
   }
 });
 

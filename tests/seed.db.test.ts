@@ -69,6 +69,17 @@ test("creates roles with defaults and a Super Admin who must change password", a
     expect(admin.mustChangePassword).toBe(true);
     expect(admin.passwordHash).toMatch(/^\$argon2id\$/);
     expect(await verifyPassword(admin.passwordHash, password)).toBe(true);
+    expect(admin.authEmail).toBeNull();
+
+    const adminAccounts = await tx.account.findMany({
+      where: { userId: admin.id, providerId: "credential" },
+    });
+    expect(adminAccounts).toHaveLength(1);
+    expect(adminAccounts[0]).toMatchObject({
+      accountId: admin.id,
+      userId: admin.id,
+      password: admin.passwordHash,
+    });
 
     const audit = await tx.auditEvent.findFirstOrThrow({
       where: { entityType: "User", entityId: admin.id },

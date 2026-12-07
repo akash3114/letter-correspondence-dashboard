@@ -46,6 +46,7 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/generated ./generated
 COPY package.json prisma7.config.ts tsconfig.json ./
 COPY prisma ./prisma
+COPY lib/auth/credential-account.ts ./lib/auth/credential-account.ts
 COPY lib/auth/password.ts ./lib/auth/password.ts
 COPY lib/auth/policy.ts ./lib/auth/policy.ts
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/entrypoint
