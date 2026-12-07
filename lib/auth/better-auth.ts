@@ -29,6 +29,20 @@ export const PUBLIC_DISABLED_PATHS = [
   "/revoke-sessions",
   "/revoke-other-sessions",
   "/update-session",
+  // SSO, account-linking, token and email-verification surfaces are outside
+  // this application's scope. Disabling them keeps the public route a session
+  // reader even if a provider option later enables one of those features.
+  "/sign-in/social",
+  "/delete-user",
+  "/delete-user/callback",
+  "/link-social",
+  "/unlink-account",
+  "/list-accounts",
+  "/refresh-token",
+  "/get-access-token",
+  "/verify-email",
+  "/send-verification-email",
+  "/set-password",
 ] as const;
 
 type BetterAuthInstance = ReturnType<typeof createAuth>;

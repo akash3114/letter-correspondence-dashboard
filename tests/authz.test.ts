@@ -131,6 +131,38 @@ describe("can", () => {
   });
 });
 
+describe("provider metadata isolation", () => {
+  test("ignores provider-supplied role, state and grant claims", () => {
+    const forgedProviderClaims = {
+      roleId: "forged-super-admin",
+      role: "SUPER_ADMIN",
+      isActive: true,
+      mustChangePassword: false,
+      emailVerified: true,
+      scopeGrants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["configure", "view"],
+        },
+      ],
+    };
+    const forged = {
+      ...user({ role: "HO_USER" }),
+      session: { user: forgedProviderClaims },
+      providerClaims: forgedProviderClaims,
+    } as unknown as AuthorizationUser;
+
+    expect(can(forged, "configure")).toBe(false);
+    expect(can(forged, "view")).toBe(false);
+    expect(canAny(forged, "configure")).toBe(false);
+    expect(canAny(forged, "view")).toBe(false);
+    expect(scopeWhere(forged, "view")).toEqual({ id: { in: [] } });
+  });
+});
+
 describe("scopeWhere", () => {
   test("a global deny excludes all rows, even for Super Admin", () => {
     const admin = user({
