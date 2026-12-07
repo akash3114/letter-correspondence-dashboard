@@ -204,7 +204,11 @@ test("admin password reset revokes sessions and records the change", async () =>
       data: { roleId: adminRole.id },
     });
     await db.session.create({
-      data: { userId: target.id, expiresAt: new Date(Date.now() + 60_000) },
+      data: {
+        userId: target.id,
+        token: randomUUID(),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
     });
     expect(await auth.login(username, password)).toEqual({ ok: true });
     const form = new FormData();
@@ -245,7 +249,11 @@ test("password changes revoke other sessions and audit the change", async () => 
   await auth.login(username, password);
   const currentId = cookie.value!;
   const other = await db.session.create({
-    data: { userId, expiresAt: new Date(Date.now() + 60_000) },
+    data: {
+      userId,
+      token: randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+    },
   });
   expect(
     await auth.changePassword(password, "different valid password"),
@@ -280,7 +288,11 @@ async function asSuperAdmin(run: () => Promise<void>) {
       data: { roleId: adminRole.id },
     });
     const session = await db.session.create({
-      data: { userId, expiresAt: new Date(Date.now() + 60_000) },
+      data: {
+        userId,
+        token: randomUUID(),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
     });
     cookie.value = session.id;
     await run();

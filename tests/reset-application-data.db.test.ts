@@ -150,6 +150,7 @@ async function createResetFixture(tx: Prisma.TransactionClient) {
   await tx.session.create({
     data: {
       userId: junkUser.id,
+      token: randomUUID(),
       expiresAt: new Date(Date.now() + 60_000),
     },
   });

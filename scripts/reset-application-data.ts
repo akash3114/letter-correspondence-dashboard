@@ -1010,6 +1010,14 @@ export async function performResetTransaction(
   await tx.customRoleScopeGrant.deleteMany();
   await tx.customRolePermission.deleteMany();
   await tx.user.deleteMany({ where: { id: { not: admin.id } } });
+  const staleCredentialAccounts = await tx.account.count({
+    where: { userId: { not: admin.id } },
+  });
+  if (staleCredentialAccounts > 0) {
+    fail(
+      `Accounts for deleted users remain after the reset: ${staleCredentialAccounts}.`,
+    );
+  }
   // The preserved admin may still point at a custom role or department; detach
   // it so those tables can be removed without violating the restrictive FK.
   await tx.user.update({

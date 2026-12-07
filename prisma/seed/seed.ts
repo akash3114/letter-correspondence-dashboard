@@ -6,6 +6,7 @@ import type {
 import { hashPassword, validatePasswordPolicy } from "../../lib/auth/password";
 import { AUTH_SETTING_DEFAULTS } from "../../lib/auth/policy";
 import { DEFAULT_ALLOWED_FILE_EXTENSIONS } from "../../lib/validation/files";
+import { ensureCredentialAccount } from "./access";
 import { removeHoAuditAccess } from "./ho-audit";
 import { ROLE_DEFAULTS } from "./roles";
 import masterData from "./projects.json";
@@ -367,15 +368,17 @@ export async function seedWith(
   const role = await tx.role.findUniqueOrThrow({
     where: { key: "SUPER_ADMIN" },
   });
+  const passwordHash = await hashPassword(password);
   const admin = await tx.user.create({
     data: {
       username,
       displayName: options.adminDisplayName?.trim() || "Super Admin",
-      passwordHash: await hashPassword(password),
+      passwordHash,
       roleId: role.id,
       mustChangePassword: true,
     },
   });
+  await ensureCredentialAccount(tx, admin.id, passwordHash);
   await tx.auditEvent.create({
     data: {
       action: "user.seeded",
