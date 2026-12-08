@@ -1,0 +1,5 @@
+PLAN.md
+techstack.md
+generated/prisma/
+generated/prisma8/
+.playwright-mcp/

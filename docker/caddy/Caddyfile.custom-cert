@@ -1,0 +1,45 @@
+# Explicit custom PEM certificate variant. Requires Caddy 2.10+.
+#
+# Use this file by setting CADDYFILE=./docker/caddy/Caddyfile.custom-cert and
+# CADDY_CERT_DIR to the directory containing fullchain.pem and privkey.pem.
+# APP_DOMAIN must match a DNS SAN in the certificate. Caddy still redirects
+# HTTP to HTTPS and stores runtime state in caddy_data/caddy_config.
+#
+# For the local, gitignored NHIT bundle in nhit_ssl_files/, fullchain.pem MUST
+# be assembled in this exact order (leaf, intermediate, cross-signed root):
+#   1. STAR_nhit_co_in.crt
+#   2. SectigoPublicServerAuthenticationCADVR36.crt
+#   3. SectigoPublicServerAuthenticationRootR46_USERTrust.crt
+# Do NOT add USERTrustRSACertificationAuthority.crt: it is the self-signed
+# trust anchor, not a server-chain certificate. The private key is not in the
+# repository; place the matching unencrypted key at /certs/privkey.pem (or
+# change the second path below). Never commit or print private key material.
+#
+# Explicit PEM mode must not fall back to ACME if the certificate is missing or
+# does not match APP_DOMAIN. HTTP->HTTPS redirects remain enabled.
+{
+	auto_https disable_certs
+}
+
+{$APP_DOMAIN} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+
+	request_body {
+		max_size {$MAX_REQUEST_BODY_SIZE:26MiB}
+	}
+
+	reverse_proxy app:3000 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+		header_up -Accept-Encoding
+
+		transport http {
+			compression off
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

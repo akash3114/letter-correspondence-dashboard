@@ -1,0 +1,214 @@
+{
+  "entities": [
+    {
+      "code": "NHIT-EASTERN",
+      "name": "NHIT Eastern Projects Private Limited"
+    },
+    {
+      "code": "NHIT-SOUTHERN",
+      "name": "NHIT Southern Projects Private Limited"
+    },
+    {
+      "code": "NHIT-WESTERN",
+      "name": "NHIT Western Projects Private Limited"
+    }
+  ],
+  "projects": [
+    {
+      "entityCode": "NHIT-EASTERN",
+      "code": "KRK",
+      "name": "Kachugaon-Kalijhar",
+      "state": "Assam",
+      "tollPlaza": "Patagaon, Dhalapara"
+    },
+    {
+      "entityCode": "NHIT-EASTERN",
+      "code": "RKJL",
+      "name": "Rewa-Katni-Jabalpur-Lakhnadon",
+      "state": "Madhya Pradesh",
+      "tollPlaza": "Odhaki, Mohtara, Kherwasani, Boharipar"
+    },
+    {
+      "entityCode": "NHIT-EASTERN",
+      "code": "CHK",
+      "name": "Chichra-Kharagpur",
+      "state": "West Bengal",
+      "tollPlaza": "Balibhasa"
+    },
+    {
+      "entityCode": "NHIT-EASTERN",
+      "code": "OB",
+      "name": "Orai-Bara",
+      "state": "Uttar Pradesh",
+      "tollPlaza": "Usaka"
+    },
+    {
+      "entityCode": "NHIT-EASTERN",
+      "code": "LK",
+      "name": "Lakhnadon-Khawasa",
+      "state": "Madhya Pradesh",
+      "tollPlaza": "Madai, Khawasa"
+    },
+    {
+      "entityCode": "NHIT-EASTERN",
+      "code": "HHC",
+      "name": "Hubli-Haveri-Chitradurga",
+      "state": "Karnataka",
+      "tollPlaza": "Bankapur, Chalageri, Hebbalu"
+    },
+    {
+      "entityCode": "NHIT-EASTERN",
+      "code": "KP",
+      "name": "Kalijhar-Patacharkuchi",
+      "state": "Assam",
+      "tollPlaza": "Galia"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "NR",
+      "name": "Narasannapeta-Ranasthalam",
+      "state": "Andhra Pradesh",
+      "tollPlaza": "Madapam"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "RH",
+      "name": "Ranasthalam to Hanumanthvaka",
+      "state": "Andhra Pradesh",
+      "tollPlaza": "Nathavalasa"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "APA",
+      "name": "Anandapuram-Pendurthi-Anakapalle",
+      "state": "Andhra Pradesh",
+      "tollPlaza": "Marripalem, Dukkavanipalem"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "GDK",
+      "name": "Gundugolanu Devarapalli Kovvur",
+      "state": "Andhra Pradesh",
+      "tollPlaza": "Veeravalli"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "CM",
+      "name": "Chittoor-Mallavaram",
+      "state": "Andhra Pradesh",
+      "tollPlaza": "Gadnaki"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "APTNK",
+      "name": "AP/TN Border to Nalagampalli, AP/Karnataka Border Section",
+      "state": "Andhra Pradesh",
+      "tollPlaza": "Mahasamudram"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "BS",
+      "name": "Bareilly-Sitapur",
+      "state": "Uttar Pradesh",
+      "tollPlaza": "Faridpur, Maigalganj"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "MH",
+      "name": "Muzaffarnagar-Haridwar",
+      "state": "Uttar Pradesh / Uttarakhand",
+      "tollPlaza": "Bahadrabad, Chapar"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "RS",
+      "name": "Raipur-Simga",
+      "state": "Chhattisgarh",
+      "tollPlaza": "Tarpongi"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "SB",
+      "name": "Simga-Bilaspur",
+      "state": "Chhattisgarh",
+      "tollPlaza": "Bhojpuri, Mudipar"
+    },
+    {
+      "entityCode": "NHIT-SOUTHERN",
+      "code": "GMP",
+      "name": "Gandhidham-Mundra Port",
+      "state": "Gujarat",
+      "tollPlaza": "Mokha"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "AS",
+      "name": "Abu Road-Swaroopganj",
+      "state": "Gujarat",
+      "tollPlaza": "Undvariya"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "PA",
+      "name": "Palanpur-Abu Road",
+      "state": "Rajasthan",
+      "tollPlaza": "Khemana"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "BK",
+      "name": "Belgaum-Karnataka Border",
+      "state": "Karnataka",
+      "tollPlaza": "Hattargi, Kognoli"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "CK",
+      "name": "Chittorgarh-Kota",
+      "state": "Rajasthan",
+      "tollPlaza": "Aroli, Bassi, Dhaneshwar"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "AB",
+      "name": "Agra-Bypass",
+      "state": "Uttar Pradesh",
+      "tollPlaza": "Raibha"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "SJ",
+      "name": "Shivpuri-Jhansi",
+      "state": "Madhya Pradesh",
+      "tollPlaza": "Raksha"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "BW",
+      "name": "Borkhedi-Wadner-Deodhari-Kelapur",
+      "state": "Maharashtra",
+      "tollPlaza": "Daroda, Kelapur"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "KK",
+      "name": "Kothkota Kurnool",
+      "state": "Telangana",
+      "tollPlaza": "Pullur"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "ACT",
+      "name": "Amravati-Chikhali-Tarsod",
+      "state": "Maharashtra",
+      "tollPlaza": "Tarod Kasba, Dasarkhed, Kurankhed, Nashirabad"
+    },
+    {
+      "entityCode": "NHIT-WESTERN",
+      "code": "GCA",
+      "name": "Gundugolanu-Chinna Avutapalli",
+      "state": "Andhra Pradesh",
+      "tollPlaza": "Kalaparru"
+    }
+  ]
+}
