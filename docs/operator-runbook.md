@@ -58,10 +58,12 @@ network and publishes 80/443; see `caddy-deployment.md`. The rclone mount is
 bind-mounted via `DOCUMENTS_HOST_PATH`, and staging uses `STAGING_HOST_PATH`.
 The compose file forwards Graph variables, document/quarantine paths,
 `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, `APP_ORIGIN`, database, ClamAV, seed and
-timezone settings. It mounts named volumes at `/data/documents`,
-`/data/staging` and `/data/quarantine` by default. ClamAV downloads signatures
-on first start and can take several minutes. Do not put secret values in the
-committed compose file; inject them from the deployment secret manager.
+timezone settings. It mounts named volumes at `/app/storage/documents`,
+`/app/storage/staging` and `/app/storage/quarantine` by default. ClamAV downloads signatures
+on first start and can take several minutes. For a production override, use a
+reviewed host or remote mount and set `DOCUMENTS_HOST_PATH`/`STAGING_HOST_PATH`
+as needed. Do not put secret values in the committed compose file; inject them
+from the deployment secret manager.
 
 ### DBA-only append-only setup (staging/production)
 
@@ -203,7 +205,7 @@ rclone configuration as a secret (mode `600`), never in the repo.
    optional override reserved for future use.
    For the Compose app, set `DOCUMENTS_HOST_PATH=/mnt/documents` and
    `STAGING_HOST_PATH=/var/lib/letters/staging` in `.env`; the container
-   receives `DOCUMENTS_ROOT=/data/documents` and mounts the host path there.
+   receives `DOCUMENTS_ROOT=/app/storage/documents` and mounts the host path there.
    Host-side `npm run dev` can set `DOCUMENTS_ROOT`/`STAGING_ROOT` directly. The
    current implementation checks `.healthcheck` inside `DOCUMENTS_ROOT`;
    `DOCUMENTS_HEALTHCHECK_FILE` is an optional override reserved for future use.

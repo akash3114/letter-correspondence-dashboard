@@ -340,17 +340,17 @@ Streaming is preserved by:
 
 ## 8. Persistent data and volumes
 
-| Volume           | Mount             | Contents                                                 |
-| ---------------- | ----------------- | -------------------------------------------------------- |
-| `caddy_data`     | `/data`           | ACME account, managed certificates, OCSP state           |
-| `caddy_config`   | `/config`         | Caddy's autosaved runtime configuration                  |
-| `documents_data` | `/data/documents` | Durable `DOCUMENTS_ROOT` when no host bind is configured |
-| `staging_data`   | `/data/staging`   | Local `STAGING_ROOT` when no host bind is configured     |
-| `postgres_data`  | PostgreSQL data   | Existing database volume                                 |
-| `clamav_data`    | ClamAV signatures | Existing signature cache                                 |
+| Volume           | Mount                    | Contents                                                 |
+| ---------------- | ------------------------ | -------------------------------------------------------- |
+| `caddy_data`     | `/data`                  | ACME account, managed certificates, OCSP state           |
+| `caddy_config`   | `/config`                | Caddy's autosaved runtime configuration                  |
+| `documents_data` | `/app/storage/documents` | Durable `DOCUMENTS_ROOT` when no host bind is configured |
+| `staging_data`   | `/app/storage/staging`   | Local `STAGING_ROOT` when no host bind is configured     |
+| `postgres_data`  | PostgreSQL data          | Existing database volume                                 |
+| `clamav_data`    | ClamAV signatures        | Existing signature cache                                 |
 
-The app image creates `/data/documents` and `/data/staging`, owns them as
-`node` (uid/gid 1000), and seeds `/data/documents/.healthcheck`. Empty named
+The app image creates `/app/storage/documents` and `/app/storage/staging`, owns them as
+`node` (uid/gid 1000), and seeds `/app/storage/documents/.healthcheck`. Empty named
 volumes inherit that ownership and sentinel. `/api/health` reports the document
 store as unavailable (and uploads are blocked) when the sentinel is missing.
 
@@ -517,7 +517,7 @@ Expected results:
 | Browser certificate warning           | `APP_DOMAIN` unset/`localhost`, or it does not match the certificate SAN.                                   |
 | HTTP 413 on upload                    | `MAX_REQUEST_BODY_SIZE` too low, or Next body limits were not raised/rebuild not done.                      |
 | “Failed to find Server Action”        | Key changed between build and runtime, or instances use different keys. Rebuild and deploy together.        |
-| Uploads blocked / health degraded     | `/data/documents/.healthcheck` missing; rclone mount down; host bind ownership not uid/gid 1000.            |
+| Uploads blocked / health degraded     | `/app/storage/documents/.healthcheck` missing; rclone mount down; host bind ownership not uid/gid 1000.     |
 | Caddy cannot read custom key          | Mount/ownership/mode; default image is root, custom `user:` needs matching read access.                     |
 | Server Action origin/cross-site error | Host or `X-Forwarded-Host` changed upstream. Preserve the public host; only then consider `allowedOrigins`. |
 

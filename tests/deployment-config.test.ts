@@ -112,13 +112,17 @@ describe("deployment configuration", () => {
     const compose = readRepoFile("docker-compose.yml");
     const dockerfile = readRepoFile("Dockerfile");
 
-    expect(compose).toContain("DOCUMENTS_ROOT: /data/documents");
-    expect(compose).toContain("STAGING_ROOT: /data/staging");
     expect(compose).toContain(
-      "${DOCUMENTS_HOST_PATH:-documents_data}:/data/documents",
+      "DOCUMENTS_ROOT: ${DOCUMENTS_ROOT:-/app/storage/documents}",
     );
     expect(compose).toContain(
-      "${STAGING_HOST_PATH:-staging_data}:/data/staging",
+      "STAGING_ROOT: ${STAGING_ROOT:-/app/storage/staging}",
+    );
+    expect(compose).toContain(
+      "${DOCUMENTS_HOST_PATH:-documents_data}:/app/storage/documents",
+    );
+    expect(compose).toContain(
+      "${STAGING_HOST_PATH:-staging_data}:/app/storage/staging",
     );
     for (const volume of [
       "documents_data",

@@ -822,7 +822,10 @@ describe("Task 7 transport wiring", () => {
   it("no longer uses the 26 MB Server Action upload ceiling", () => {
     const config = source("next.config.ts");
 
-    expect(config).not.toContain("26mb");
+    expect(config).not.toMatch(
+      /serverActions:\s*\{[^}]*bodySizeLimit:\s*"26mb"/s,
+    );
+    expect(config).toContain('proxyClientMaxBodySize: "26mb"');
     expect(config).toContain("bodySizeLimit");
     expect(config).toContain("1mb");
   });

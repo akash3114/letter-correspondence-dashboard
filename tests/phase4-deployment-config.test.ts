@@ -57,9 +57,15 @@ describe("Phase 4 deployment configuration", () => {
       "SKIP_DB_MIGRATIONS: ${SKIP_DB_MIGRATIONS:-false}",
     );
 
-    expect(compose).toContain("documents_data:/app/storage/documents");
-    expect(compose).toContain("staging_data:/app/storage/staging");
-    expect(compose).toContain("quarantine_data:/app/storage/quarantine");
+    expect(compose).toContain(
+      "${DOCUMENTS_HOST_PATH:-documents_data}:/app/storage/documents",
+    );
+    expect(compose).toContain(
+      "${STAGING_HOST_PATH:-staging_data}:/app/storage/staging",
+    );
+    expect(compose).toContain(
+      "${QUARANTINE_HOST_PATH:-quarantine_data}:/app/storage/quarantine",
+    );
     expect(compose).toContain("documents_data:");
     expect(compose).toContain("staging_data:");
     expect(compose).toContain("quarantine_data:");

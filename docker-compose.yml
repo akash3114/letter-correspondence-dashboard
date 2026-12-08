@@ -93,9 +93,9 @@ services:
       # Non-production document storage. Supply the five Graph values from a
       # secret manager (or the local .env) only when Graph is selected. An empty
       # set keeps LOCAL. Compose host mounts override the named-volume defaults.
-      DOCUMENTS_ROOT: /data/documents
-      STAGING_ROOT: /data/staging
-      QUARANTINE_ROOT: /data/quarantine
+      DOCUMENTS_ROOT: ${DOCUMENTS_ROOT:-/app/storage/documents}
+      STAGING_ROOT: ${STAGING_ROOT:-/app/storage/staging}
+      QUARANTINE_ROOT: ${QUARANTINE_ROOT:-/app/storage/quarantine}
       DOCUMENTS_HEALTHCHECK_FILE: ${DOCUMENTS_HEALTHCHECK_FILE:-}
       GRAPH_TENANT_ID: ${GRAPH_TENANT_ID:-}
       GRAPH_CLIENT_ID: ${GRAPH_CLIENT_ID:-}
@@ -109,9 +109,9 @@ services:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     volumes:
       # Host mounts for rclone/SharePoint fallback, or named-volume defaults.
-      - ${DOCUMENTS_HOST_PATH:-documents_data}:/data/documents
-      - ${STAGING_HOST_PATH:-staging_data}:/data/staging
-      - ${QUARANTINE_HOST_PATH:-quarantine_data}:/data/quarantine
+      - ${DOCUMENTS_HOST_PATH:-documents_data}:/app/storage/documents
+      - ${STAGING_HOST_PATH:-staging_data}:/app/storage/staging
+      - ${QUARANTINE_HOST_PATH:-quarantine_data}:/app/storage/quarantine
     networks:
       # Default network reaches db/clamav; edge is only for the TLS proxy.
       - default
