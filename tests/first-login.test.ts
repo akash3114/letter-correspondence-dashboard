@@ -126,9 +126,8 @@ vi.mock("@/lib/db", () => {
       },
       user: { findUnique: async () => user() },
       account: { updateMany: async () => ({ count: 1 }) },
-      $transaction: async (
-        callback: (tx: unknown) => Promise<unknown>,
-      ) => callback(transactionClient),
+      $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback(transactionClient),
     },
   };
 });

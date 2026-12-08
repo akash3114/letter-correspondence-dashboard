@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { HO_ACCOUNT, PROJECT_MANAGER_ACCOUNTS } from "@/prisma/seed/assignments";
+import {
+  HO_ACCOUNT,
+  PROJECT_MANAGER_ACCOUNTS,
+} from "@/prisma/seed/assignments";
 import { seedAccess } from "@/prisma/seed/access";
 import { seedWith } from "@/prisma/seed/seed";
 import { db } from "./support/test-db";
@@ -58,9 +61,7 @@ test("User and Session carry the additive Better Auth mapping columns", async ()
   `;
 
   const column = (table: string, name: string) =>
-    columns.find(
-      (row) => row.table_name === table && row.column_name === name,
-    );
+    columns.find((row) => row.table_name === table && row.column_name === name);
 
   expect(column("User", "authEmail")).toMatchObject({
     is_nullable: "YES",

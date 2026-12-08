@@ -95,7 +95,10 @@ async function migrationDirectories() {
 }
 
 async function applyMigration(client, name) {
-  const sql = await readFile(join(MIGRATIONS_DIR, name, "migration.sql"), "utf8");
+  const sql = await readFile(
+    join(MIGRATIONS_DIR, name, "migration.sql"),
+    "utf8",
+  );
   await client.query("BEGIN");
   try {
     await client.query(sql);
@@ -125,8 +128,18 @@ async function insertLegacyFixtures(client) {
   const roleId = role.rows[0].id;
 
   const users = [
-    [USER_DUPLICATE_FIRST, "verify-user-1", "Dup@Example.test", "verify-hash-1"],
-    [USER_DUPLICATE_SECOND, "verify-user-2", "dup@example.test", "verify-hash-2"],
+    [
+      USER_DUPLICATE_FIRST,
+      "verify-user-1",
+      "Dup@Example.test",
+      "verify-hash-1",
+    ],
+    [
+      USER_DUPLICATE_SECOND,
+      "verify-user-2",
+      "dup@example.test",
+      "verify-hash-2",
+    ],
     [USER_NULL_EMAIL, "verify-user-3", null, "verify-hash-3"],
   ];
   for (const [id, username, email, passwordHash] of users) {
@@ -194,7 +207,10 @@ async function verifyBackfill(client) {
   );
   for (const row of accounts.rows) {
     assert(row.accountId === row.id, `${row.id} has no credential accountId`);
-    assert(row.providerId === "credential", `${row.id} is not a credential account`);
+    assert(
+      row.providerId === "credential",
+      `${row.id} is not a credential account`,
+    );
     assert(
       row.password === row.passwordHash,
       `${row.id} credential password does not match its Argon2id hash`,
@@ -219,7 +235,10 @@ async function verifyBackfill(client) {
     `SELECT "id" FROM "UserScopeGrant" WHERE "id" = $1`,
     [GRANT_ID],
   );
-  assert(grant.rows.length === 1, "the legacy scope grant id changed or vanished");
+  assert(
+    grant.rows.length === 1,
+    "the legacy scope grant id changed or vanished",
+  );
 
   const audit = await client.query(
     `SELECT "id" FROM "AuditEvent" WHERE "id" = $1`,
@@ -228,7 +247,10 @@ async function verifyBackfill(client) {
   assert(audit.rows.length === 1, "the legacy audit id changed or vanished");
 
   const foreignKeys = await userForeignKeys(client);
-  const expected = [...EXISTING_USER_FOREIGN_KEYS, "Account_userId_fkey"].sort();
+  const expected = [
+    ...EXISTING_USER_FOREIGN_KEYS,
+    "Account_userId_fkey",
+  ].sort();
   assert(
     foreignKeys.length === expected.length,
     `expected 18 "User" foreign keys, found ${foreignKeys.length}`,
@@ -238,7 +260,10 @@ async function verifyBackfill(client) {
     `"User" foreign keys changed: ${foreignKeys.join(", ")}`,
   );
   for (const name of EXISTING_USER_FOREIGN_KEYS) {
-    assert(foreignKeys.includes(name), `the existing foreign key ${name} is missing`);
+    assert(
+      foreignKeys.includes(name),
+      `the existing foreign key ${name} is missing`,
+    );
   }
 
   return {

@@ -28,10 +28,7 @@ const cookie = vi.hoisted(() => ({ value: null as string | null }));
  * cookie is represented by no current provider session.
  */
 vi.mock("@/lib/auth/provider", () => ({
-  signInWithUsername: async (input: {
-    username: string;
-    password: string;
-  }) => {
+  signInWithUsername: async (input: { username: string; password: string }) => {
     providerState.signInCalls += 1;
     if (providerState.rejectNextSignIn) {
       providerState.rejectNextSignIn = false;
@@ -383,8 +380,9 @@ test("lengthening the idle timeout extends an unexpired session", async () => {
 
   expect((await auth.getCurrentUser())?.id).toBe(userId);
   expect(
-    (await db.session.findUniqueOrThrow({ where: { id: sessionId } })).expiresAt
-      .getTime(),
+    (
+      await db.session.findUniqueOrThrow({ where: { id: sessionId } })
+    ).expiresAt.getTime(),
   ).toBeGreaterThan(Date.now() + 290_000);
 });
 
@@ -399,7 +397,9 @@ test("changePassword dual-writes the hash, keeps the current session and revokes
     },
   });
 
-  expect(await auth.changePassword(password, newPassword)).toEqual({ ok: true });
+  expect(await auth.changePassword(password, newPassword)).toEqual({
+    ok: true,
+  });
 
   const updated = await db.user.findUniqueOrThrow({ where: { id: userId } });
   const account = await db.account.findFirstOrThrow({
