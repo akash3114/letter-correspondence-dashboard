@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24.11 <25"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -23,8 +26,10 @@
     "seed:demo-claims": "tsx scripts/seed-demo-claims.ts",
     "reset:data": "tsx scripts/reset-application-data.ts",
     "reset:storage": "tsx scripts/reset-storage.ts",
-    "db:contract": "prisma contract emit",
     "test:db": "vitest run --project db",
+    "test:db:up": "docker compose --profile test up -d --wait db-test",
+    "test:db:down": "docker compose --profile test rm -sf db-test",
+    "db:test:deploy": "node scripts/test-db-deploy.mjs",
     "verify:append-only": "node scripts/verify-append-only.mjs",
     "graph:spike": "node --import tsx scripts/graph-spike.ts",
     "graph:smoke": "node --conditions=react-server --import tsx scripts/graph-smoke.ts",
@@ -36,12 +41,13 @@
     "postinstall": "prisma7 generate --config prisma7.config.ts"
   },
   "dependencies": {
+    "@better-auth/prisma-adapter": "1.7.29",
     "@node-rs/argon2": "^2.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "@prisma/orm-postgres": "8.0.0-rc.25",
     "@prisma/prisma7": "7.10.1",
     "@tanstack/react-table": "^9.3.1",
+    "better-auth": "1.7.29",
     "cn": "^0.5.2",
     "dotenv": "^18.0.10",
     "lucide-react": "^1.80.0",
@@ -64,13 +70,15 @@
     "eslint-config-next": "16.4.6",
     "prettier": "^3.6.2",
     "prettier-plugin-tailwindcss": "^0.6.14",
-    "prisma": "8.0.0-rc.36",
+    "prisma": "7.10.1",
     "shadcn": "^4.23.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
+    "vite": "8.3.8",
     "vitest": "^5.1.2"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
     "effect": "3.22.5"
   }
 }

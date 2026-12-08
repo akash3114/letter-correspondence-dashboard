@@ -124,6 +124,14 @@ async function createResetFixture(tx: Prisma.TransactionClient) {
       mustChangePassword: false,
     },
   });
+  await tx.account.create({
+    data: {
+      accountId: junkUser.id,
+      providerId: "credential",
+      userId: junkUser.id,
+      password: junkUser.passwordHash,
+    },
+  });
   await tx.user.update({
     where: { id: admin.id },
     data: { customRoleId: customRole.id, departmentId: department.id },
@@ -150,6 +158,7 @@ async function createResetFixture(tx: Prisma.TransactionClient) {
   await tx.session.create({
     data: {
       userId: junkUser.id,
+      token: randomUUID(),
       expiresAt: new Date(Date.now() + 60_000),
     },
   });
@@ -502,6 +511,32 @@ test("resets business, workflow and access data in one rolled-back transaction",
       expect(user.mustChangePassword).toBe(true);
       expect(user.passwordChangedAt).toBeNull();
       expect(user.passwordHash).toMatch(/^\$argon2id\$/);
+    }
+
+    expect(
+      await tx.account.count({ where: { userId: fixture.junkUser.id } }),
+    ).toBe(0);
+    const resetUsers = await tx.user.findMany({
+      select: { id: true, passwordHash: true },
+    });
+    const resetAccounts = await tx.account.findMany({
+      where: { providerId: "credential" },
+      select: { userId: true, accountId: true, password: true },
+    });
+    expect(resetUsers).toHaveLength(20);
+    expect(resetAccounts).toHaveLength(resetUsers.length);
+    const userIds = new Set(resetUsers.map((user) => user.id));
+    expect(resetAccounts.every((account) => userIds.has(account.userId))).toBe(
+      true,
+    );
+    for (const user of resetUsers) {
+      const account = resetAccounts.find(
+        (candidate) => candidate.userId === user.id,
+      );
+      expect(account).toMatchObject({
+        accountId: user.id,
+        password: user.passwordHash,
+      });
     }
 
     const projects = await tx.project.findMany({

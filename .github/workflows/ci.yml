@@ -37,8 +37,12 @@ jobs:
     env:
       DATABASE_URL: postgresql://letters:letters_ci@127.0.0.1:5432/letters_test?schema=public
       TEST_DATABASE_URL: postgresql://letters:letters_ci@127.0.0.1:5432/letters_test?schema=public
+      BETTER_AUTH_SECRET: ci-only-better-auth-secret-000000000000
+      BETTER_AUTH_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -55,7 +59,7 @@ jobs:
       - name: Apply migrations and verify schema has no drift
         run: |
           npm run db:deploy
-          npx prisma7 migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+          npx prisma7 migrate diff --config prisma7.config.ts --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
       - run: npm run test:db
       - run: npm run build

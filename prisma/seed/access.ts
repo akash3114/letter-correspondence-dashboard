@@ -1,4 +1,8 @@
 import type { Action, Prisma } from "../../generated/prisma/client";
+import {
+  createCredentialAccount,
+  updateCredentialPassword,
+} from "../../lib/auth/credential-account";
 import { hashPassword, validatePasswordPolicy } from "../../lib/auth/password";
 import {
   HO_ACCOUNT,
@@ -199,12 +203,14 @@ export async function seedAccess(
 
     if (!existing) {
       // Hash each new password independently: every user gets a unique salt.
+      const passwordHash = await hashPassword(temporaryPassword);
       const user = await tx.user.create({
         data: {
           username: account.username,
           email: account.email,
+          authEmail: account.email,
           displayName: account.displayName,
-          passwordHash: await hashPassword(temporaryPassword),
+          passwordHash,
           roleId: projectManagerRole.id,
           isActive: true,
           mustChangePassword: true,
@@ -215,16 +221,19 @@ export async function seedAccess(
           customRoleId: null,
         },
       });
+      await createCredentialAccount(tx, user.id, passwordHash);
       await tx.userScopeGrant.createMany({
         data: projectGrantData(user.id, account),
       });
     } else if (resetCredentials) {
+      const passwordHash = await hashPassword(temporaryPassword);
       const user = await tx.user.update({
         where: { id: existing.id },
         data: {
           email: account.email,
+          authEmail: account.email,
           displayName: account.displayName,
-          passwordHash: await hashPassword(temporaryPassword),
+          passwordHash,
           roleId: projectManagerRole.id,
           isActive: true,
           mustChangePassword: true,
@@ -235,6 +244,7 @@ export async function seedAccess(
           customRoleId: null,
         },
       });
+      await updateCredentialPassword(tx, user.id, passwordHash);
       await tx.session.deleteMany({ where: { userId: user.id } });
       await tx.userScopeGrant.deleteMany({ where: { userId: user.id } });
       await tx.userScopeGrant.createMany({
@@ -247,10 +257,12 @@ export async function seedAccess(
         where: { id: existing.id },
         data: {
           email: account.email,
+          authEmail: account.email,
           displayName: account.displayName,
           roleId: projectManagerRole.id,
         },
       });
+      await updateCredentialPassword(tx, user.id, user.passwordHash);
       const existingProjectIds = new Set(
         (
           await tx.userScopeGrant.findMany({
@@ -283,12 +295,14 @@ export async function seedAccess(
   });
 
   if (!existingHo) {
+    const passwordHash = await hashPassword(temporaryPassword);
     const hoUser = await tx.user.create({
       data: {
         username: HO_ACCOUNT.username,
         email: HO_ACCOUNT.email,
+        authEmail: HO_ACCOUNT.email,
         displayName: HO_ACCOUNT.displayName,
-        passwordHash: await hashPassword(temporaryPassword),
+        passwordHash,
         roleId: hoRole.id,
         isActive: true,
         mustChangePassword: true,
@@ -299,14 +313,17 @@ export async function seedAccess(
         customRoleId: null,
       },
     });
+    await createCredentialAccount(tx, hoUser.id, passwordHash);
     await tx.userScopeGrant.create({ data: hoGrantData(hoUser.id) });
   } else if (resetCredentials) {
+    const passwordHash = await hashPassword(temporaryPassword);
     const hoUser = await tx.user.update({
       where: { id: existingHo.id },
       data: {
         email: HO_ACCOUNT.email,
+        authEmail: HO_ACCOUNT.email,
         displayName: HO_ACCOUNT.displayName,
-        passwordHash: await hashPassword(temporaryPassword),
+        passwordHash,
         roleId: hoRole.id,
         isActive: true,
         mustChangePassword: true,
@@ -317,6 +334,7 @@ export async function seedAccess(
         customRoleId: null,
       },
     });
+    await updateCredentialPassword(tx, hoUser.id, passwordHash);
     await tx.session.deleteMany({ where: { userId: hoUser.id } });
     await tx.userScopeGrant.deleteMany({ where: { userId: hoUser.id } });
     await tx.userScopeGrant.create({ data: hoGrantData(hoUser.id) });
@@ -325,10 +343,12 @@ export async function seedAccess(
       where: { id: existingHo.id },
       data: {
         email: HO_ACCOUNT.email,
+        authEmail: HO_ACCOUNT.email,
         displayName: HO_ACCOUNT.displayName,
         roleId: hoRole.id,
       },
     });
+    await updateCredentialPassword(tx, hoUser.id, hoUser.passwordHash);
     const existingGlobalGrant = await tx.userScopeGrant.findFirst({
       where: {
         userId: hoUser.id,

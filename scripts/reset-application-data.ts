@@ -853,6 +853,35 @@ async function assertResetInvariants(
     fail("The preserved Super Admin password-change flag changed.");
   }
 
+  const resetUsers = await tx.user.findMany({
+    select: { id: true, passwordHash: true },
+  });
+  const credentialAccounts = await tx.account.findMany({
+    where: { providerId: "credential" },
+    select: { userId: true, accountId: true, password: true },
+  });
+  assertCount(
+    credentialAccounts.length,
+    resetUsers.length,
+    "Credential accounts",
+  );
+  for (const user of resetUsers) {
+    const account = credentialAccounts.find(
+      (candidate) => candidate.userId === user.id,
+    );
+    if (!account) {
+      fail(`The credential account for ${user.id} is missing.`);
+    }
+    if (
+      account.accountId !== user.id ||
+      account.password !== user.passwordHash
+    ) {
+      fail(
+        `The credential account for ${user.id} is out of step with its password hash.`,
+      );
+    }
+  }
+
   await assertTriggerEnabled(tx, "O");
 }
 
@@ -1010,6 +1039,14 @@ export async function performResetTransaction(
   await tx.customRoleScopeGrant.deleteMany();
   await tx.customRolePermission.deleteMany();
   await tx.user.deleteMany({ where: { id: { not: admin.id } } });
+  const staleCredentialAccounts = await tx.account.count({
+    where: { userId: { not: admin.id } },
+  });
+  if (staleCredentialAccounts > 0) {
+    fail(
+      `Accounts for deleted users remain after the reset: ${staleCredentialAccounts}.`,
+    );
+  }
   // The preserved admin may still point at a custom role or department; detach
   // it so those tables can be removed without violating the restrictive FK.
   await tx.user.update({

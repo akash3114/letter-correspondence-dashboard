@@ -211,11 +211,17 @@ add `--volumes` unless you intend to permanently delete the local database.
 
 ### Prisma commands
 
-`npm install` / `npm ci` generates the ignored client in `generated/prisma`.
-Generation and schema validation do not require a live database or
-`DATABASE_URL`; migration commands and application database access require it.
-Prisma CLI reads `.env` via `prisma.config.ts`. Use `.env` rather than
-Next.js-only `.env.local` for shared CLI/runtime configuration.
+Node.js 24 (`>=24.11 <25`) is the only supported toolchain; `.nvmrc` pins the
+LTS major. `npm install` / `npm ci` generates the ignored client in
+`generated/prisma`. Generation and schema validation do not require a live
+database or `DATABASE_URL`; migration commands and application database access
+require it. Prisma CLI reads `.env` via `prisma7.config.ts`. Use `.env` rather
+than Next.js-only `.env.local` for shared CLI/runtime configuration.
+
+The default Prisma tooling is Prisma 7.10.1 (`prisma`, `@prisma/prisma7`,
+`@prisma/client`, `@prisma/adapter-pg`). The Prisma 8 RC contract tooling is
+parked: `prisma.config.ts`, `@prisma/orm-postgres`, `temporal-polyfill`, the
+`db:contract` script and `generated/prisma8` are not part of the default path.
 
 ```bash
 npm run db:validate
@@ -347,24 +353,28 @@ npm run build
 Run `npm run format` to format the project. `npm test` runs Vitest unit tests
 (no database needed); `npm run test:watch` runs them in watch mode.
 
-Database tests (`tests/**/*.db.test.ts`) use Vitest's `db` project. Point
-`TEST_DATABASE_URL` at a separate PostgreSQL database, apply migrations to
-that database, then run:
+Database tests (`tests/**/*.db.test.ts`) use Vitest's `db` project against a
+disposable PostgreSQL 16 container defined by the Compose `test` profile. The
+container stores data only in `tmpfs`, exposes port `55432` on `127.0.0.1`, and
+is removed by `npm run test:db:down`, so its data is discarded. Never load a
+production dump or point `TEST_DATABASE_URL` at a shared database.
 
 ```powershell
-$env:TEST_DATABASE_URL = "postgresql://letters:letters_local@127.0.0.1:5432/letters_test?schema=public"
-$env:DATABASE_URL = $env:TEST_DATABASE_URL
-npm run db:deploy
+$env:TEST_DATABASE_URL = "postgresql://letters_test:letters_test_local@127.0.0.1:55432/letters_test?schema=public"
+npm run test:db:up
+npm run db:test:deploy
 npm run test:db
-Remove-Item Env:DATABASE_URL, Env:TEST_DATABASE_URL
+npm run test:db:down
+Remove-Item Env:TEST_DATABASE_URL
 ```
 
-Create `letters_test` first (for example,
-`docker compose exec db createdb -U letters letters_test` with the example
-credentials). Tests reject a missing `TEST_DATABASE_URL`, roll back their
-fixtures, and cover exact money/date round trips, relational metadata, history
-links, uniqueness, restrictive deletion, cross-matter/project integrity, and
-seed idempotency.
+`npm run db:test:deploy` applies the existing migrations through
+`prisma7 migrate deploy` after refusing any URL that is not loopback, does not
+name a test database, or uses the restricted `letters_app` role. Override the
+host port with `TEST_POSTGRES_PORT` if `55432` is unavailable. Tests reject a
+missing or unsafe `TEST_DATABASE_URL`, roll back their fixtures, and cover exact
+money/date round trips, relational metadata, history links, uniqueness,
+restrictive deletion, cross-matter/project integrity, and seed idempotency.
 
 ## Continuous integration
 

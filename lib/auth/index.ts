@@ -1,16 +1,16 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { Action, RoleKey } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { mergeEffectiveAccess } from "@/lib/authz";
 import {
-  clearSessionCookie,
-  readSessionId,
-  setSessionCookie,
-} from "@/lib/auth/session";
+  getProviderSession,
+  revokeProviderSession,
+  signInWithUsername,
+} from "@/lib/auth/provider";
+import { clearSessionCookie } from "@/lib/auth/session";
 import {
   hashPassword,
   validatePasswordPolicy,
@@ -60,10 +60,11 @@ export type CurrentUser = {
 };
 
 export type LoginResult =
-  { ok: true } | { ok: false; reason: "invalid_credentials" | "locked" };
+  | { ok: true; user: CurrentUser }
+  | { ok: false; reason: "invalid_credentials" | "locked" };
 
 type LoginTransactionResult =
-  | { ok: true; sessionId: string }
+  | { ok: true; userId: string }
   | { ok: false; reason: "invalid_credentials" | "locked" };
 
 export async function login(
@@ -76,6 +77,8 @@ export async function login(
   const policy = await getAuthPolicy();
   const { db } = await import("@/lib/db");
 
+  // The application owns lockout and password verification. The provider is
+  // only asked to issue a session once this transaction has committed.
   const result = await db.$transaction(
     async (tx): Promise<LoginTransactionResult> => {
       const [user] = username
@@ -154,88 +157,78 @@ export async function login(
         data: { failedLoginCount: 0, lockedUntil: null },
       });
 
-      const sessionId = randomUUID();
-      await tx.session.create({
-        data: {
-          id: sessionId,
-          userId: user.id,
-          lastSeenAt: now,
-          expiresAt: new Date(
-            now.getTime() + policy.sessionIdleTimeoutSeconds * 1000,
-          ),
-          ip: metadata.ip,
-          userAgent: metadata.userAgent,
-        },
-      });
-      await logAudit(tx, {
-        userId: user.id,
-        action: "auth.login.succeeded",
-        entityType: "User",
-        entityId: user.id,
-        ip: metadata.ip,
-      });
-      return { ok: true, sessionId };
+      return { ok: true, userId: user.id };
     },
   );
 
   if (!result.ok) return result;
-  await setSessionCookie(result.sessionId);
-  return { ok: true };
+
+  try {
+    await signInWithUsername({ username, password });
+  } catch {
+    await db.$transaction(async (tx) => {
+      await logAudit(tx, {
+        userId: result.userId,
+        action: "auth.login.failed",
+        entityType: "User",
+        entityId: result.userId,
+        ip: metadata.ip,
+        meta: { reason: "provider_rejected" },
+      });
+    });
+    return { ok: false, reason: "invalid_credentials" };
+  }
+
+  await db.$transaction(async (tx) => {
+    await logAudit(tx, {
+      userId: result.userId,
+      action: "auth.login.succeeded",
+      entityType: "User",
+      entityId: result.userId,
+      ip: metadata.ip,
+    });
+  });
+
+  const user = await loadCurrentUser(result.userId);
+  if (!user) return { ok: false, reason: "invalid_credentials" };
+  return { ok: true, user };
 }
 
-export async function getCurrentUser(): Promise<CurrentUser | null> {
-  await connection();
-  const sessionId = await readSessionId();
-  if (!sessionId) return null;
-
-  const now = new Date();
-  const policy = await getAuthPolicy();
+/**
+ * Shared loader for the database-owned identity, role and grants. Provider
+ * metadata never supplies authorization data; every field here is read from
+ * the application tables.
+ */
+async function loadCurrentUser(userId: string): Promise<CurrentUser | null> {
   const { db } = await import("@/lib/db");
-  const timeoutMs = policy.sessionIdleTimeoutSeconds * 1000;
-  const session = await db.session.findUnique({
-    where: { id: sessionId },
+  const user = await db.user.findUnique({
+    where: { id: userId },
     select: {
       id: true,
-      expiresAt: true,
-      lastSeenAt: true,
-      user: {
+      username: true,
+      displayName: true,
+      email: true,
+      isActive: true,
+      mustChangePassword: true,
+      departmentId: true,
+      customRoleId: true,
+      department: { select: { isActive: true } },
+      role: {
         select: {
           id: true,
-          username: true,
-          displayName: true,
-          email: true,
+          key: true,
+          name: true,
+          permissions: { select: { action: true } },
+        },
+      },
+      // Custom roles keep the stable system role identity. Their permissions
+      // and scopes are additive, never able to grant `configure`, which
+      // remains a Super Admin capability.
+      customRole: {
+        select: {
+          id: true,
           isActive: true,
-          mustChangePassword: true,
-          departmentId: true,
-          customRoleId: true,
-          department: { select: { isActive: true } },
-          role: {
-            select: {
-              id: true,
-              key: true,
-              name: true,
-              permissions: { select: { action: true } },
-            },
-          },
-          // Custom roles keep the stable system role identity. Their
-          // permissions and scopes are additive, never able to grant
-          // `configure`, which remains a Super Admin capability.
-          customRole: {
-            select: {
-              id: true,
-              isActive: true,
-              permissions: { select: { action: true } },
-              scopeGrants: {
-                select: {
-                  effect: true,
-                  entityId: true,
-                  projectId: true,
-                  claimTypeId: true,
-                  actions: true,
-                },
-              },
-            },
-          },
+          permissions: { select: { action: true } },
           scopeGrants: {
             select: {
               effect: true,
@@ -247,14 +240,67 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
           },
         },
       },
+      scopeGrants: {
+        select: {
+          effect: true,
+          entityId: true,
+          projectId: true,
+          claimTypeId: true,
+          actions: true,
+        },
+      },
     },
   });
 
-  if (!session || !session.user.isActive) return null;
+  if (!user || !user.isActive) return null;
+
+  const effectiveAccess = mergeEffectiveAccess({
+    rolePermissions: user.role.permissions,
+    personalScopeGrants: user.scopeGrants,
+    customRole: user.customRole,
+  });
+
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    email: user.email,
+    mustChangePassword: user.mustChangePassword,
+    role: { ...user.role, permissions: effectiveAccess.permissions },
+    systemPermissions: user.role.permissions,
+    departmentId: user.department?.isActive ? user.departmentId : null,
+    customRoleId: effectiveAccess.customRoleId,
+    scopeGrants: effectiveAccess.scopeGrants,
+    personalScopeGrants: user.scopeGrants,
+  };
+}
+
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  await connection();
+  const providerSession = await getProviderSession();
+  if (!providerSession) return null;
+
+  const now = new Date();
+  const policy = await getAuthPolicy();
+  const { db } = await import("@/lib/db");
+  const timeoutMs = policy.sessionIdleTimeoutSeconds * 1000;
+  const session = await db.session.findUnique({
+    where: { id: providerSession.sessionId },
+    select: {
+      id: true,
+      userId: true,
+      expiresAt: true,
+      lastSeenAt: true,
+    },
+  });
+
+  if (!session || session.userId !== providerSession.userId) return null;
+
   const idleCutoff = new Date(now.getTime() - timeoutMs);
   const refreshed = await db.session.updateMany({
     where: {
       id: session.id,
+      userId: providerSession.userId,
       expiresAt: { gt: now },
       lastSeenAt: { gt: idleCutoff },
     },
@@ -273,27 +319,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     return null;
   }
 
-  const effectiveAccess = mergeEffectiveAccess({
-    rolePermissions: session.user.role.permissions,
-    personalScopeGrants: session.user.scopeGrants,
-    customRole: session.user.customRole,
-  });
-
-  return {
-    id: session.user.id,
-    username: session.user.username,
-    displayName: session.user.displayName,
-    email: session.user.email,
-    mustChangePassword: session.user.mustChangePassword,
-    role: { ...session.user.role, permissions: effectiveAccess.permissions },
-    systemPermissions: session.user.role.permissions,
-    departmentId: session.user.department?.isActive
-      ? session.user.departmentId
-      : null,
-    customRoleId: effectiveAccess.customRoleId,
-    scopeGrants: effectiveAccess.scopeGrants,
-    personalScopeGrants: session.user.scopeGrants,
-  };
+  return loadCurrentUser(providerSession.userId);
 }
 
 export async function requireUser(
@@ -311,9 +337,11 @@ export async function changePassword(
   currentPassword: string,
   newPassword: string,
 ): Promise<{ ok: true } | { ok: false; reason: "invalid" | "policy" }> {
-  const sessionId = await readSessionId();
+  const providerSession = await getProviderSession();
   const user = await getCurrentUser();
-  if (!user || !sessionId) return { ok: false, reason: "invalid" };
+  if (!user || !providerSession || providerSession.userId !== user.id) {
+    return { ok: false, reason: "invalid" };
+  }
 
   const policyError = validatePasswordPolicy(newPassword);
   if (policyError) return { ok: false, reason: "policy" };
@@ -333,7 +361,7 @@ export async function changePassword(
     `;
     const activeSession = await tx.session.findFirst({
       where: {
-        id: sessionId,
+        id: providerSession.sessionId,
         userId: user.id,
         expiresAt: { gt: now },
         lastSeenAt: {
@@ -360,8 +388,24 @@ export async function changePassword(
         lockedUntil: null,
       },
     });
+    // Keep the provider credential in lockstep with the canonical app hash.
+    await tx.account.upsert({
+      where: {
+        providerId_accountId: {
+          providerId: "credential",
+          accountId: user.id,
+        },
+      },
+      create: {
+        providerId: "credential",
+        accountId: user.id,
+        userId: user.id,
+        password: newPasswordHash,
+      },
+      update: { password: newPasswordHash },
+    });
     await tx.session.deleteMany({
-      where: { userId: user.id, id: { not: sessionId } },
+      where: { userId: user.id, id: { not: providerSession.sessionId } },
     });
     await logAudit(tx, {
       userId: user.id,
@@ -376,24 +420,22 @@ export async function changePassword(
 }
 
 export async function logout() {
-  const sessionId = await readSessionId();
+  const providerSession = await getProviderSession();
+  if (!providerSession) {
+    await clearSessionCookie();
+    return;
+  }
+
+  await revokeProviderSession(providerSession);
   await clearSessionCookie();
-  if (!sessionId) return;
 
   const { db } = await import("@/lib/db");
   await db.$transaction(async (tx) => {
-    const session = await tx.session.findUnique({
-      where: { id: sessionId },
-      select: { id: true, userId: true },
-    });
-    if (!session) return;
-
-    await tx.session.delete({ where: { id: session.id } });
     await logAudit(tx, {
-      userId: session.userId,
+      userId: providerSession.userId,
       action: "auth.logout",
       entityType: "User",
-      entityId: session.userId,
+      entityId: providerSession.userId,
     });
   });
 }

@@ -21,6 +21,22 @@ const source = (relative: string) =>
 const shellAvailable = spawnSync("sh", ["-c", "exit 0"]).status === 0;
 
 describe("Phase 4 deployment configuration", () => {
+  it("provides build-time database and Better Auth configuration", () => {
+    const compose = source("docker-compose.yml");
+    const dockerfile = source("Dockerfile");
+
+    expect(compose).toContain(
+      "DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public",
+    );
+    expect(compose).toContain(
+      "BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${APP_PORT:-3000}}",
+    );
+    expect(dockerfile).toContain("ARG DATABASE_URL");
+    expect(dockerfile).toContain("ARG BETTER_AUTH_URL");
+    expect(dockerfile).toContain("ENV DATABASE_URL=$DATABASE_URL");
+    expect(dockerfile).toContain("ENV BETTER_AUTH_URL=$BETTER_AUTH_URL");
+  });
+
   it("forwards Graph and document storage settings and mounts non-production stores", () => {
     const compose = source("docker-compose.yml");
 

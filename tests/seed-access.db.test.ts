@@ -180,6 +180,55 @@ test("is idempotent and replaces rather than duplicates grants", async () => {
   });
 });
 
+test("keeps credential accounts in step when resetting temporary passwords", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    await seedWith(tx, {
+      adminUsername: `access-reset-${randomUUID()}`,
+      adminPassword: `${randomUUID()}!A1`,
+    });
+    await seedAccess(tx, { temporaryPassword });
+    const usernames = [
+      ...PROJECT_MANAGER_ACCOUNTS.map((account) => account.username),
+      HO_ACCOUNT.username,
+    ];
+    const before = await tx.user.findMany({
+      where: { username: { in: usernames } },
+      select: { id: true, passwordHash: true },
+    });
+    const resetPassword = `${randomUUID()}!A1`;
+
+    await seedAccess(tx, {
+      temporaryPassword: resetPassword,
+      resetCredentials: true,
+    });
+
+    const after = await tx.user.findMany({
+      where: { username: { in: usernames } },
+      select: {
+        id: true,
+        email: true,
+        authEmail: true,
+        passwordHash: true,
+      },
+    });
+    expect(after).toHaveLength(before.length);
+    for (const user of after) {
+      const previous = before.find((candidate) => candidate.id === user.id)!;
+      expect(user.passwordHash).not.toBe(previous.passwordHash);
+      expect(await verifyPassword(user.passwordHash, resetPassword)).toBe(true);
+      expect(user.authEmail).toBe(user.email);
+      const accounts = await tx.account.findMany({
+        where: { userId: user.id, providerId: "credential" },
+      });
+      expect(accounts).toHaveLength(1);
+      expect(accounts[0]).toMatchObject({
+        accountId: user.id,
+        password: user.passwordHash,
+      });
+    }
+  });
+});
+
 test("refuses to overwrite the preserved Super Admin username", async () => {
   await inRolledBackTransaction(async (tx) => {
     await seedWith(tx, {

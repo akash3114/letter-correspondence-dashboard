@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Action, RoleKey } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/auth";
@@ -78,6 +79,76 @@ beforeEach(() => {
   mocks.matterFindMany.mockResolvedValue([{ id: "matter-1" }]);
   mocks.auditFindMany.mockResolvedValue([auditRow()]);
   mocks.auditCount.mockResolvedValue(1);
+});
+
+const AUTH_AUDIT_VOCABULARY = [
+  "auth.login.failed",
+  "auth.login.locked",
+  "auth.login.succeeded",
+  "auth.logout",
+  "auth.password.changed",
+] as const;
+
+const USER_AUDIT_VOCABULARY = [
+  "user.created",
+  "user.updated",
+  "user.password_reset",
+  "user.seeded",
+] as const;
+
+function source(relativePath: string) {
+  return readFileSync(new URL(relativePath, import.meta.url), "utf8");
+}
+
+function auditActions(file: string) {
+  return [...source(file).matchAll(/action:\s*"([^"]+)"/g)].map(
+    (match) => match[1],
+  );
+}
+
+describe("audit vocabulary", () => {
+  it("writes only approved authentication and user lifecycle actions", () => {
+    const files = [
+      "../lib/auth/index.ts",
+      "../app/(workspace)/admin/users/actions.ts",
+      "../prisma/seed/seed.ts",
+    ];
+    const allowed: string[] = [
+      ...AUTH_AUDIT_VOCABULARY,
+      ...USER_AUDIT_VOCABULARY,
+    ];
+
+    for (const file of files) {
+      const actions = auditActions(file);
+      expect(actions.length, file).toBeGreaterThan(0);
+      for (const action of actions) {
+        const existingFamily =
+          action.startsWith("user.") || action.startsWith("role.");
+        expect(
+          existingFamily || allowed.includes(action),
+          `${file}: ${action}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("keeps every auth and user lifecycle action name byte-identical", () => {
+    const authSource = source("../lib/auth/index.ts");
+    const adminSource = source("../app/(workspace)/admin/users/actions.ts");
+    const seedSource = source("../prisma/seed/seed.ts");
+
+    for (const action of AUTH_AUDIT_VOCABULARY) {
+      expect(authSource).toContain(`action: "${action}"`);
+    }
+    for (const action of [
+      "user.created",
+      "user.updated",
+      "user.password_reset",
+    ]) {
+      expect(adminSource).toContain(`action: "${action}"`);
+    }
+    expect(seedSource).toContain('action: "user.seeded"');
+  });
 });
 
 describe("listAuditEvents", () => {

@@ -226,6 +226,9 @@ model User {
   passwordHash            String
   displayName             String
   email                   String?
+  authEmail               String?                  @unique
+  emailVerified           Boolean                  @default(false)
+  image                   String?
   roleId                  String                   @db.Uuid
   departmentId            String?                  @db.Uuid
   customRoleId            String?                  @db.Uuid
@@ -234,9 +237,12 @@ model User {
   lockedUntil             DateTime?                @db.Timestamptz(3)
   passwordChangedAt       DateTime?                @db.Timestamptz(3)
   mustChangePassword      Boolean                  @default(true)
+  createdAt               DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime                 @updatedAt @db.Timestamptz(3)
   role                    Role                     @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   scopeGrants             UserScopeGrant[]
   sessions                Session[]
+  accounts                Account[]
   ownedMatters            Matter[]                 @relation("MatterOwner")
   handledMatters          Matter[]                 @relation("MatterHandler")
   createdMatters          Matter[]                 @relation("MatterCreator")
@@ -300,14 +306,48 @@ model UserScopeGrant {
 model Session {
   id         String   @id @default(uuid()) @db.Uuid
   userId     String   @db.Uuid
+  token      String   @unique
   expiresAt  DateTime @db.Timestamptz(3)
   lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
   ip         String?
   userAgent  String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
   user       User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model Account {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String
+  providerId            String
+  userId                String    @db.Uuid
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([identifier])
 }
 
 model Matter {

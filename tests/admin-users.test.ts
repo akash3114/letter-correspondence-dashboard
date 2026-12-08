@@ -124,6 +124,30 @@ describe("admin people filters", () => {
     ).toEqual(["person-3"]);
   });
 
+  it("searches the visible email case-insensitively and tolerates a missing email", () => {
+    const people = [
+      person({ email: "Laxmi@Example.com" }),
+      person({ id: "no-email", email: null }),
+    ];
+
+    expect(
+      filterAdminPeople(people, {
+        q: "LAXMI@example",
+        role: "all",
+        status: "all",
+        person: null,
+      }).map((item) => item.id),
+    ).toEqual(["person-1"]);
+    expect(
+      filterAdminPeople(people, {
+        q: "",
+        role: "all",
+        status: "all",
+        person: null,
+      }),
+    ).toHaveLength(2);
+  });
+
   it("counts every role, total people and active state", () => {
     const summary = summarizeAdminPeople([
       person(),

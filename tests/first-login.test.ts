@@ -6,10 +6,15 @@ const CURRENT_PASSWORD = "correct horse battery";
 const NEW_PASSWORD = "another valid password";
 
 const state = vi.hoisted(() => ({
-  sessionId: "session-1" as string | null,
+  providerSession: {
+    sessionId: "session-1",
+    userId: "user-1",
+    token: "provider-token",
+  } as { sessionId: string; userId: string; token: string } | null,
   mustChangePassword: false,
   roleKey: "HO_USER" as string,
   passwordHash: "",
+  signInCalls: 0,
   redirects: [] as string[],
   redirectTypes: [] as string[],
   revalidations: [] as { path: string; type?: string }[],
@@ -34,65 +39,98 @@ vi.mock("next/cache", () => ({
   },
 }));
 vi.mock("@/lib/auth/session", () => ({
-  readSessionId: async () => state.sessionId,
-  setSessionCookie: async () => {},
   clearSessionCookie: async () => {},
 }));
-vi.mock("@/lib/db", () => ({
-  db: {
-    setting: { findMany: async () => [] },
-    session: {
-      findUnique: async () => ({
-        id: "session-1",
-        expiresAt: new Date(Date.now() + 60_000),
-        lastSeenAt: new Date(),
-        user: {
-          id: "user-1",
-          username: "alice",
-          displayName: "Alice",
-          email: null,
-          isActive: true,
-          mustChangePassword: state.mustChangePassword,
-          role: {
-            id: "role-1",
-            key: state.roleKey,
-            name: "HO User",
-            permissions: [],
-          },
-          scopeGrants: [],
-        },
-      }),
-      updateMany: async () => ({ count: 1 }),
-      deleteMany: async () => ({ count: 0 }),
-    },
-    $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
-      callback({
-        $queryRaw: async () => [
-          {
-            id: "user-1",
-            passwordHash: state.passwordHash,
-            isActive: true,
-            failedLoginCount: 0,
-            lockedUntil: null,
-          },
-        ],
-        session: {
-          findFirst: async () => ({ id: "session-1" }),
-          create: async () => ({ id: "session-1" }),
-          deleteMany: async () => ({ count: 0 }),
-        },
-        user: {
-          update: async (args: { data: Record<string, unknown> }) => {
-            if (typeof args.data.mustChangePassword === "boolean") {
-              state.mustChangePassword = args.data.mustChangePassword;
-            }
-            return {};
-          },
-        },
-        auditEvent: { create: async () => ({}) },
-      }),
+vi.mock("@/lib/auth/provider", () => ({
+  getProviderSession: async () => state.providerSession,
+  signInWithUsername: async () => {
+    state.signInCalls += 1;
+    state.providerSession ??= {
+      sessionId: "session-1",
+      userId: "user-1",
+      token: "provider-token",
+    };
+    return state.providerSession;
+  },
+  revokeProviderSession: async () => {
+    state.providerSession = null;
   },
 }));
+vi.mock("@/lib/db", () => {
+  const user = () => ({
+    id: "user-1",
+    username: "alice",
+    displayName: "Alice",
+    email: null,
+    isActive: true,
+    mustChangePassword: state.mustChangePassword,
+    departmentId: null,
+    customRoleId: null,
+    department: null,
+    role: {
+      id: "role-1",
+      key: state.roleKey,
+      name: "HO User",
+      permissions: [],
+    },
+    customRole: null,
+    scopeGrants: [],
+  });
+  const transactionClient = {
+    $queryRaw: async () => [
+      {
+        id: "user-1",
+        passwordHash: state.passwordHash,
+        isActive: true,
+        failedLoginCount: 0,
+        lockedUntil: null,
+      },
+    ],
+    session: {
+      findFirst: async () => ({ id: state.providerSession?.sessionId }),
+      create: async () => ({ id: "session-1" }),
+      deleteMany: async () => ({ count: 0 }),
+    },
+    user: {
+      update: async (args: { data: Record<string, unknown> }) => {
+        if (typeof args.data.mustChangePassword === "boolean") {
+          state.mustChangePassword = args.data.mustChangePassword;
+        }
+        return {};
+      },
+    },
+    account: {
+      updateMany: async () => ({ count: 1 }),
+      upsert: async () => ({}),
+    },
+    auditEvent: { create: async () => ({}) },
+  };
+  return {
+    db: {
+      setting: { findMany: async () => [] },
+      session: {
+        findUnique: async () =>
+          state.providerSession
+            ? {
+                id: state.providerSession.sessionId,
+                userId: state.providerSession.userId,
+                expiresAt: new Date(Date.now() + 60_000),
+                lastSeenAt: new Date(),
+              }
+            : null,
+        updateMany: async () => ({
+          count: state.providerSession ? 1 : 0,
+        }),
+        deleteMany: async () => ({ count: 0 }),
+        delete: async () => ({}),
+      },
+      user: { findUnique: async () => user() },
+      account: { updateMany: async () => ({ count: 1 }) },
+      $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback(transactionClient),
+    },
+  };
+});
 
 const { requireUser } = await import("@/lib/auth");
 const { changePasswordAction, loginAction } =
@@ -112,9 +150,14 @@ function authForm(overrides: Record<string, string> = {}) {
 }
 
 beforeEach(async () => {
-  state.sessionId = "session-1";
+  state.providerSession = {
+    sessionId: "session-1",
+    userId: "user-1",
+    token: "provider-token",
+  };
   state.mustChangePassword = false;
   state.roleKey = "HO_USER";
+  state.signInCalls = 0;
   state.redirects.length = 0;
   state.redirectTypes.length = 0;
   state.revalidations.length = 0;
@@ -142,7 +185,7 @@ test("the change-password page still accepts mustChangePassword users", async ()
 });
 
 test("anonymous visitors are redirected to /login", async () => {
-  state.sessionId = null;
+  state.providerSession = null;
   await expect(requireUser()).rejects.toThrow("test redirect");
   expect(state.redirects).toEqual(["/login"]);
 });
@@ -317,10 +360,16 @@ test("the action owns a fixed internal destination and never reads a redirect ta
     new URL("../lib/auth/actions.ts", import.meta.url),
     "utf8",
   );
-  // The destination is derived from the session role through the pure helper —
+  const loginActionSource = source.slice(
+    source.indexOf("export async function loginAction"),
+    source.indexOf("export async function logoutAction"),
+  );
+  // The destination is derived from the result user through the pure helper —
   // never from form data, query parameters or any other request input.
   expect(source).toContain("destination: landingPathFor(user)");
-  expect(source).toContain('redirect(user ? landingPathFor(user) : "/login")');
+  expect(loginActionSource).toContain("redirect(landingPathFor(result.user))");
+  // Login must not re-read the session cookie it has not committed yet.
+  expect(loginActionSource).not.toContain("getCurrentUser");
   expect(source).not.toMatch(
     /formData\.get\(["'](?:destination|redirect|returnTo|next|url|href)["']\)/i,
   );
