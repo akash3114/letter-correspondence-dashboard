@@ -1,28 +1,26 @@
 ## Implementation plan
 
-### Prisma 7 to 8 migration status
+### Prisma toolchain status
 
-The incremental PostgreSQL migration is **partially complete**, not fully complete.
+Prisma 7.10.1 is the default and only toolchain for this repository. The
+Prisma 8 RC contract path is **parked**, not migrated.
 
-**Completed setup**
+**Current setup**
 
-- Prisma 7 is preserved as `@prisma/prisma7@7.10.1` with `prisma7.config.ts` and the `prisma7` binaries.
-- Database scripts, Docker migration/seed commands, and CI migration checks continue to use Prisma 7.
-- Prisma 8 CLI `prisma@8.0.0-rc.36` and runtime `@prisma/orm-postgres@8.0.0-rc.25` are installed side by side.
-- `prisma.config.ts` uses `definePrismaConfig`, `definePostgresConfig`, and `prisma7Schema("prisma/schema.prisma")`.
-- `npx prisma contract emit` generated `generated/prisma8/contract.json` and `generated/prisma8/contract.d.ts`.
-- Prisma 7 generation/validation, Prisma 8 contract emission, lint, formatting, typecheck, unit tests, build, and independent verification pass.
-- The authenticated browser UI was checked on dashboard, claims, correspondence, master data, users, audit, settings, and new-claim routes; no Next.js error dialog appeared.
+- `prisma`, `@prisma/prisma7`, `@prisma/client`, and `@prisma/adapter-pg` are all pinned to `7.10.1`.
+- `prisma7.config.ts` is the only Prisma CLI config; `prisma7` binaries own generation, validation, migrations, and seeding.
+- Database scripts, Docker migration/seed commands, and CI migration checks use Prisma 7.10.1.
+- `prisma.config.ts`, `@prisma/orm-postgres`, `temporal-polyfill`, the `db:contract` script, and `generated/prisma8` references are removed from the default path.
+- The application imports `generated/prisma/client` through the Prisma 7 setup.
+- Node.js `>=24.11 <25` is required (`.nvmrc` = `24`).
 
-**Still incomplete**
+**Deferred**
 
-- No route has been rewritten to `@prisma/orm-postgres`.
-- The application still imports `generated/prisma/client` through the Prisma 7 setup.
-- Prisma 7 still owns migrations and schema change tooling.
-- Prisma 8 migration ownership has not been transferred with `db sign`, refs, `migration plan`, or `db migrate`.
-- Prisma 7 has not been removed.
+- No route or migration is being rewritten to Prisma 8.
+- Prisma 8 contract emission and migration ownership transfer remain out of scope.
+- Reintroducing Prisma 8 requires a separate, reviewed migration plan.
 
-This repository is therefore in guide phases 1-2.5. It is not a finished Prisma 8 migration. No live database migration, destructive operation, seed, commit, push, or deployment was performed.
+No live database migration, destructive operation, seed, commit, push, or deployment was performed.
 
 ### Problem and proposed approach
 

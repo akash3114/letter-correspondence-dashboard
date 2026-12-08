@@ -28,6 +28,10 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Build-only placeholder: the runtime stage receives the real secret from the
 # deployment environment; this value is never copied into the runtime image.
+ARG DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build?schema=public
+ARG BETTER_AUTH_URL=http://localhost:3000
+ENV DATABASE_URL=$DATABASE_URL
+ENV BETTER_AUTH_URL=$BETTER_AUTH_URL
 ENV BETTER_AUTH_SECRET=build-only-not-a-production-secret-000000
 RUN npm run db:generate && npm run build
 
