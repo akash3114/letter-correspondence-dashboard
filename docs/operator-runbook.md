@@ -23,10 +23,15 @@ image only starts the application.
 4. Put a TLS-terminating reverse proxy (Caddy or Nginx) in front of the app. The
    app container publishes only to `127.0.0.1:${APP_PORT:-3000}` by default.
    Keep `db`, `clamav` and any host-level rclone mount/sidecar off the public
-   network.
+   network. This repository
+   includes an opt-in Caddy profile for public ACME TLS or explicit PEM
+   certificates: see [caddy-deployment.md](caddy-deployment.md). The app port
+   stays loopback-only because Caddy reaches the app as `app:3000` over the
+   Compose network.
 5. Build and start:
 
    ```bash
+   # Add --profile tls when using the bundled Caddy proxy.
    docker compose up -d --build --wait
    docker compose ps
    docker compose logs -f app
@@ -45,23 +50,20 @@ image only starts the application.
    security headers are present (`curl -I "https://<host>/login"`).
 
 Check the services present in your build with `docker compose config --services`.
-The committed compose file currently defines `db`, `clamav` and `app`; `db` is
-loopback-only for local development, `clamav` publishes no ports, and `app` is
-published only on `127.0.0.1:${APP_PORT:-3000}` for the host proxy. The optional
-LOCAL rclone mount, Graph connectivity and TLS proxy described in `PLAN.md` §10
-are added at the host/deployment level. ClamAV downloads signatures on first
-start and can take several minutes.
-
-The committed compose file forwards the five documented `GRAPH_*` variables,
-`DOCUMENTS_ROOT`, `STAGING_ROOT`, `QUARANTINE_ROOT`, `APP_ORIGIN`, database,
-ClamAV, seed and timezone settings. It mounts disposable named volumes at
-`/app/storage/documents`, `/app/storage/staging` and `/app/storage/quarantine`
-for non-production use. The image creates those roots with `node` ownership and
-the LOCAL `.healthcheck` sentinel before starting. For a Graph or host-mounted
-production deployment, use a reviewed production override for the real
-document/staging/quarantine paths and secret injection; until then the app container uses those non-production volumes. Do
-not put secret values in the committed compose file; inject them from the
-deployment secret manager.
+The committed compose file defines `db`, `clamav`, `app`, and an opt-in `caddy`
+service under the `tls` profile. `db` is loopback-only for local development,
+`clamav` publishes no ports, and `app` is published only on
+`127.0.0.1:${APP_PORT:-3000}`. Caddy reaches `app:3000` over the internal `edge`
+network and publishes 80/443; see `caddy-deployment.md`. The rclone mount is
+bind-mounted via `DOCUMENTS_HOST_PATH`, and staging uses `STAGING_HOST_PATH`.
+The compose file forwards Graph variables, document/quarantine paths,
+`NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, `APP_ORIGIN`, database, ClamAV, seed and
+timezone settings. It mounts named volumes at `/app/storage/documents`,
+`/app/storage/staging` and `/app/storage/quarantine` by default. ClamAV downloads signatures
+on first start and can take several minutes. For a production override, use a
+reviewed host or remote mount and set `DOCUMENTS_HOST_PATH`/`STAGING_HOST_PATH`
+as needed. Do not put secret values in the committed compose file; inject them
+from the deployment secret manager.
 
 ### DBA-only append-only setup (staging/production)
 
@@ -193,13 +195,20 @@ rclone configuration as a secret (mode `600`), never in the repo.
    ```
 
    The sidecar needs `/dev/fuse`, `SYS_ADMIN`, and a shared (`rshared`) bind
-   propagation mount into the app container. Keep `STAGING_ROOT` on local disk,
-   not on this mount.
+   propagation mount into the app container. Keep staging (`STAGING_HOST_PATH`
+   for Compose, or `STAGING_ROOT` for host-side dev) on local disk, not on this
+   mount.
 
 3. Create a sentinel file for health checks: `touch /mnt/documents/.healthcheck`.
    Set `DOCUMENTS_ROOT=/mnt/documents` in `.env`. LOCAL mode checks
    `.healthcheck` inside `DOCUMENTS_ROOT`; `DOCUMENTS_HEALTHCHECK_FILE` is an
    optional override reserved for future use.
+   For the Compose app, set `DOCUMENTS_HOST_PATH=/mnt/documents` and
+   `STAGING_HOST_PATH=/var/lib/letters/staging` in `.env`; the container
+   receives `DOCUMENTS_ROOT=/app/storage/documents` and mounts the host path there.
+   Host-side `npm run dev` can set `DOCUMENTS_ROOT`/`STAGING_ROOT` directly. The
+   current implementation checks `.healthcheck` inside `DOCUMENTS_ROOT`;
+   `DOCUMENTS_HEALTHCHECK_FILE` is an optional override reserved for future use.
 4. Validate: `ls -l /mnt/documents/.healthcheck`, then check the `documents`
    entry in `/api/health`. If the mount drops, remount rather than deleting
    records (see §8).

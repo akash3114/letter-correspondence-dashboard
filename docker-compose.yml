@@ -61,6 +61,10 @@ services:
         APP_VERSION: ${APP_VERSION:-dev}
         DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
         BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${APP_PORT:-3000}}
+        # Next embeds the Server Actions key in the build output; passing the
+        # same value at build and runtime keeps action references decryptable
+        # across rebuilds. Empty means Next generates a per-build key.
+        NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}
     depends_on:
       db:
         condition: service_healthy
@@ -87,8 +91,8 @@ services:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${APP_PORT:-3000}}
       TZ: UTC
       # Non-production document storage. Supply the five Graph values from a
-      # secret manager (or the local .env) only when Graph is selected; an
-      # empty set keeps LOCAL. A production host mount is a reviewed override.
+      # secret manager (or the local .env) only when Graph is selected. An empty
+      # set keeps LOCAL. Compose host mounts override the named-volume defaults.
       DOCUMENTS_ROOT: ${DOCUMENTS_ROOT:-/app/storage/documents}
       STAGING_ROOT: ${STAGING_ROOT:-/app/storage/staging}
       QUARANTINE_ROOT: ${QUARANTINE_ROOT:-/app/storage/quarantine}
@@ -98,14 +102,52 @@ services:
       GRAPH_CLIENT_SECRET: ${GRAPH_CLIENT_SECRET:-}
       GRAPH_SITE_ID: ${GRAPH_SITE_ID:-}
       GRAPH_DRIVE_ID: ${GRAPH_DRIVE_ID:-}
-    volumes:
-      # Disposable non-production stores. Do not point QUARANTINE_ROOT inside
-      # DOCUMENTS_ROOT, and use a reviewed host/remote mount in production.
-      - documents_data:/app/storage/documents
-      - staging_data:/app/storage/staging
-      - quarantine_data:/app/storage/quarantine
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}
     ports:
+      # Loopback-only: Caddy reaches the app over the Compose network as
+      # app:3000; nothing should connect to this port from off-host.
       - "127.0.0.1:${APP_PORT:-3000}:3000"
+    volumes:
+      # Host mounts for rclone/SharePoint fallback, or named-volume defaults.
+      - ${DOCUMENTS_HOST_PATH:-documents_data}:/app/storage/documents
+      - ${STAGING_HOST_PATH:-staging_data}:/app/storage/staging
+      - ${QUARANTINE_HOST_PATH:-quarantine_data}:/app/storage/quarantine
+    networks:
+      # Default network reaches db/clamav; edge is only for the TLS proxy.
+      - default
+      - edge
+
+  # Opt-in TLS terminator: docker compose --profile tls up -d --build --wait.
+  # The app port above stays loopback-only; Caddy uses the internal app:3000
+  # address and publishes only 80/443. ACME needs public DNS plus inbound
+  # 80/443 (and 443/udp for HTTP/3); custom PEM certificates are mounted
+  # read-only from CADDY_CERT_DIR. See docs/caddy-deployment.md.
+  caddy:
+    image: caddy:2.10.2-alpine
+    profiles: ["tls"]
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      # Required for the tls profile. The entrypoint fails fast on a blank value
+      # instead of silently issuing a local-CA certificate.
+      APP_DOMAIN: ${APP_DOMAIN:-}
+      MAX_REQUEST_BODY_SIZE: ${MAX_REQUEST_BODY_SIZE:-26MiB}
+    entrypoint: ["/bin/sh", "/usr/local/bin/caddy-entrypoint"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/caddy/entrypoint.sh:/usr/local/bin/caddy-entrypoint:ro
+      - ${CADDYFILE:-./docker/caddy/Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ${CADDY_CERT_DIR:-./docker/caddy/certs}:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      # Caddy cannot reach PostgreSQL or ClamAV on the default network.
+      - edge
+    restart: unless-stopped
 
 volumes:
   postgres_data:
@@ -113,3 +155,8 @@ volumes:
   documents_data:
   staging_data:
   quarantine_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:

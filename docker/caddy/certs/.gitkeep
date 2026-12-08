@@ -1,0 +1,5 @@
+# Placeholder directory for custom TLS material.
+#
+# Add fullchain.pem and privkey.pem here (or point CADDY_CERT_DIR at another
+# directory) only when using Caddyfile.custom-cert. PEM files are gitignored
+# and excluded from the Docker build context by .dockerignore.

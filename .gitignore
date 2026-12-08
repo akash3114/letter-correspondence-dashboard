@@ -24,6 +24,10 @@
 .DS_Store
 *.pem
 
+# local TLS certificate bundles and private keys
+nhit_ssl_files/
+docker/caddy/certs/*.pem
+
 # debug
 npm-debug.log*
 yarn-debug.log*

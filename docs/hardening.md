@@ -3,8 +3,9 @@
 Status legend: **Implemented** · **In progress** · **Planned** · **Requires DBA
 action**. This is an OWASP-style review of the controls actually delivered in
 this repository. It is not a claim of full compliance or of a deployed
-production environment; host-level TLS/WAF/proxy controls are documented, not
-provisioned here.
+production environment. An opt-in Caddy TLS profile is provided in Compose
+(public ACME or explicit PEM); WAF/rate-limiting and the live deployment remain
+operator responsibilities.
 
 ## 1. Authentication — Implemented
 
@@ -227,9 +228,11 @@ known dependency blocker.
 The committed `docker-compose.yml` keeps both backend services off the public
 network: `db` publishes only to `127.0.0.1:${POSTGRES_PORT:-5432}` for local
 development, `clamav` publishes no ports at all, and `app` publishes only to
-`127.0.0.1:${APP_PORT:-3000}`. A TLS-terminating reverse proxy/WAF is a
-host-level deployment responsibility (operator runbook §1); no proxy, TLS, WAF,
-ClamAV or database deployment is performed by this repository or this phase.
+`127.0.0.1:${APP_PORT:-3000}`. The optional `caddy` service (`profiles: ["tls"]`)
+terminates TLS on 80/443, reaches the app only as `app:3000` over the dedicated
+`edge` network, and cannot reach `db`/`clamav` directly. It supports public ACME
+or explicit PEM certificates; see `docs/caddy-deployment.md`. A WAF, general
+rate limiter, and the live deployment remain operator responsibilities.
 Security headers are delivered in `next.config.ts` (§5) and the login lockout
 bounds authentication abuse (§1); a general rate limiter remains Planned (§7).
 
