@@ -1,7 +1,19 @@
 import { createServer, type Server } from "node:net";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import type { DocumentStore } from "@/lib/documents/store";
 import { pingClamd, runHealthChecks } from "@/lib/health";
+
+function documentStore(healthy: () => Promise<boolean>): DocumentStore {
+  return {
+    provider: "LOCAL",
+    healthy,
+    put: vi.fn(),
+    open: vi.fn(),
+    stat: vi.fn(),
+    remove: vi.fn(),
+  } as unknown as DocumentStore;
+}
 
 const ok = () => Promise.resolve();
 const fail = () => Promise.reject(new Error("boom"));
@@ -57,6 +69,41 @@ describe("runHealthChecks", () => {
 
     expect(report.status).toBe("ok");
     expect(report.checks.clamav).toEqual({ status: "skipped" });
+  });
+
+  test("reports the local document store and runs its health check", async () => {
+    const healthy = vi.fn().mockResolvedValue(true);
+
+    const { httpStatus, report } = await runHealthChecks({
+      checkDatabase: ok,
+      checkClamav: null,
+      documentStore: documentStore(healthy),
+    });
+
+    expect(httpStatus).toBe(200);
+    expect(report.status).toBe("ok");
+    expect(report.checks.documents).toMatchObject({
+      status: "ok",
+      provider: "LOCAL",
+    });
+    expect(healthy).toHaveBeenCalledOnce();
+  });
+
+  test("degrades when the local document store is unhealthy", async () => {
+    const healthy = vi.fn().mockResolvedValue(false);
+
+    const { httpStatus, report } = await runHealthChecks({
+      checkDatabase: ok,
+      checkClamav: null,
+      documentStore: documentStore(healthy),
+    });
+
+    expect(httpStatus).toBe(200);
+    expect(report.status).toBe("degraded");
+    expect(report.checks.documents).toMatchObject({
+      status: "error",
+      provider: "LOCAL",
+    });
   });
 
   test("fails a check that exceeds the timeout", async () => {

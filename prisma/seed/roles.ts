@@ -40,7 +40,6 @@ export const ROLE_DEFAULTS: Record<
       "close",
       "reopen",
       "export",
-      "view_audit",
     ],
   },
   PROJECT_MANAGER: {

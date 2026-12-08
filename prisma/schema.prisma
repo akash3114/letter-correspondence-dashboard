@@ -59,6 +59,13 @@ enum ScanStatus {
   FAILED
 }
 
+/// Which configured backend owns a document. LOCAL keeps the original file on
+/// the local document mount; SHAREPOINT stores it in the Graph document library.
+enum StorageProvider {
+  LOCAL
+  SHAREPOINT
+}
+
 enum AmountField {
   currentClaimedAmount
   approvedAmount
@@ -66,31 +73,68 @@ enum AmountField {
   settledAmount
 }
 
+/// Approval semantics for a configured workflow node. ONE is the legacy
+/// single-target behaviour; ALL requires every distinct eligible approver;
+/// ANY is satisfied by a single approval from any eligible target.
+enum ApprovalMode {
+  ALL
+  ANY
+  ONE
+}
+
+enum ApprovalTargetKind {
+  SYSTEM_ROLE
+  CUSTOM_ROLE
+  DEPARTMENT
+  USER
+}
+
+enum WorkflowConfigStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum WorkflowInstanceStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum WorkflowTokenStatus {
+  ACTIVE
+  WAITING
+  COMPLETED
+  CONSUMED
+}
+
 model Entity {
-  id          String           @id @default(uuid()) @db.Uuid
-  code        String           @unique
-  name        String
-  isActive    Boolean          @default(true)
-  projects    Project[]
-  matters     Matter[]
-  scopeGrants UserScopeGrant[]
+  id               String                 @id @default(uuid()) @db.Uuid
+  code             String                 @unique
+  name             String
+  isActive         Boolean                @default(true)
+  projects         Project[]
+  matters          Matter[]
+  scopeGrants      UserScopeGrant[]
+  customRoleGrants CustomRoleScopeGrant[]
 }
 
 model Project {
-  id          String           @id @default(uuid()) @db.Uuid
-  entityId    String           @db.Uuid
-  code        String           @unique
-  name        String
-  section     String?
-  state       String?
-  chainage    String?
-  lengthKm    Decimal?         @db.Decimal(12, 3)
-  nhNumber    String?
-  tollPlaza   String?
-  isActive    Boolean          @default(true)
-  entity      Entity           @relation(fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  matters     Matter[]
-  scopeGrants UserScopeGrant[]
+  id                 String                 @id @default(uuid()) @db.Uuid
+  entityId           String                 @db.Uuid
+  code               String                 @unique
+  name               String
+  section            String?
+  state              String?
+  chainage           String?
+  lengthKm           Decimal?               @db.Decimal(12, 3)
+  nhNumber           String?
+  tollPlaza          String?
+  isActive           Boolean                @default(true)
+  entity             Entity                 @relation(fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  matters            Matter[]
+  scopeGrants        UserScopeGrant[]
+  customRoleGrants   CustomRoleScopeGrant[]
+  workflowConditions WorkflowCondition[]
 
   @@unique([id, entityId])
   @@index([entityId])
@@ -108,20 +152,22 @@ model Party {
 }
 
 model ClaimType {
-  id          String           @id @default(uuid()) @db.Uuid
-  code        String           @unique
-  name        String
-  isActive    Boolean          @default(true)
-  matters     Matter[]
-  scopeGrants UserScopeGrant[]
+  id               String                 @id @default(uuid()) @db.Uuid
+  code             String                 @unique
+  name             String
+  isActive         Boolean                @default(true)
+  matters          Matter[]
+  scopeGrants      UserScopeGrant[]
+  customRoleGrants CustomRoleScopeGrant[]
 }
 
 model DocumentType {
-  id                String     @id @default(uuid()) @db.Uuid
-  name              String     @unique
-  isClosureDocument Boolean    @default(false)
-  isActive          Boolean    @default(true)
-  documents         Document[]
+  id                 String              @id @default(uuid()) @db.Uuid
+  name               String              @unique
+  isClosureDocument  Boolean             @default(false)
+  isActive           Boolean             @default(true)
+  documents          Document[]
+  workflowConditions WorkflowCondition[]
 }
 
 model Status {
@@ -139,17 +185,23 @@ model Status {
 }
 
 model StatusTransition {
-  id                      String  @id @default(uuid()) @db.Uuid
-  fromStatusId            String  @db.Uuid
-  toStatusId              String  @db.Uuid
-  actionKey               Action
-  label                   String
-  requiresRemarks         Boolean @default(false)
-  requiresClosureDocument Boolean @default(false)
-  isActive                Boolean @default(true)
-  fromStatus              Status  @relation("TransitionFrom", fields: [fromStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  toStatus                Status  @relation("TransitionTo", fields: [toStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  allowedRoles            Role[]  @relation("TransitionRoles")
+  id                         String                   @id @default(uuid()) @db.Uuid
+  fromStatusId               String                   @db.Uuid
+  toStatusId                 String                   @db.Uuid
+  actionKey                  Action
+  label                      String
+  requiresRemarks            Boolean                  @default(false)
+  requiresClosureDocument    Boolean                  @default(false)
+  /// Completion submission must also reference a clean document on the matter.
+  requiresSupportingDocument Boolean                  @default(false)
+  approvalMode               ApprovalMode             @default(ONE)
+  isActive                   Boolean                  @default(true)
+  fromStatus                 Status                   @relation("TransitionFrom", fields: [fromStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  toStatus                   Status                   @relation("TransitionTo", fields: [toStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  allowedRoles               Role[]                   @relation("TransitionRoles")
+  approvalTargets            WorkflowApprovalTarget[]
+  conditions                 WorkflowCondition[]
+  approvals                  WorkflowApproval[]
 
   @@unique([fromStatusId, actionKey])
   @@index([toStatusId])
@@ -169,40 +221,59 @@ model Setting {
 }
 
 model User {
-  id                 String           @id @default(uuid()) @db.Uuid
-  username           String           @unique
-  passwordHash       String
-  displayName        String
-  email              String?
-  roleId             String           @db.Uuid
-  isActive           Boolean          @default(true)
-  failedLoginCount   Int              @default(0)
-  lockedUntil        DateTime?        @db.Timestamptz(3)
-  passwordChangedAt  DateTime?        @db.Timestamptz(3)
-  mustChangePassword Boolean          @default(true)
-  role               Role             @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  scopeGrants        UserScopeGrant[]
-  sessions           Session[]
-  ownedMatters       Matter[]         @relation("MatterOwner")
-  handledMatters     Matter[]         @relation("MatterHandler")
-  createdMatters     Matter[]         @relation("MatterCreator")
-  updatedMatters     Matter[]         @relation("MatterUpdater")
-  correspondence     Correspondence[]
-  documents          Document[]
-  amountRevisions    AmountRevision[]
-  workflowEvents     WorkflowEvent[]
-  auditEvents        AuditEvent[]
+  id                      String                   @id @default(uuid()) @db.Uuid
+  username                String                   @unique
+  passwordHash            String
+  displayName             String
+  email                   String?
+  authEmail               String?                  @unique
+  emailVerified           Boolean                  @default(false)
+  image                   String?
+  roleId                  String                   @db.Uuid
+  departmentId            String?                  @db.Uuid
+  customRoleId            String?                  @db.Uuid
+  isActive                Boolean                  @default(true)
+  failedLoginCount        Int                      @default(0)
+  lockedUntil             DateTime?                @db.Timestamptz(3)
+  passwordChangedAt       DateTime?                @db.Timestamptz(3)
+  mustChangePassword      Boolean                  @default(true)
+  createdAt               DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime                 @updatedAt @db.Timestamptz(3)
+  role                    Role                     @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  scopeGrants             UserScopeGrant[]
+  sessions                Session[]
+  accounts                Account[]
+  ownedMatters            Matter[]                 @relation("MatterOwner")
+  handledMatters          Matter[]                 @relation("MatterHandler")
+  createdMatters          Matter[]                 @relation("MatterCreator")
+  updatedMatters          Matter[]                 @relation("MatterUpdater")
+  correspondence          Correspondence[]
+  documents               Document[]
+  amountRevisions         AmountRevision[]
+  workflowEvents          WorkflowEvent[]
+  auditEvents             AuditEvent[]
+  workflowApprovals       WorkflowApproval[]
+  workflowStageDecisions  WorkflowStageDecision[]
+  workflowRoutingEvents   WorkflowRoutingEvent[]
+  namedApprovalTargets    WorkflowApprovalTarget[] @relation("NamedApprovalTargets")
+  createdConfigVersions   WorkflowConfigVersion[]  @relation("ConfigCreatedBy")
+  publishedConfigVersions WorkflowConfigVersion[]  @relation("ConfigPublishedBy")
+  department              Department?              @relation("DepartmentUsers", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customRole              CustomRole?              @relation("CustomRoleUsers", fields: [customRoleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([roleId])
+  @@index([departmentId])
+  @@index([customRoleId])
 }
 
 model Role {
-  id                 String             @id @default(uuid()) @db.Uuid
-  key                RoleKey            @unique
+  id                 String                   @id @default(uuid()) @db.Uuid
+  key                RoleKey                  @unique
   name               String
   users              User[]
   permissions        RolePermission[]
-  allowedTransitions StatusTransition[] @relation("TransitionRoles")
+  allowedTransitions StatusTransition[]       @relation("TransitionRoles")
+  approvalTargets    WorkflowApprovalTarget[] @relation("SystemRoleApprovalTargets")
 }
 
 model RolePermission {
@@ -235,59 +306,99 @@ model UserScopeGrant {
 model Session {
   id         String   @id @default(uuid()) @db.Uuid
   userId     String   @db.Uuid
+  token      String   @unique
   expiresAt  DateTime @db.Timestamptz(3)
   lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
   ip         String?
   userAgent  String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
   user       User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([userId])
   @@index([expiresAt])
 }
 
+model Account {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String
+  providerId            String
+  userId                String    @db.Uuid
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([identifier])
+}
+
 model Matter {
-  id                     String           @id @default(uuid()) @db.Uuid
-  number                 String           @unique
-  projectId              String           @db.Uuid
-  entityId               String           @db.Uuid
-  claimTypeId            String           @db.Uuid
+  id                     String             @id @default(uuid()) @db.Uuid
+  number                 String             @unique
+  projectId              String             @db.Uuid
+  entityId               String             @db.Uuid
+  claimTypeId            String             @db.Uuid
   subject                String
   description            String?
   remarks                String?
   priority               String?
-  raisedById             String           @db.Uuid
-  raisedAgainstId        String           @db.Uuid
-  ownerUserId            String?          @db.Uuid
-  hoHandlerUserId        String?          @db.Uuid
-  dueDate                DateTime?        @db.Date
-  statusId               String           @db.Uuid
-  ageingStartDate        DateTime         @db.Date
-  closedAt               DateTime?        @db.Timestamptz(3)
+  raisedById             String             @db.Uuid
+  raisedAgainstId        String             @db.Uuid
+  ownerUserId            String?            @db.Uuid
+  hoHandlerUserId        String?            @db.Uuid
+  dueDate                DateTime?          @db.Date
+  statusId               String             @db.Uuid
+  /// Pins a routed matter to the published snapshot that governs it.
+  workflowConfigVersionId String?           @db.Uuid
+  ageingStartDate        DateTime           @db.Date
+  closedAt               DateTime?          @db.Timestamptz(3)
   initialClaimedAmount   BigInt
   currentClaimedAmount   BigInt
-  approvedAmount         BigInt           @default(0)
-  rejectedAmount         BigInt           @default(0)
-  settledAmount          BigInt           @default(0)
-  latestCorrespondenceId String?          @unique @db.Uuid
-  createdBy              String           @db.Uuid
-  createdAt              DateTime         @default(now()) @db.Timestamptz(3)
-  updatedBy              String           @db.Uuid
-  updatedAt              DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
-  version                Int              @default(1)
-  project                Project          @relation(fields: [projectId, entityId], references: [id, entityId], onDelete: Restrict, onUpdate: Restrict)
-  entity                 Entity           @relation(fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  claimType              ClaimType        @relation(fields: [claimTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  raisedBy               Party            @relation("RaisedBy", fields: [raisedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  raisedAgainst          Party            @relation("RaisedAgainst", fields: [raisedAgainstId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  owner                  User?            @relation("MatterOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  hoHandler              User?            @relation("MatterHandler", fields: [hoHandlerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  status                 Status           @relation(fields: [statusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  latestCorrespondence   Correspondence?  @relation("LatestCorrespondence", fields: [latestCorrespondenceId, id], references: [id, matterId], onDelete: Restrict, onUpdate: Restrict)
-  creator                User             @relation("MatterCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  updater                User             @relation("MatterUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  correspondence         Correspondence[] @relation("MatterCorrespondence")
+  approvedAmount         BigInt             @default(0)
+  rejectedAmount         BigInt             @default(0)
+  settledAmount          BigInt             @default(0)
+  latestCorrespondenceId String?            @unique @db.Uuid
+  createdBy              String             @db.Uuid
+  createdAt              DateTime           @default(now()) @db.Timestamptz(3)
+  updatedBy              String             @db.Uuid
+  updatedAt              DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
+  version                Int                @default(1)
+  project                Project            @relation(fields: [projectId, entityId], references: [id, entityId], onDelete: Restrict, onUpdate: Restrict)
+  entity                 Entity             @relation(fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  claimType              ClaimType          @relation(fields: [claimTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  raisedBy               Party              @relation("RaisedBy", fields: [raisedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  raisedAgainst          Party              @relation("RaisedAgainst", fields: [raisedAgainstId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  owner                  User?              @relation("MatterOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  hoHandler              User?              @relation("MatterHandler", fields: [hoHandlerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  status                 Status             @relation(fields: [statusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  workflowConfigVersion  WorkflowConfigVersion? @relation("MatterWorkflowVersion", fields: [workflowConfigVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  routingInstance        WorkflowInstance?
+  routingEvents          WorkflowRoutingEvent[]
+  latestCorrespondence   Correspondence?    @relation("LatestCorrespondence", fields: [latestCorrespondenceId, id], references: [id, matterId], onDelete: Restrict, onUpdate: Restrict)
+  creator                User               @relation("MatterCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updater                User               @relation("MatterUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  correspondence         Correspondence[]   @relation("MatterCorrespondence")
   amountRevisions        AmountRevision[]
   workflowEvents         WorkflowEvent[]
+  workflowApprovals      WorkflowApproval[]
 
   @@unique([latestCorrespondenceId, id])
   @@index([projectId, claimTypeId, statusId])
@@ -296,6 +407,7 @@ model Matter {
   @@index([statusId])
   @@index([ownerUserId])
   @@index([hoHandlerUserId])
+  @@index([workflowConfigVersionId])
 }
 
 model Correspondence {
@@ -339,24 +451,27 @@ model CorrespondenceReference {
 }
 
 model Document {
-  id                   String          @id @default(uuid()) @db.Uuid
-  correspondenceId     String          @db.Uuid
-  documentTypeId       String          @db.Uuid
-  storagePath          String          @unique
-  originalName         String
-  sizeBytes            BigInt
-  mimeType             String
-  sha256               String          @db.VarChar(64)
-  scanStatus           ScanStatus      @default(PENDING)
-  uploadedBy           String          @db.Uuid
-  uploadedAt           DateTime        @default(now()) @db.Timestamptz(3)
-  supersedesDocumentId String?         @db.Uuid
-  correspondence       Correspondence  @relation(fields: [correspondenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  documentType         DocumentType    @relation(fields: [documentTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  uploader             User            @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  supersedesDocument   Document?       @relation("DocumentCorrection", fields: [supersedesDocumentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  corrections          Document[]      @relation("DocumentCorrection")
-  workflowEvents       WorkflowEvent[]
+  id                       String          @id @default(uuid()) @db.Uuid
+  correspondenceId         String          @db.Uuid
+  documentTypeId           String          @db.Uuid
+  storagePath              String          @unique
+  storageProvider          StorageProvider @default(LOCAL)
+  storageKey               String?
+  originalName             String
+  sizeBytes                BigInt
+  mimeType                 String
+  sha256                   String          @db.VarChar(64)
+  scanStatus               ScanStatus      @default(PENDING)
+  uploadedBy               String          @db.Uuid
+  uploadedAt               DateTime        @default(now()) @db.Timestamptz(3)
+  supersedesDocumentId     String?         @db.Uuid
+  correspondence           Correspondence  @relation(fields: [correspondenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documentType             DocumentType    @relation(fields: [documentTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploader                 User            @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  supersedesDocument       Document?       @relation("DocumentCorrection", fields: [supersedesDocumentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  corrections              Document[]      @relation("DocumentCorrection")
+  workflowEvents           WorkflowEvent[] @relation("WorkflowDocument")
+  supportingWorkflowEvents WorkflowEvent[] @relation("SupportingWorkflowDocument")
 
   @@index([correspondenceId])
   @@index([documentTypeId])
@@ -379,22 +494,24 @@ model AmountRevision {
 }
 
 model WorkflowEvent {
-  id             String    @id @default(uuid()) @db.Uuid
-  matterId       String    @db.Uuid
-  fromStatusId   String    @db.Uuid
-  toStatusId     String    @db.Uuid
-  actionKey      Action
-  remarks        String?
-  documentId     String?   @db.Uuid
-  userId         String    @db.Uuid
-  at             DateTime  @default(now()) @db.Timestamptz(3)
-  fromStatusName String
-  toStatusName   String
-  matter         Matter    @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  fromStatus     Status    @relation("WorkflowFrom", fields: [fromStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  toStatus       Status    @relation("WorkflowTo", fields: [toStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  document       Document? @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  user           User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id                String    @id @default(uuid()) @db.Uuid
+  matterId          String    @db.Uuid
+  fromStatusId      String    @db.Uuid
+  toStatusId        String    @db.Uuid
+  actionKey         Action
+  remarks           String?
+  documentId        String?   @db.Uuid
+  supportDocumentId String?   @db.Uuid
+  userId            String    @db.Uuid
+  at                DateTime  @default(now()) @db.Timestamptz(3)
+  fromStatusName    String
+  toStatusName      String
+  matter            Matter    @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fromStatus        Status    @relation("WorkflowFrom", fields: [fromStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  toStatus          Status    @relation("WorkflowTo", fields: [toStatusId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document          Document? @relation("WorkflowDocument", fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  supportDocument   Document? @relation("SupportingWorkflowDocument", fields: [supportDocumentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([matterId, at])
 }
@@ -414,4 +531,205 @@ model AuditEvent {
 
   @@index([entityType, entityId, at])
   @@index([userId, at])
+}
+
+/// Department master. Named approval targets are User IDs; departments and
+/// roles are resolved to their current members when an approval is recorded.
+model Department {
+  id              String                   @id @default(uuid()) @db.Uuid
+  name            String                   @unique
+  code            String?                  @unique
+  isActive        Boolean                  @default(true)
+  users           User[]                   @relation("DepartmentUsers")
+  approvalTargets WorkflowApprovalTarget[] @relation("DepartmentApprovalTargets")
+}
+
+/// Custom roles keep the stable system Role identity (Role.key/Role.id) on
+/// User while adding persisted permissions and scope grants. Custom role IDs
+/// are valid workflow approval targets.
+model CustomRole {
+  id              String                   @id @default(uuid()) @db.Uuid
+  key             String                   @unique
+  name            String
+  isActive        Boolean                  @default(true)
+  users           User[]                   @relation("CustomRoleUsers")
+  permissions     CustomRolePermission[]   @relation("CustomRolePermissions")
+  scopeGrants     CustomRoleScopeGrant[]   @relation("CustomRoleScopeGrants")
+  approvalTargets WorkflowApprovalTarget[] @relation("CustomRoleApprovalTargets")
+}
+
+model CustomRolePermission {
+  roleId String     @db.Uuid
+  action Action
+  role   CustomRole @relation("CustomRolePermissions", fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([roleId, action])
+}
+
+model CustomRoleScopeGrant {
+  id          String      @id @default(uuid()) @db.Uuid
+  roleId      String      @db.Uuid
+  effect      GrantEffect
+  entityId    String?     @db.Uuid
+  projectId   String?     @db.Uuid
+  claimTypeId String?     @db.Uuid
+  actions     Action[]
+  role        CustomRole  @relation("CustomRoleScopeGrants", fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  entity      Entity?     @relation(fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project     Project?    @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  claimType   ClaimType?  @relation(fields: [claimTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([roleId])
+  @@index([entityId])
+  @@index([projectId])
+  @@index([claimTypeId])
+}
+
+/// Immutable once PUBLISHED. Drafts are editable; publishing creates a new
+/// numbered snapshot instead of changing a published row.
+model WorkflowConfigVersion {
+  id          String               @id @default(uuid()) @db.Uuid
+  version     Int                  @unique
+  status      WorkflowConfigStatus
+  snapshot    Json                 @db.JsonB
+  createdBy   String               @db.Uuid
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+  publishedBy String?              @db.Uuid
+  publishedAt DateTime?            @db.Timestamptz(3)
+  creator     User                 @relation("ConfigCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  publisher   User?                @relation("ConfigPublishedBy", fields: [publishedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approvals   WorkflowApproval[]
+  matters     Matter[]             @relation("MatterWorkflowVersion")
+  instances   WorkflowInstance[]
+}
+
+/// A configured approval node on a transition. ONE keeps the legacy single
+/// approver behaviour; ALL/ANY are resolved against current role, department
+/// or named-person membership at approval time.
+model WorkflowApprovalTarget {
+  id           String             @id @default(uuid()) @db.Uuid
+  transitionId String             @db.Uuid
+  kind         ApprovalTargetKind
+  systemRoleId String?            @db.Uuid
+  customRoleId String?            @db.Uuid
+  departmentId String?            @db.Uuid
+  userId       String?            @db.Uuid
+  isActive     Boolean            @default(true)
+  transition   StatusTransition   @relation(fields: [transitionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  systemRole   Role?              @relation("SystemRoleApprovalTargets", fields: [systemRoleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customRole   CustomRole?        @relation("CustomRoleApprovalTargets", fields: [customRoleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  department   Department?        @relation("DepartmentApprovalTargets", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User?              @relation("NamedApprovalTargets", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([transitionId])
+  @@index([kind])
+}
+
+/// Conditions on a transition. Project and document type are the approved
+/// Phase 3 condition dimensions; empty conditions mean unconditional.
+model WorkflowCondition {
+  id             String           @id @default(uuid()) @db.Uuid
+  transitionId   String           @db.Uuid
+  projectId      String?          @db.Uuid
+  documentTypeId String?          @db.Uuid
+  isActive       Boolean          @default(true)
+  transition     StatusTransition @relation(fields: [transitionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  project        Project?         @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documentType   DocumentType?    @relation(fields: [documentTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([transitionId])
+}
+
+/// One recorded approval per distinct identity per transition cycle. Rows are
+/// cleared when the status actually changes; the audit trail remains permanent.
+model WorkflowApproval {
+  id              String                @id @default(uuid()) @db.Uuid
+  matterId        String                @db.Uuid
+  transitionId    String                @db.Uuid
+  configVersionId String                @db.Uuid
+  userId          String                @db.Uuid
+  at              DateTime              @default(now()) @db.Timestamptz(3)
+  matter          Matter                @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  transition      StatusTransition      @relation(fields: [transitionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version         WorkflowConfigVersion @relation(fields: [configVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user            User                  @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([matterId, transitionId, configVersionId, userId])
+  @@index([matterId])
+}
+
+/// One routing runtime per matter. Tokens represent active/waiting branches;
+/// decisions are append-only approvals keyed to a token and user.
+model WorkflowInstance {
+  id              String                 @id @default(uuid()) @db.Uuid
+  matterId        String                 @unique @db.Uuid
+  configVersionId String                 @db.Uuid
+  entryStageId    String
+  status          WorkflowInstanceStatus @default(ACTIVE)
+  startedAt       DateTime               @default(now()) @db.Timestamptz(3)
+  completedAt     DateTime?              @db.Timestamptz(3)
+  updatedAt       DateTime               @default(now()) @updatedAt @db.Timestamptz(3)
+  matter          Matter                 @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version         WorkflowConfigVersion  @relation(fields: [configVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokens          WorkflowToken[]
+  decisions       WorkflowStageDecision[]
+  events          WorkflowRoutingEvent[]
+
+  @@index([configVersionId])
+}
+
+model WorkflowToken {
+  id          String                @id @default(uuid()) @db.Uuid
+  instanceId  String                @db.Uuid
+  stageId     String
+  stageKey    String
+  branchKey   String
+  viaRouteId  String?
+  splitGroup  String?
+  splitOrder  Int?
+  status      WorkflowTokenStatus   @default(ACTIVE)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime              @default(now()) @updatedAt @db.Timestamptz(3)
+  instance    WorkflowInstance      @relation(fields: [instanceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  decisions   WorkflowStageDecision[]
+
+  @@index([instanceId, status])
+  @@index([instanceId, stageId])
+  @@index([instanceId, splitGroup])
+}
+
+model WorkflowStageDecision {
+  id         String           @id @default(uuid()) @db.Uuid
+  instanceId String           @db.Uuid
+  tokenId    String           @db.Uuid
+  stageId    String
+  stageKey   String
+  userId     String           @db.Uuid
+  assigneeId String?
+  actionKey  Action
+  at         DateTime         @default(now()) @db.Timestamptz(3)
+  instance   WorkflowInstance @relation(fields: [instanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  token      WorkflowToken    @relation(fields: [tokenId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tokenId, userId])
+  @@index([instanceId, stageId])
+}
+
+model WorkflowRoutingEvent {
+  id         String           @id @default(uuid()) @db.Uuid
+  matterId   String           @db.Uuid
+  instanceId String           @db.Uuid
+  stageId    String?
+  routeId    String?
+  action     String
+  userId     String?          @db.Uuid
+  meta       Json?            @db.JsonB
+  at         DateTime         @default(now()) @db.Timestamptz(3)
+  matter     Matter           @relation(fields: [matterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  instance   WorkflowInstance @relation(fields: [instanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user       User?            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([matterId, at])
+  @@index([instanceId, at])
 }

@@ -1,0 +1,73 @@
+import { Suspense } from "react";
+import { notFound } from "next/navigation";
+import { SectionPlaceholder } from "@/components/section-placeholder";
+
+// /register has a dedicated canonical page, and /admin/users, /admin/masters
+// and /admin/audit each have a real page: this catch-all only hosts the
+// remaining administrative placeholders.
+const sections = {
+  "admin/masters": {
+    title: "Master data",
+    description:
+      "Maintain the reference data used consistently across claim and document forms.",
+    nextSteps: [
+      "Manage entities, projects, parties, and claim types.",
+      "Configure document types, statuses, and ageing buckets.",
+      "Keep inactive values visible in historical records.",
+    ],
+  },
+  "admin/audit": {
+    title: "Audit log",
+    description:
+      "Review a traceable history of important account, configuration, and business changes.",
+    nextSteps: [
+      "Review who performed an action and when it happened.",
+      "Inspect relevant before-and-after values.",
+      "Keep audit history append-only.",
+    ],
+  },
+} as const;
+
+export default function WorkspaceSectionPage({
+  params,
+}: {
+  params: Promise<{ section: string[] }>;
+}) {
+  return (
+    <Suspense fallback={<SectionLoading />}>
+      <WorkspaceSection params={params} />
+    </Suspense>
+  );
+}
+
+async function WorkspaceSection({
+  params,
+}: {
+  params: Promise<{ section: string[] }>;
+}) {
+  const { section } = await params;
+  const page = sections[section.join("/") as keyof typeof sections];
+
+  if (!page) {
+    notFound();
+  }
+
+  return (
+    <SectionPlaceholder
+      description={page.description}
+      nextSteps={page.nextSteps}
+      title={page.title}
+    />
+  );
+}
+
+function SectionLoading() {
+  return (
+    <div aria-busy="true" className="mx-auto max-w-4xl">
+      <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
+      <div className="mt-4 h-9 w-64 animate-pulse rounded bg-slate-200" />
+      <div className="mt-3 h-5 max-w-2xl animate-pulse rounded bg-slate-100" />
+      <div className="mt-8 h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+    </div>
+  );
+}

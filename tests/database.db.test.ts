@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, test } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./support/test-db";
+import { can, scopeWhere, type AuthorizationUser } from "@/lib/authz";
+import { outstandingAmount } from "@/lib/financials";
 
 const largeAmount = 9_007_199_254_740_993n;
 const instant = new Date("2026-11-25T17:48:28.656+05:30");
@@ -59,6 +61,8 @@ async function createFixture(tx: Prisma.TransactionClient) {
     ageingStartDate: new Date("2026-11-25T00:00:00.000Z"),
     initialClaimedAmount: largeAmount,
     currentClaimedAmount: largeAmount,
+    approvedAmount: largeAmount - 1n,
+    settledAmount: largeAmount,
     createdBy: user.id,
     updatedBy: user.id,
     createdAt: instant,
@@ -129,6 +133,99 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
+test("scope filters agree with access decisions for database rows", async () => {
+  await withFixture(async (tx, fixture) => {
+    const user: AuthorizationUser = {
+      role: { key: "PROJECT_MANAGER", permissions: [{ action: "view" }] },
+      scopeGrants: [
+        {
+          effect: "ALLOW",
+          entityId: null,
+          projectId: null,
+          claimTypeId: null,
+          actions: ["view"],
+        },
+        {
+          effect: "DENY",
+          entityId: fixture.entity.id,
+          projectId: fixture.project.id,
+          claimTypeId: fixture.matter.claimTypeId,
+          actions: ["view"],
+        },
+      ],
+    };
+    const scope = {
+      entityId: fixture.matter.entityId,
+      projectId: fixture.matter.projectId,
+      claimTypeId: fixture.matter.claimTypeId,
+    };
+    assert.equal(can(user, "view", scope), false);
+    assert.equal(
+      await tx.matter.count({
+        where: { AND: [{ id: fixture.matter.id }, scopeWhere(user, "view")] },
+      }),
+      0,
+    );
+    user.scopeGrants = [user.scopeGrants[0]];
+    assert.equal(can(user, "view", scope), true);
+    assert.equal(
+      await tx.matter.count({
+        where: { AND: [{ id: fixture.matter.id }, scopeWhere(user, "view")] },
+      }),
+      1,
+    );
+    const otherProject = await tx.project.create({
+      data: {
+        code: `OTHER-${fixture.matter.id}`,
+        name: "Unassigned project",
+        entityId: fixture.otherEntity.id,
+      },
+    });
+    const otherMatter = await tx.matter.create({
+      data: {
+        ...fixture.matterData,
+        number: `OTHER-${fixture.matter.id}`,
+        entityId: fixture.otherEntity.id,
+        projectId: otherProject.id,
+      },
+    });
+    user.scopeGrants = [
+      {
+        effect: "ALLOW",
+        entityId: fixture.entity.id,
+        projectId: fixture.project.id,
+        claimTypeId: null,
+        actions: ["edit"],
+      },
+    ];
+    assert.equal(can(user, "view", scope), true);
+    assert.equal(
+      can(user, "view", {
+        entityId: otherMatter.entityId,
+        projectId: otherMatter.projectId,
+        claimTypeId: otherMatter.claimTypeId,
+      }),
+      false,
+    );
+    const visible = await tx.matter.findMany({
+      where: {
+        AND: [
+          { id: { in: [fixture.matter.id, otherMatter.id] } },
+          scopeWhere(user, "view"),
+        ],
+      },
+      select: { id: true },
+    });
+    assert.deepEqual(
+      visible.map((row) => row.id),
+      [fixture.matter.id],
+    );
+    user.scopeGrants = [];
+    assert.equal(can(user, "view", scope), false);
+    assert.equal(await tx.matter.count({ where: scopeWhere(user, "view") }), 0);
+  });
+});
+
 test("round-trips exact rupees, dates, optional fields, and relation metadata", async () => {
   await withFixture(async (tx, fixture) => {
     const matter = await tx.matter.findUniqueOrThrow({
@@ -138,7 +235,12 @@ test("round-trips exact rupees, dates, optional fields, and relation metadata", 
 
     assert.equal(matter.currentClaimedAmount, largeAmount);
     assert.equal(matter.initialClaimedAmount, largeAmount);
-    assert.equal(matter.approvedAmount - matter.settledAmount, 0n);
+    assert.equal(matter.approvedAmount, largeAmount - 1n);
+    assert.equal(matter.settledAmount, largeAmount);
+    assert.equal(
+      outstandingAmount(matter.approvedAmount, matter.settledAmount),
+      -1n,
+    );
     assert.equal(matter.createdAt.toISOString(), "2026-11-25T12:18:28.656Z");
     assert.equal(
       matter.ageingStartDate.toISOString(),
@@ -221,6 +323,19 @@ test("accepts same-matter references and latest pointers; preserves document/his
     });
     assert.equal(correction.supersedesDocument?.id, original.id);
     assert.equal(correction.scanStatus, "PENDING");
+    assert.equal(correction.storageProvider, "LOCAL");
+    assert.equal(correction.storageKey, null);
+
+    const remote = await tx.document.create({
+      data: {
+        ...documentData,
+        storagePath: `${fixture.matter.id}/remote.pdf`,
+        storageProvider: "SHAREPOINT",
+        storageKey: "remote-item-1",
+      },
+    });
+    assert.equal(remote.storageProvider, "SHAREPOINT");
+    assert.equal(remote.storageKey, "remote-item-1");
 
     const revision = await tx.amountRevision.create({
       data: {
@@ -265,6 +380,62 @@ test("accepts same-matter references and latest pointers; preserves document/his
     });
     assert.equal(audit.userId, null);
     assert.deepEqual(audit.before, { amount: largeAmount.toString() });
+  });
+});
+
+test("keeps the initial claimed amount immutable after creation", async () => {
+  await withFixture(async (tx, fixture) => {
+    await assert.rejects(
+      tx.matter.update({
+        where: { id: fixture.matter.id },
+        data: { initialClaimedAmount: largeAmount + 1n },
+      }),
+      /initialClaimedAmount|immutable/i,
+    );
+  });
+
+  await withFixture(async (tx, fixture) => {
+    const updated = await tx.matter.update({
+      where: { id: fixture.matter.id },
+      data: { currentClaimedAmount: largeAmount + 1n },
+    });
+    assert.equal(updated.currentClaimedAmount, largeAmount + 1n);
+    assert.equal(updated.initialClaimedAmount, largeAmount);
+  });
+});
+
+test("enforces the four fixed priorities on new writes", async () => {
+  await withFixture(async (tx, fixture) => {
+    await assert.rejects(
+      tx.matter.create({
+        data: {
+          ...fixture.matterData,
+          number: `INVALID-PRIORITY-${fixture.matter.id}`,
+          priority: "Urgent",
+        },
+      }),
+      /Matter_priority_check|check constraint/i,
+    );
+  });
+
+  await withFixture(async (tx, fixture) => {
+    await assert.rejects(
+      tx.matter.update({
+        where: { id: fixture.matter.id },
+        data: { priority: "Urgent" },
+      }),
+      /Matter_priority_check|check constraint/i,
+    );
+  });
+
+  await withFixture(async (tx, fixture) => {
+    for (const priority of ["Low", "Medium", "High", "Critical"]) {
+      const updated = await tx.matter.update({
+        where: { id: fixture.matter.id },
+        data: { priority },
+      });
+      assert.equal(updated.priority, priority);
+    }
   });
 });
 

@@ -1,4 +1,8 @@
 services:
+  # Local/dev database. Bound to loopback only; never published publicly.
+  # Prisma migrations run from the app entrypoint using the owner credentials.
+  # In staging/production the app must instead connect as the restricted
+  # letters_app role provisioned out of band by the DBA (see docs/hardening.md).
   db:
     image: postgres:16
     environment:
@@ -9,6 +13,27 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Disposable PostgreSQL 16 for database tests only. Profile-gated so a normal
+  # `docker compose up` never starts it. Data lives in tmpfs and is discarded
+  # when the container is removed; never load a production dump here.
+  db-test:
+    image: postgres:16
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: ${TEST_POSTGRES_USER:-letters_test}
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:-letters_test_local}
+      POSTGRES_DB: ${TEST_POSTGRES_DB:-letters_test}
+    ports:
+      - "127.0.0.1:${TEST_POSTGRES_PORT:-55432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
@@ -34,13 +59,22 @@ services:
       context: .
       args:
         APP_VERSION: ${APP_VERSION:-dev}
+        DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+        BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${APP_PORT:-3000}}
     depends_on:
       db:
         condition: service_healthy
       clamav:
         condition: service_started
     environment:
+      # Dev only: the owner credentials can write history. Production must
+      # substitute a secret-supplied letters_app URL after the DBA applies
+      # scripts/append-only.sql; do not put that password in this file or .env.
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      # Production can keep DATABASE_URL on letters_app and use a separate
+      # migration-owner URL for the entrypoint, or skip an out-of-band deploy.
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+      SKIP_DB_MIGRATIONS: ${SKIP_DB_MIGRATIONS:-false}
       CLAMAV_HOST: clamav
       CLAMAV_PORT: 3310
       RUN_SEED: ${RUN_SEED:-false}
@@ -48,10 +82,34 @@ services:
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
       SEED_ADMIN_DISPLAY_NAME: ${SEED_ADMIN_DISPLAY_NAME:-Super Admin}
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${APP_PORT:-3000}}
       TZ: UTC
+      # Non-production document storage. Supply the five Graph values from a
+      # secret manager (or the local .env) only when Graph is selected; an
+      # empty set keeps LOCAL. A production host mount is a reviewed override.
+      DOCUMENTS_ROOT: ${DOCUMENTS_ROOT:-/app/storage/documents}
+      STAGING_ROOT: ${STAGING_ROOT:-/app/storage/staging}
+      QUARANTINE_ROOT: ${QUARANTINE_ROOT:-/app/storage/quarantine}
+      DOCUMENTS_HEALTHCHECK_FILE: ${DOCUMENTS_HEALTHCHECK_FILE:-}
+      GRAPH_TENANT_ID: ${GRAPH_TENANT_ID:-}
+      GRAPH_CLIENT_ID: ${GRAPH_CLIENT_ID:-}
+      GRAPH_CLIENT_SECRET: ${GRAPH_CLIENT_SECRET:-}
+      GRAPH_SITE_ID: ${GRAPH_SITE_ID:-}
+      GRAPH_DRIVE_ID: ${GRAPH_DRIVE_ID:-}
+    volumes:
+      # Disposable non-production stores. Do not point QUARANTINE_ROOT inside
+      # DOCUMENTS_ROOT, and use a reviewed host/remote mount in production.
+      - documents_data:/app/storage/documents
+      - staging_data:/app/storage/staging
+      - quarantine_data:/app/storage/quarantine
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
 
 volumes:
   postgres_data:
   clamav_data:
+  documents_data:
+  staging_data:
+  quarantine_data:

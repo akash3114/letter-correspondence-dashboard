@@ -1,8 +1,14 @@
-# Letters, Notices & Claims Dashboard
+# Claims Dashboard
 
-The application scaffold uses Next.js App Router, strict TypeScript, Tailwind
-CSS, and shadcn/ui configuration. UI components are intentionally not added
-until the app shell is implemented.
+The app includes the shared Super Admin workspace shell, a portfolio dashboard,
+and a working claims register at `/register` with document chains. `/dashboard`
+is the sidebar Claims destination and `/register` the Register destination;
+`/claims` and `/correspondence` are legacy URLs that redirect to the register.
+Dashboard filters change the dashboard only, and the workspace adapts to each
+user's assigned access. `SUPER_ADMIN` and `HO_USER` open the dashboard;
+`PROJECT_MANAGER` lands on `/register` and is redirected there from
+`/dashboard`. The sidebar's expanded/collapsed state is persisted in a cookie so
+the first render matches the saved choice.
 
 ## Getting started
 
@@ -20,8 +26,16 @@ npm install
 docker compose up -d --wait db
 npm run db:deploy
 npm run db:seed
+npm run dev:fixtures
 npm run dev
 ```
+
+`dev:fixtures` loads local reference data and a test project; it is safe to re-run.
+Sign in with the seeded administrator account. Claim and letter creation stream through
+`/api/uploads/claims` and `/api/uploads/claims/[id]/letters`; they require a reachable
+document store and, outside development/test, a configured clamd (`CLAMAV_HOST`). Only
+documents marked clean can be downloaded. If port 5432 is already in use, set
+`POSTGRES_PORT` and the port in `DATABASE_URL` in `.env`.
 
 In PowerShell environments that block `npm.ps1`, use `npm.cmd` instead of `npm`.
 On other shells, use `cp .env.example .env` for the copy step.
@@ -34,7 +48,7 @@ Open [http://localhost:3000](http://localhost:3000) to view the app.
 three services: `db` (PostgreSQL 16), `clamav` (clamd, internal network only),
 and `app` (Next.js standalone server on `127.0.0.1:${APP_PORT:-3000}`). Stop any
 host `npm run dev` first or change `APP_PORT`. On start, the app container runs
-`prisma migrate deploy`, then `prisma db seed` when `RUN_SEED=true`, then the
+`prisma7 migrate deploy`, then `prisma7 db seed` when `RUN_SEED=true`, then the
 server. ClamAV downloads signatures on first start, which can take several
 minutes; its data is cached in the `clamav_data` volume.
 
@@ -59,18 +73,118 @@ latency, plus `APP_VERSION`. It never includes error details.
 | `CLAMAV_HOST` unset             | 200  | `ok` (ClamAV check is `skipped`) |
 | Database unreachable or over 3s | 503  | `error`                          |
 
-The container `HEALTHCHECK` uses this endpoint.
+The container `HEALTHCHECK` uses this endpoint. `checks.clamav` is `skipped` when
+`CLAMAV_HOST` is unset, but this does not make uploads available outside
+development/test: scanning then fails closed.
+
+The Proxy matcher excludes `api/uploads` so `/api/uploads/claims` and
+`/api/uploads/claims/[id]/letters` read the original streaming body without the
+Proxy body copy. Every other path keeps session refresh and hardening behavior.
 
 ### Seed data
 
-`npm run db:seed` (also `prisma db seed`) is idempotent and transactional. It
+`npm run db:seed` (also `prisma7 db seed`) is idempotent and transactional. It
 creates the `SUPER_ADMIN`, `HO_USER`, and `PROJECT_MANAGER` roles with default
 permissions only when missing, and creates the `SEED_ADMIN_USERNAME` user
 (default `admin`) as an active Super Admin with an Argon2id password hash,
 `mustChangePassword = true`, and a `user.seeded` audit event. Existing roles and
 users are never modified, so later permission edits are preserved.
 `SEED_ADMIN_PASSWORD` is required only when the admin user does not yet exist.
-No reference masters, statuses, or demo data are seeded.
+The seed creates the 28 projects and their three entities from
+`prisma/seed/master-data.md`, plus authentication settings. Entity codes
+`NHIT-EASTERN`, `NHIT-SOUTHERN`, and `NHIT-WESTERN` are internal seed
+identifiers. Project names, codes, states, and plaza names are imported;
+staff and head-office details have no matching fields in the current schema.
+The scope document's initial claim types, document types, statuses, ageing
+buckets, and illustrative transitions are also seeded. Claim codes other than
+`COS` are internal identifiers. Existing master and setting values are not
+overwritten.
+
+Phase 3 adds an **additive, unapplied** Prisma 7 migration at
+`prisma/migrations/20261130090000_phase3_workflow_configuration`. It must be
+reviewed and applied by the migration owner before the new editors or dynamic
+approval engine are used against a database. It never rewrites existing rows;
+existing configurations must be reviewed and published through the UI.
+
+A second additive migration,
+`prisma/migrations/20261203090000_dynamic_workflow_routing`, adds the optional
+stage-graph runtime tables and a nullable matter version pin. Existing
+transition-only snapshots keep running through the legacy engine; a published
+`routing` snapshot takes precedence and is edited through the guided editor at
+`/admin/workflow`. The raw RoutingDesigner, WorkflowBuilder and rule editors are
+preserved under `/admin/workflow/advanced`.
+
+Phase 4 adds the additive Prisma 7 migration
+`prisma/migrations/20261206090000_phase4_documents_financials`. It adds
+`Document.storageProvider` (default `LOCAL`) and `Document.storageKey`, a
+trigger that makes `Matter.initialClaimedAmount` immutable after creation, a
+`NOT VALID` priority check for `Low`/`Medium`/`High`/`Critical`, and a one-time
+allowlist backfill only when the stored value is still the exact pre-Phase-4
+default. It must be applied by the migration owner after a verified backup and
+after the priority preflight in `docs/operator-runbook.md`; existing free-text
+priority rows make updated rows fail the new check. It adds no amount
+cross-field constraint. The reviewed rollback is
+`docs/migrations/phase4-rollback.sql`; see `docs/phase-4-report.md` for evidence.
+
+The transition matrix is illustrative and requires business validation before
+workflow use. Its activate/continue actions use the `edit` permission, and
+start-review/return use `verify`; closure uses `close`. Completion submission
+requires remarks plus a clean supporting document on the same matter; final
+closure requires remarks plus a designated closure document. A PM's
+"reopen request" leaves the matter CLOSED (with `closedAt` and ageing retained)
+until an authorized HO `reopen` transition clears them. Workflow enforcement is
+implemented in `lib/workflow.ts` and wired through the matter workflow panel.
+
+The seed also records the runtime upload policy: a 50 MiB per-file ceiling
+(52,428,800 bytes), the broad allowlist (`pdf`, `doc`, `docx`, `xls`, `xlsx`,
+`jpg`, `jpeg`, `png`, `msg`, `eml`) and the future-date policy (`warn` by
+default). `/admin/settings` is the runtime source of truth, so a change applies
+on the next upload. Exactly 50 MiB per file is accepted and more is rejected.
+Each letter allows at most 10 files and 500 MiB (524,288,000 bytes) in total by
+default: exactly 500 MiB is accepted and an 11th file fails. A future
+`letterDate` or `receivedSentDate` is warned (saved, with `futureDateWarnings`
+in the `correspondence.create` audit metadata) or blocked according to that
+setting; `dueDate` is excluded from this policy. Outside development/test a
+missing `CLAMAV_HOST` fails closed rather than using the local EICAR fallback.
+The standard party list is seeded and remains editable in the masters UI.
+`npm run seed:access` additionally seeds the explicit 18-account
+Project Manager mapping and the HO account; it reads the temporary password
+from `SEED_TEMP_PASSWORD` or hidden stdin and never logs it. The guarded reset
+commands are documented in `docs/operator-runbook.md` section 8.
+
+The Phase 1 sign-in flow is available at `/login`. Accounts use Argon2id
+passwords, database-backed sessions, a 30-minute idle timeout, and a 5-attempt
+lockout lasting 15 minutes. Seeded and reset accounts must change their
+temporary password after signing in. Super Admins manage users, roles, and
+departments from one page at `/admin/users`; all of these changes are audited.
+The People view is the default and holds account creation, **Manage access**
+(system role, optional custom role, optional department, and active state),
+password reset, personal scope grants, and the access preview. The Roles &
+departments view at `/admin/users?tab=roles` holds system-role permissions,
+custom roles, and departments, and the legacy `/admin/roles` URL permanently
+redirects there. The access preview evaluates an action for a selected project
+and claim type using the same rules as authorization.
+
+Authentication reads the following numeric `Setting` values on each request:
+`sessionIdleTimeoutSeconds` (default 1800, range 60–604800),
+`loginFailureThreshold` (default 5, range 1–100), and
+`loginLockoutSeconds` (default 900, range 60–604800). Invalid values fail
+explicitly. A timeout change applies to existing, unexpired sessions on their
+next authenticated request; already expired sessions cannot be revived.
+The browser cookie can persist for up to seven days, but the server enforces
+the configured idle timeout. System settings are edited at `/admin/settings`;
+the guided approval workflow is at `/admin/workflow`, with raw statuses,
+transitions, ageing buckets and dynamic approval rules under
+`/admin/workflow/advanced`; custom roles and departments are in the Roles &
+departments view at `/admin/users?tab=roles`, where the old `/admin/roles` URL
+redirects.
+See `docs/phase-3-report.md` for what was verified and what remains gated.
+
+Allow grants establish a user's entity/project/claim-type scope. Role
+permissions apply within any assigned scope; the grant's listed actions can
+also add permissions. To grant global access, explicitly create an allow grant
+covering all scopes. Matching deny grants override both sources. Super Admin
+access is global unless explicitly denied.
 
 ## Local database
 
@@ -97,11 +211,17 @@ add `--volumes` unless you intend to permanently delete the local database.
 
 ### Prisma commands
 
-`npm install` / `npm ci` generates the ignored client in `generated/prisma`.
-Generation and schema validation do not require a live database or
-`DATABASE_URL`; migration commands and application database access require it.
-Prisma CLI reads `.env` via `prisma.config.ts`. Use `.env` rather than
-Next.js-only `.env.local` for shared CLI/runtime configuration.
+Node.js 24 (`>=24.11 <25`) is the only supported toolchain; `.nvmrc` pins the
+LTS major. `npm install` / `npm ci` generates the ignored client in
+`generated/prisma`. Generation and schema validation do not require a live
+database or `DATABASE_URL`; migration commands and application database access
+require it. Prisma CLI reads `.env` via `prisma7.config.ts`. Use `.env` rather
+than Next.js-only `.env.local` for shared CLI/runtime configuration.
+
+The default Prisma tooling is Prisma 7.10.1 (`prisma`, `@prisma/prisma7`,
+`@prisma/client`, `@prisma/adapter-pg`). The Prisma 8 RC contract tooling is
+parked: `prisma.config.ts`, `@prisma/orm-postgres`, `temporal-polyfill`, the
+`db:contract` script and `generated/prisma8` are not part of the default path.
 
 ```bash
 npm run db:validate
@@ -150,7 +270,9 @@ in the Edge runtime. Browser-safe generated enums and types are available from
   `dueDate`, `ageingStartDate`, `letterDate`, and `receivedSentDate` are date-only:
   pass UTC-midnight dates and format as calendar dates without shifting zones.
   Project `lengthKm` is `Decimal(12,3)`, not a floating-point number.
-- `priority` is nullable free text until a business vocabulary is agreed.
+- `priority` is nullable, but a supplied value must be `Low`, `Medium`, `High` or
+  `Critical`. The Phase 4 check is `NOT VALID` so pre-existing rows stay
+  readable, while new inserts and updated rows are enforced.
   Owner, HO handler, due date, closure timestamp, and the latest-correspondence
   pointer may be null. `createdBy` / `updatedBy` / `uploadedBy` are user UUID
   scalar fields; their relations are `creator` / `updater` / `uploader`.
@@ -169,54 +291,94 @@ in the Edge runtime. Browser-safe generated enums and types are available from
 - Document correction links use `supersedesDocumentId`; each upload has a
   unique storage path. Business/history foreign keys restrict deletion rather
   than cascading away records. Deactivate referenced masters instead.
-- Outstanding amount remains computed as `approvedAmount - settledAmount`.
+- Outstanding amount is `approvedAmount - settledAmount`; the dashboard
+  **Balance claim** is `currentClaimedAmount - settledAmount`. Neither formula
+  clamps, so a negative difference remains visible.
   Workflow events store `fromStatusName` and `toStatusName` snapshots.
 
-Authentication, authorization/scope filtering, numbering, optimistic-lock
-checks/increments, initial-amount immutability, amount/date validation,
-same-matter workflow-document/correction checks, reference chronology,
-workflow execution, and storage/scan services are **not implemented** here.
-History tables are defined but **not yet append-only**: restricted application
-roles and grants belong to the later audit slice. PostgreSQL's local development
-user is an owner, not a production application role. Login, sessions, and the
-storage mount health check are deferred to later slices.
+Database sessions, login/logout, password lockout and change, role permissions,
+scope grants, the authorization helper, scope-filtered matter queries, matter
+numbering, optimistic-lock workflow execution, amount revisions and
+storage/scan services are implemented in code. Authorization is applied in the
+matter, export, download and audit paths. Workflow events store status-name
+snapshots; later configuration edits do not rewrite historical events.
+History tables are defined; `scripts/append-only.sql` grants `SELECT`/`INSERT`
+and denies `UPDATE`/`DELETE`/`TRUNCATE` to the `letters_app` role, but it is a
+DBA-only step that is not applied by migrations or the container entrypoint.
+Append-only enforcement therefore still requires a DBA to apply it in each
+environment; check it with `npm run verify:append-only` against a disposable
+database. PostgreSQL's local development user is an owner, not a production
+application role. Audit viewer payloads are redacted/truncated at the viewer
+boundary while stored values are unchanged; retention is approved as indefinite
+with no purge/deletion behavior implemented. The initial workflow and party data still require
+business validation. The storage mount or Graph store health check is part of
+`/api/health`; LOCAL uses the `.healthcheck` sentinel in `DOCUMENTS_ROOT`, and
+SHAREPOINT uses the Graph store health probe. Uploads are blocked while the
+document store is unavailable.
+
+### Document storage
+
+LOCAL mode writes under `DOCUMENTS_ROOT` using
+`<entityCode>/<projectCode>/<matterNumber>/<correspondenceId>/<documentId>_<fileName>`.
+When any of the five documented `GRAPH_*` variables is set, SHAREPOINT mode is
+selected instead: a
+partially configured Graph environment fails closed rather than silently using
+LOCAL. The Graph hierarchy is
+`<Entity.code>/<Project.code>/Claims/<Matter.id>/documents/<file>`, where `<file>` is
+`<documentId>_<sanitized original name>`.
+
+Use an app-only Microsoft Graph identity with `Sites.Selected` (or an equivalent
+least-privilege grant) and read/write access to the target site/drive only. The
+five `GRAPH_*` values come from the deployment secret manager and are never
+committed. Application code reads only the environment, never
+`sharepoint_creds.md`; that file is read only by the local development smoke
+script and the isolated live test. Infected files go to local `QUARANTINE_ROOT` (outside `DOCUMENTS_ROOT`
+and the Graph library) and are never downloadable. `npm run graph:spike` is a
+read-only connectivity check, `npm run graph:smoke` is the required development
+write check, and `documents:migrate`/`documents:revert` are dry-run by default.
+The full procedure, including secrets, migration, rollback and standalone
+artifact cleanup, is in `docs/operator-runbook.md` and `docs/phase-4-report.md`.
 
 ## Checks
 
 ```bash
 npm run lint
+npm run test
 npm run typecheck
 npm run format:check
 npm run db:validate
-npm test
 npm run build
 ```
 
 Run `npm run format` to format the project. `npm test` runs Vitest unit tests
 (no database needed); `npm run test:watch` runs them in watch mode.
 
-Database tests (`tests/**/*.db.test.ts`) use Vitest's `db` project. Point
-`TEST_DATABASE_URL` at a separate PostgreSQL database, apply migrations to
-that database, then run:
+Database tests (`tests/**/*.db.test.ts`) use Vitest's `db` project against a
+disposable PostgreSQL 16 container defined by the Compose `test` profile. The
+container stores data only in `tmpfs`, exposes port `55432` on `127.0.0.1`, and
+is removed by `npm run test:db:down`, so its data is discarded. Never load a
+production dump or point `TEST_DATABASE_URL` at a shared database.
 
 ```powershell
-$env:TEST_DATABASE_URL = "postgresql://letters:letters_local@127.0.0.1:5432/letters_test?schema=public"
-$env:DATABASE_URL = $env:TEST_DATABASE_URL
-npm run db:deploy
+$env:TEST_DATABASE_URL = "postgresql://letters_test:letters_test_local@127.0.0.1:55432/letters_test?schema=public"
+npm run test:db:up
+npm run db:test:deploy
 npm run test:db
-Remove-Item Env:DATABASE_URL, Env:TEST_DATABASE_URL
+npm run test:db:down
+Remove-Item Env:TEST_DATABASE_URL
 ```
 
-Create `letters_test` first (for example,
-`docker compose exec db createdb -U letters letters_test` with the example
-credentials). Tests reject a missing `TEST_DATABASE_URL`, roll back their
-fixtures, and cover exact money/date round trips, relational metadata, history
-links, uniqueness, restrictive deletion, cross-matter/project integrity, and
-seed idempotency.
+`npm run db:test:deploy` applies the existing migrations through
+`prisma7 migrate deploy` after refusing any URL that is not loopback, does not
+name a test database, or uses the restricted `letters_app` role. Override the
+host port with `TEST_POSTGRES_PORT` if `55432` is unavailable. Tests reject a
+missing or unsafe `TEST_DATABASE_URL`, roll back their fixtures, and cover exact
+money/date round trips, relational metadata, history links, uniqueness,
+restrictive deletion, cross-matter/project integrity, and seed idempotency.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes to `main`/`dev` and on pull requests,
+`.github/workflows/ci.yml` runs on pushes to `main`/`dev`/`integration` and on pull requests,
 using Node 24. The
 `checks` job validates the schema, lints, typechecks, checks formatting, runs
 unit tests, migrates a PostgreSQL 16 service, fails on migration drift, runs

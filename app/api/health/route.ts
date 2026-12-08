@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 
+import { getDocumentStore } from "@/lib/documents/store";
 import { pingClamd, runHealthChecks } from "@/lib/health";
 
 export async function GET() {
@@ -15,6 +16,7 @@ export async function GET() {
       await db.$queryRaw`SELECT 1`;
     },
     checkClamav: clamavHost ? () => pingClamd(clamavHost, clamavPort) : null,
+    documentStore: getDocumentStore(),
     version: process.env.APP_VERSION,
     onError: (check, error) =>
       console.error(`Health check "${check}" failed:`, error),

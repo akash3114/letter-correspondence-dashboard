@@ -34,6 +34,21 @@ yarn-error.log*
 .env*
 !.env.example
 
+# local SharePoint/Graph development credentials
+sharepoint_creds.md
+*[-_]creds.md
+*[-_]credentials.md
+*.secret
+*.secrets
+# Keep checked-in templates visible while hiding real local variants.
+!*[-_]creds.example.md
+!*[-_]credentials.example.md
+!*.example.secret
+!*.example.secrets
+
+# operator manifests contain internal IDs
+/backups/
+
 # generated Prisma client
 /generated/prisma/
 
@@ -43,3 +58,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local uploaded documents (dev storage stub)
+/storage/
+/.opencode
+/artifacts
