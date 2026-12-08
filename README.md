@@ -44,7 +44,25 @@ and `app` (Next.js standalone server on `127.0.0.1:${APP_PORT:-3000}`). Stop any
 host `npm run dev` first or change `APP_PORT`. On start, the app container runs
 `prisma migrate deploy`, then `prisma db seed` when `RUN_SEED=true`, then the
 server. ClamAV downloads signatures on first start, which can take several
-minutes; its data is cached in the `clamav_data` volume.
+minutes; its data is cached in the `clamav_data` volume. Uploaded documents and
+staging files live in the durable `documents_data`/`staging_data` volumes by
+default; set `DOCUMENTS_HOST_PATH`/`STAGING_HOST_PATH` to use host bind mounts
+such as the rclone document mount.
+
+For public ACME or custom-PEM TLS, enable the optional Caddy profile:
+
+```bash
+docker compose --profile tls up -d --build --wait
+```
+
+Caddy reaches the app over the dedicated `edge` Compose network at `app:3000`
+and publishes only 80/443; the app remains loopback-only and Caddy cannot reach
+PostgreSQL or ClamAV directly. Set `APP_DOMAIN` first (required for the `tls`
+profile; use `localhost` only for a smoke test) and, for the custom certificate
+variant, `CADDYFILE`/`CADDY_CERT_DIR`. See
+[caddy-deployment.md](docs/caddy-deployment.md) for DNS, ports, certificate
+permissions, Server Actions key, persistent volumes, migrations, and
+verification commands.
 
 The app container builds its own `DATABASE_URL` from the `POSTGRES_*` values
 (host `db`), so URL-encode-sensitive characters should be avoided in those

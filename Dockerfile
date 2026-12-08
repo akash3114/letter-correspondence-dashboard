@@ -24,6 +24,11 @@ COPY prisma ./prisma
 RUN npm ci --omit=dev && npm cache clean --force
 
 FROM base AS build
+# Optional stable key for encrypted Server Action references. Passing the same
+# value at runtime avoids "Failed to find Server Action" after a rebuild. When
+# empty, Next generates a per-build key and embeds it in the standalone output.
+ARG NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=
+ENV NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run db:generate && npm run build
@@ -46,6 +51,13 @@ COPY prisma ./prisma
 COPY lib/auth/password.ts ./lib/auth/password.ts
 COPY lib/auth/policy.ts ./lib/auth/policy.ts
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/entrypoint
+
+# Durable document paths. Empty named volumes inherit this ownership and the
+# sentinel when first mounted; a host bind mount must be prepared separately
+# (see docs/caddy-deployment.md).
+RUN mkdir -p /data/documents /data/staging \
+    && touch /data/documents/.healthcheck \
+    && chown -R node:node /data
 
 USER node
 EXPOSE 3000

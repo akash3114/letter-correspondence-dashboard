@@ -13,10 +13,15 @@ below use a shell on that VM. Local Windows development steps are in `README.md`
 3. Set `APP_VERSION` to the deployed commit/tag so `/api/health` reports it.
 4. Put a TLS-terminating reverse proxy (Caddy or Nginx) in front of the app. The
    app container publishes only to `127.0.0.1:${APP_PORT:-3000}` by default.
-   Keep `db`, `clamav` and `rclone` off the public network.
+   Keep `db`, `clamav` and `rclone` off the public network. This repository
+   includes an opt-in Caddy profile for public ACME TLS or explicit PEM
+   certificates: see [caddy-deployment.md](caddy-deployment.md). The app port
+   stays loopback-only because Caddy reaches the app as `app:3000` over the
+   Compose network.
 5. Build and start:
 
    ```bash
+   # Add --profile tls when using the bundled Caddy proxy.
    docker compose up -d --build --wait
    docker compose ps
    docker compose logs -f app
@@ -31,11 +36,13 @@ below use a shell on that VM. Local Windows development steps are in `README.md`
    security headers are present (`curl -I https://<host>/login`).
 
 Check the services present in your build with `docker compose config --services`.
-The committed compose file currently defines `db`, `clamav` and `app`; `db` is
-loopback-only for local development, `clamav` publishes no ports, and `app` is
-published only on `127.0.0.1:${APP_PORT:-3000}` for the host proxy. The rclone
-mount and TLS proxy described in `PLAN.md` §10 are added at the host/deployment
-level. ClamAV downloads signatures on first start and can take several minutes.
+The committed compose file defines `db`, `clamav`, `app`, and an opt-in `caddy`
+service under the `tls` profile. `db` is loopback-only for local development,
+`clamav` publishes no ports, and `app` is published only on
+`127.0.0.1:${APP_PORT:-3000}`. Caddy reaches `app:3000` over the internal `edge`
+network and publishes 80/443; see `caddy-deployment.md`. The rclone mount is
+added at the host/deployment level and bind-mounted via `DOCUMENTS_HOST_PATH`.
+ClamAV downloads signatures on first start and can take several minutes.
 
 ### DBA-only append-only setup (staging/production)
 
@@ -77,13 +84,17 @@ password. Store the rclone config as a secret (mode `600`), never in the repo.
    ```
 
    The sidecar needs `/dev/fuse`, `SYS_ADMIN`, and a shared (`rshared`) bind
-   propagation mount into the app container. Keep `STAGING_ROOT` on local disk,
-   not on this mount.
+   propagation mount into the app container. Keep staging (`STAGING_HOST_PATH`
+   for Compose, or `STAGING_ROOT` for host-side dev) on local disk, not on this
+   mount.
 
 3. Create a sentinel file for health checks: `touch /mnt/documents/.healthcheck`.
-   Set `DOCUMENTS_ROOT=/mnt/documents` in `.env`. The current implementation
-   checks `.healthcheck` inside `DOCUMENTS_ROOT`; `DOCUMENTS_HEALTHCHECK_FILE`
-   is an optional override reserved for future use.
+   For the Compose app, set `DOCUMENTS_HOST_PATH=/mnt/documents` and
+   `STAGING_HOST_PATH=/var/lib/letters/staging` in `.env`; the container
+   receives `DOCUMENTS_ROOT=/data/documents` and mounts the host path there.
+   Host-side `npm run dev` can set `DOCUMENTS_ROOT`/`STAGING_ROOT` directly. The
+   current implementation checks `.healthcheck` inside `DOCUMENTS_ROOT`;
+   `DOCUMENTS_HEALTHCHECK_FILE` is an optional override reserved for future use.
 4. Validate: `ls -l /mnt/documents/.healthcheck`, then check the `documents`
    entry in `/api/health`. If the mount drops, remount rather than deleting
    records (see §7).
@@ -193,7 +204,7 @@ departments) and `/admin/settings`.
 - The 50 MiB upload size, extension allowlist and future-date policy are
   editable in `/admin/settings` but are not yet enforced at runtime (Phase 4).
   The current enforcement remains 20 MB/file, 25 MB/letter, 10 files and a
-  26 MB Server Action body. Do not raise the setting beyond the enforced limit
+  26 MiB (`26mb`) Server Action body. Do not raise the setting beyond the enforced limit
   without completing the Phase 4 work.
 - Seed reference data is a baseline; the seed never overwrites existing rows.
   Party data and the transition matrix require business validation before
