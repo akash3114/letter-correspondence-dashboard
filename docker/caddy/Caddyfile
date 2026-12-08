@@ -1,0 +1,40 @@
+# Public ACME TLS variant. Requires Caddy 2.10+ for request_body.
+#
+# Set APP_DOMAIN in .env to the public DNS name (A/AAAA records must point at
+# this host) and allow inbound TCP 80/443 and UDP 443. Caddy obtains and
+# renews the certificate automatically and stores it in the caddy_data volume.
+# APP_DOMAIN is intentionally required: set it explicitly to "localhost" only
+# for a local smoke test (Caddy then uses its local CA and browsers warn).
+#
+# The app port remains loopback-only. Caddy reaches the standalone server over
+# the Compose network at app:3000.
+{$APP_DOMAIN} {
+	request_body {
+		# Keep aligned with experimental.serverActions.bodySizeLimit and
+		# experimental.proxyClientMaxBodySize in next.config.ts.
+		max_size {$MAX_REQUEST_BODY_SIZE:26MiB}
+	}
+
+	reverse_proxy app:3000 {
+		# Do not buffer responses: Next.js RSC streaming and Server Action
+		# responses must flush as they are produced.
+		flush_interval -1
+
+		# Caddy already sets Host, X-Forwarded-For, X-Forwarded-Host and
+		# X-Forwarded-Proto for the upstream. Add the common real-IP header
+		# without replacing Caddy's own forwarded chain.
+		header_up X-Real-IP {remote_host}
+
+		# Do not let upstream compression hold streaming chunks: strip the
+		# client's Accept-Encoding and stop Caddy from adding gzip itself.
+		header_up -Accept-Encoding
+		transport http {
+			compression off
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

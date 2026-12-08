@@ -31,3 +31,8 @@ Dockerfile
 .dockerignore
 docker-compose.yml
 npm-debug.log*
+
+# Local uploads and TLS private material must never enter the build context.
+storage
+docker/caddy/certs
+nhit_ssl_files

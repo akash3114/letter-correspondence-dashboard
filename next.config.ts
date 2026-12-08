@@ -50,6 +50,10 @@ const nextConfig: NextConfig = {
       // framework's small default so non-file actions keep their protection.
       bodySizeLimit: "1mb",
     },
+    // proxy.ts makes Next clone request bodies for proxy and route handlers.
+    // The default 10 MB buffer silently truncates large uploads, so keep this
+    // aligned with the Server Action and Caddy body limits.
+    proxyClientMaxBodySize: "26mb",
   },
   turbopack: {
     rules: {

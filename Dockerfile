@@ -24,6 +24,11 @@ COPY prisma ./prisma
 RUN npm ci --omit=dev && npm cache clean --force
 
 FROM base AS build
+# Optional stable key for encrypted Server Action references. Passing the same
+# value at runtime avoids "Failed to find Server Action" after a rebuild. When
+# empty, Next generates a per-build key and embeds it in the standalone output.
+ARG NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=
+ENV NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Build-only placeholder: the runtime stage receives the real secret from the
@@ -55,11 +60,14 @@ COPY lib/auth/password.ts ./lib/auth/password.ts
 COPY lib/auth/policy.ts ./lib/auth/policy.ts
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/entrypoint
 
-# Create the non-production document/staging/quarantine roots and the LOCAL
-# store sentinel before dropping privileges. Named volumes inherit this layout.
-RUN mkdir -p /app/storage/documents /app/storage/staging /app/storage/quarantine \
+# Create both host-compatible and legacy document roots. Compose overrides
+# these paths explicitly; named volumes inherit node ownership and the sentinel.
+RUN mkdir -p /data/documents /data/staging /data/quarantine \
+    && mkdir -p /app/storage/documents /app/storage/staging /app/storage/quarantine \
     && touch /app/storage/documents/.healthcheck \
-    && chown -R node:node /app/storage
+    && touch /data/documents/.healthcheck \
+    && chown -R node:node /app/storage \
+    && chown -R node:node /data
 
 USER node
 EXPOSE 3000
