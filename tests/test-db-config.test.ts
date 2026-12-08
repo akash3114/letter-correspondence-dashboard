@@ -17,6 +17,8 @@ const read = (relative: string) =>
 
 const TEST_SECRET = "test-only-better-auth-secret-000000000000";
 const TEST_URL = "http://localhost:3000";
+const OVERRIDE_SECRET = "ci-only-better-auth-secret-000000000000";
+const OVERRIDE_URL = "http://127.0.0.1:3000";
 
 const DISPOSABLE_TEST_DATABASE_URL =
   "postgresql://letters_test:letters_test_local@127.0.0.1:55432/letters_test?schema=public";
@@ -46,6 +48,36 @@ function runGuard(relative: string, testDatabaseUrl: string) {
       TEST_DATABASE_URL: testDatabaseUrl,
     },
   });
+}
+
+function readBetterAuthTestEnv(
+  overrides: Record<string, string | undefined> = {},
+) {
+  const env = { ...process.env };
+  delete env.BETTER_AUTH_SECRET;
+  delete env.BETTER_AUTH_URL;
+
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "--eval",
+      'await import("./tests/setup.ts"); console.log(JSON.stringify({ secret: process.env.BETTER_AUTH_SECRET, url: process.env.BETTER_AUTH_URL }));',
+    ],
+    {
+      cwd: root,
+      encoding: "utf8",
+      timeout: 30_000,
+      env: {
+        ...env,
+        ...overrides,
+      },
+    },
+  );
+
+  expect(result.status, `${result.stdout ?? ""}${result.stderr ?? ""}`).toBe(0);
+  return JSON.parse(result.stdout) as { secret: string; url: string };
 }
 
 describe("Task 2 disposable Docker PostgreSQL db-test", () => {
@@ -109,15 +141,27 @@ describe("Task 2 disposable Docker PostgreSQL db-test", () => {
     expect(packageJson.scripts?.["test:db"]).toBe("vitest run --project db");
   });
 
-  it("configures test-only Better Auth environment before imports", () => {
-    expect(process.env.BETTER_AUTH_SECRET).toBe(TEST_SECRET);
+  it("configures test-only Better Auth defaults before imports", () => {
+    const env = readBetterAuthTestEnv();
+
+    expect(env.secret).toBe(TEST_SECRET);
     expect(TEST_SECRET.length).toBeGreaterThanOrEqual(32);
-    expect(process.env.BETTER_AUTH_URL).toBe(TEST_URL);
+    expect(env.url).toBe(TEST_URL);
     expect(new URL(TEST_URL).hostname).toBe("localhost");
 
     const vitestConfig = read("vitest.config.ts");
     expect(vitestConfig).toContain("setupFiles");
     expect(vitestConfig).toContain("./tests/setup.ts");
+  });
+
+  it("preserves explicit Better Auth test environment overrides", () => {
+    const env = readBetterAuthTestEnv({
+      BETTER_AUTH_SECRET: OVERRIDE_SECRET,
+      BETTER_AUTH_URL: OVERRIDE_URL,
+    });
+
+    expect(env.secret).toBe(OVERRIDE_SECRET);
+    expect(env.url).toBe(OVERRIDE_URL);
   });
 
   const rejections = [
