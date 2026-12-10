@@ -16,8 +16,9 @@ image only starts the application.
 1. Install Docker Engine and the Compose plugin; create a dedicated service user
    and a directory for the deployment that holds `.env` (mode `600`).
 2. Copy `.env.example` to `.env` and set real values for `POSTGRES_USER`,
-   `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SEED_ADMIN_*`, `APP_TIMEZONE`, and the
-   document storage configuration (LOCAL paths or the five `GRAPH_*` values).
+   `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SEED_ADMIN_*` (including
+   `SEED_ADMIN_AUTH_SOURCE`), `APP_TIMEZONE`, and the document storage
+   configuration (LOCAL paths or the five `GRAPH_*` values).
    Never commit `.env`; the example contains no real secrets.
 3. Set `APP_VERSION` to the deployed commit/tag so `/api/health` reports it.
 4. Put a TLS-terminating reverse proxy (Caddy or Nginx) in front of the app. The
@@ -294,10 +295,12 @@ Super Admin UI: `/admin/users`.
    audit attribution. Deactivation also revokes every session immediately,
    including Entra sessions. At least one active local Super Admin must remain.
 4. If the existing admin is locked, unlock it through a working admin/DBA path.
-   If no admin account exists, set a new `SEED_ADMIN_USERNAME`, run
-   `npm run db:seed` on a database where that username does not exist, then
-   change the temporary password immediately. The seed never overwrites
-   existing users.
+   If no admin account exists, set a new `SEED_ADMIN_USERNAME` and run
+   `npm run db:seed` on a database where that username does not exist. With the
+   default LOCAL mode, change the temporary password immediately. With ENTRA
+   mode, the bootstrap creates an Entra-only Super Admin and no local password;
+   see the bootstrap procedure in section 5A. The seed never overwrites existing
+   users or converts an existing username between LOCAL and ENTRA.
 
 ## 5A. Microsoft Entra SSO
 
@@ -323,13 +326,43 @@ The full security and setup guide is `docs/entra-sso.md`. Operational summary:
   Account (`Session.authIdentity`); relink/conversion invalidates stale bindings
   on read. Local sessions keep the existing behaviour. Deactivation revokes
   sessions immediately.
+- **Bootstrap modes (fresh environment only):** the default
+  `SEED_ADMIN_AUTH_SOURCE=LOCAL` creates an active local Super Admin with a
+  temporary password (`SEED_ADMIN_PASSWORD`). Set `SEED_ADMIN_AUTH_SOURCE=ENTRA`
+  with `ENTRA_TENANT_ID` and `SEED_ADMIN_OID` to create an Entra-only Super
+  Admin instead. `SEED_ADMIN_OID` is the exact object ID (`oid`), not an email
+  or UPN; both GUIDs are validated and lowercased. ENTRA mode does not use
+  `SEED_ADMIN_PASSWORD` and creates no credential account. For example:
+
+  ```bash
+  SEED_ADMIN_AUTH_SOURCE=ENTRA \
+  ENTRA_TENANT_ID="<tenant-guid>" \
+  SEED_ADMIN_OID="<entra-object-id>" \
+  SEED_ADMIN_USERNAME="entra-admin" \
+  npm run db:seed
+  ```
+
+  Replace `<entra-object-id>` with the exact ID from Entra. Seeding the identity
+  does not configure SSO; `ENTRA_CLIENT_ID`, the redirect URI, and the
+  certificate/private-key credential must already be valid. An existing
+  username is left unchanged rather than converted, and an oid already linked
+  to another user fails the seed with no writes. Use `/admin/users` for an
+  explicit conversion.
+
+- **ENTRA-only recovery risk:** there is no local Super Admin and no local
+  break-glass login. If Entra is unavailable, recovery depends on the tenant
+  identity path plus an approved out-of-band database procedure. Operators
+  choosing this mode intentionally accept that risk; record it in the
+  environment's access/recovery record. The admin UI's last-local-admin guard
+  remains in place for later local-to-Entra conversions and deactivations.
 - **Local exceptions:** local accounts are break-glass only. Record the approval
   justification in the external exception register (person, role, approver,
   reason, review date); there is no expiry field in v1. Review quarterly.
   Justification text must not contain email addresses, tokens, secrets or
-  credentials; use an approval reference. Do not run `db:seed`, `seed:access` or
-  `RUN_SEED=true` in production; those create demonstration local accounts for
-  development fixtures.
+  credentials; use an approval reference. Do not run `seed:access` or
+  `seed:demo-claims` in production; they create demonstration local accounts
+  for development fixtures. A one-time `db:seed` bootstrap is allowed on a fresh
+  environment only; keep `RUN_SEED=false` afterwards.
 - **Certificate rotation:** upload the new public certificate to the app
   registration first, deploy the new private key/certificate files, verify a
   sign-in, then remove the old certificate after the rollback window. Never log

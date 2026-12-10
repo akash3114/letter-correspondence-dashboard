@@ -33,7 +33,9 @@ not reopen them.
   control.
 - **At least one active local Super Admin must remain.** Conversion to Entra,
   deactivation or demotion of a local Super Admin is blocked when it would leave
-  zero. An Entra Super Admin does not satisfy this guard.
+  zero. An Entra Super Admin does not satisfy this guard. This guard applies to
+  later admin changes; a fresh environment may instead be bootstrapped directly
+  in ENTRA mode (section 4A), which is an explicit Entra-only recovery choice.
 - **Sessions:** local sessions keep the existing idle timeout behaviour. Entra
   sessions have a 48-hour absolute cap in addition to the idle timeout. The cap
   is derived from the immutable `Session.createdAt` and clamped on provider
@@ -137,6 +139,51 @@ require a Super Admin with `configure` access.
 4. The app creates `User.authSource = ENTRA`, one Microsoft account and no
    credential account. The contact email is stored only in `User.email`.
 
+### Bootstrap the first Super Admin in ENTRA mode (fresh environment only)
+
+`db:seed` keeps LOCAL as the backward-compatible default. A fresh deployment can
+instead create its first Super Admin as an Entra-only identity:
+
+1. Confirm the person's exact Entra object ID (`oid`), not email or UPN, and the
+   target tenant GUID.
+2. Set `SEED_ADMIN_AUTH_SOURCE=ENTRA`, `ENTRA_TENANT_ID`, `SEED_ADMIN_OID`, and
+   the desired `SEED_ADMIN_USERNAME`/`SEED_ADMIN_DISPLAY_NAME`.
+3. Run the seed once from an operator checkout, or set `RUN_SEED=true` for the
+   first container start and then return it to `false`:
+
+   ```bash
+   SEED_ADMIN_AUTH_SOURCE=ENTRA \
+   ENTRA_TENANT_ID="<tenant-guid>" \
+   SEED_ADMIN_OID="<entra-object-id>" \
+   SEED_ADMIN_USERNAME="entra-admin" \
+   npm run db:seed
+   ```
+
+   Replace `<entra-object-id>` with the exact object ID from Entra.
+
+The seed validates both GUIDs, lowercases them, and requires no
+`SEED_ADMIN_PASSWORD`. It creates one active `SUPER_ADMIN` with
+`authSource = ENTRA`, `mustChangePassword = false`, an undisclosed random
+Argon2id password hash, `authEmail = null`, no credential account, and exactly
+one Microsoft account bound to the configured oid and tenant. The
+`user.seeded` audit event records the Entra auth source and oid. Seeding the
+user does not configure SSO itself: the environment still needs the app
+registration configuration from section 3 (`ENTRA_CLIENT_ID`, redirect URI, and
+certificate/private-key credential) before the account can sign in.
+
+- An existing username is left unchanged and is never converted between LOCAL
+  and ENTRA; use the explicit admin conversion flow for that.
+- If the oid is already linked to another user, the seed fails and writes
+  nothing.
+- ENTRA-only means there is **no local break-glass Super Admin**. If Entra
+  sign-in is unavailable, recovery depends on the tenant identity path and an
+  approved out-of-band database procedure. Operators choosing this bootstrap
+  intentionally accept that risk and must record it in the environment's
+  access/recovery record.
+- The admin UI's last-local-admin guard is not removed. It still blocks a later
+  local-to-Entra conversion or deactivation that would leave zero active local
+  Super Admins.
+
 ### Relink an Entra identity
 
 Use **Update Entra oid** when Entra recreates the account and the oid changes.
@@ -175,11 +222,13 @@ The admin action rejects unsafe text before writing the user or audit event.
 Review active local accounts at least quarterly and after any privileged
 personnel change. Remove or convert exceptions that are no longer approved.
 
-Do **not** run `npm run db:seed`, `npm run seed:access` or `RUN_SEED=true` in
-production. Those commands create demonstration local accounts (including the
-seeded Super Admin) and are intended for local/development fixtures. In
-production, provision people through **Add a Microsoft Entra user** and keep
-only the separately controlled local Super Admin break-glass account(s).
+Do **not** run `npm run seed:access` or `npm run seed:demo-claims` in
+production; those commands create demonstration local accounts. A one-time
+`npm run db:seed` / `RUN_SEED=true` is allowed only for a deliberate fresh
+bootstrap (LOCAL or ENTRA as documented above), and `RUN_SEED` must return to
+`false` afterwards. In production, provision people through **Add a Microsoft
+Entra user**, and keep separately controlled local Super Admin break-glass
+account(s) unless the environment intentionally chose ENTRA-only bootstrap.
 
 ## 5. Session and lifecycle rules
 

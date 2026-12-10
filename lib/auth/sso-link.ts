@@ -5,6 +5,13 @@ import type { Prisma } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { createCredentialAccount } from "@/lib/auth/credential-account";
 import { getEntraConfig } from "@/lib/auth/entra-config";
+import {
+  createEntraIdentityUser,
+  CREDENTIAL_PROVIDER_ID,
+  ENTRA_GUID_PATTERN,
+  EntraIdentityError,
+  MICROSOFT_PROVIDER_ID,
+} from "@/lib/auth/entra-user";
 import { hashPassword, validatePasswordPolicy } from "@/lib/auth/password";
 
 export class SsoLinkError extends Error {
@@ -13,11 +20,6 @@ export class SsoLinkError extends Error {
     this.name = "SsoLinkError";
   }
 }
-
-const MICROSOFT_PROVIDER_ID = "microsoft";
-const CREDENTIAL_PROVIDER_ID = "credential";
-const GUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const TOKEN_PREFIX_PATTERN =
@@ -121,7 +123,7 @@ function assertTenantId(candidate: string | undefined): string {
 
 function assertOid(raw: string): string {
   const oid = raw.trim().toLowerCase();
-  if (!GUID_PATTERN.test(oid)) {
+  if (!ENTRA_GUID_PATTERN.test(oid)) {
     throw new SsoLinkError(
       "Enter the Microsoft Entra object ID as a GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).",
     );
@@ -131,11 +133,6 @@ function assertOid(raw: string): string {
 
 function assertJustification(raw: string | undefined): string {
   return validateApprovalJustification(raw);
-}
-
-function normalizeEmail(raw: string | null | undefined): string | null {
-  const value = raw?.trim().toLowerCase() ?? "";
-  return value || null;
 }
 
 async function lockActiveSuperAdmins(tx: Tx) {
@@ -180,45 +177,24 @@ export async function provisionEntraUser(tx: Tx, input: ProvisionInput) {
     : null;
 
   const role = await tx.role.findUniqueOrThrow({ where: { id: input.roleId } });
-  const linked = await tx.account.findUnique({
-    where: {
-      providerId_accountId: {
-        providerId: MICROSOFT_PROVIDER_ID,
-        accountId: oid,
-      },
-    },
-    select: { userId: true },
-  });
-  if (linked) {
-    throw new SsoLinkError(
-      "That Microsoft Entra identity is already linked to another user.",
-    );
-  }
-
-  const passwordHash = await hashPassword(
-    randomBytes(32).toString("base64url"),
-  );
-  const user = await tx.user.create({
-    data: {
+  let created: Awaited<ReturnType<typeof createEntraIdentityUser>>;
+  try {
+    created = await createEntraIdentityUser(tx, {
       username,
-      displayName: input.displayName.trim(),
-      email: normalizeEmail(input.email),
-      authEmail: null,
-      emailVerified: false,
-      authSource: "ENTRA",
+      displayName: input.displayName,
+      email: input.email,
       roleId: role.id,
-      passwordHash,
-      mustChangePassword: false,
-    },
-  });
-  const account = await tx.account.create({
-    data: {
-      providerId: MICROSOFT_PROVIDER_ID,
-      accountId: oid,
-      entraTenantId: tenantId,
-      userId: user.id,
-    },
-  });
+      oid,
+      tenantId,
+    });
+  } catch (error) {
+    if (error instanceof EntraIdentityError) {
+      throw new SsoLinkError(error.message);
+    }
+    throw error;
+  }
+  const { user, account } = created;
+
   await logAudit(tx, {
     userId: input.actorId,
     action: "auth.sso.account.linked",

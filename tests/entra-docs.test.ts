@@ -11,6 +11,7 @@ const env = read(".env.example");
 const compose = read("docker-compose.yml");
 const plan = read("PLAN.md");
 const runbook = read("docs/operator-runbook.md");
+const readme = read("README.md");
 
 describe("Entra SSO operator documentation", () => {
   it("covers identity, certificate, rotation, governance and handoff", () => {
@@ -43,6 +44,23 @@ describe("Entra SSO operator documentation", () => {
       compose.indexOf("environment:", compose.indexOf("args:")),
     );
     expect(buildArgs).not.toContain("ENTRA_");
+  });
+
+  it("documents both Super Admin bootstrap modes and the Entra-only recovery risk", () => {
+    for (const text of [docs, env, compose, runbook, readme]) {
+      expect(text).toContain("SEED_ADMIN_AUTH_SOURCE");
+    }
+    expect(docs).toContain("Bootstrap the first Super Admin in ENTRA mode");
+    expect(docs).toContain("SEED_ADMIN_OID");
+    expect(docs).toContain("no local break-glass");
+    expect(env).toContain("SEED_ADMIN_AUTH_SOURCE=LOCAL");
+    expect(env).toContain("SEED_ADMIN_OID");
+    expect(env).toContain("placeholder");
+    expect(compose).toContain(
+      "SEED_ADMIN_AUTH_SOURCE: ${SEED_ADMIN_AUTH_SOURCE:-LOCAL}",
+    );
+    expect(runbook).toContain("ENTRA-only recovery risk");
+    expect(readme).toContain("SEED_ADMIN_AUTH_SOURCE=ENTRA");
   });
 
   it("links the approved decisions into the plan and operator runbook", () => {
