@@ -204,6 +204,7 @@ function fakeUser(): CurrentUser {
     username: "user",
     displayName: "User",
     email: null,
+    authSource: "LOCAL",
     mustChangePassword: false,
     role: {
       id: "role-1",

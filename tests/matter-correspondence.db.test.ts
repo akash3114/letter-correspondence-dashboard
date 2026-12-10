@@ -125,6 +125,7 @@ beforeAll(async () => {
     username: dbUser.username,
     displayName: dbUser.displayName,
     email: null,
+    authSource: "LOCAL",
     mustChangePassword: false,
     role: {
       id: role.id,

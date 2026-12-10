@@ -33,6 +33,7 @@ function viewer(role: RoleKey = "HO_USER"): CurrentUser {
     username: "viewer",
     displayName: "Viewer",
     email: null,
+    authSource: "LOCAL",
     mustChangePassword: false,
     role: {
       id: `role-${role}`,

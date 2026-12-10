@@ -20,10 +20,14 @@ operator responsibilities.
   extend the server session.
 - **Lockout** after 5 failed logins for 15 minutes, configurable via
   `loginFailureThreshold` / `loginLockoutSeconds`. Failed logins are audited.
-- Seeded and reset accounts have `mustChangePassword = true` and are forced
-  through `/change-password` before workspace access.
-- ⚠️ Change `SEED_ADMIN_PASSWORD` immediately on any non-local deployment; the
-  example value is deliberately not a secret.
+- LOCAL seeded and reset accounts have `mustChangePassword = true` and are
+  forced through `/change-password` before workspace access. An ENTRA bootstrap
+  Super Admin has `mustChangePassword = false`, no credential account and no
+  local password; it signs in only through the linked Entra identity.
+- ⚠️ In LOCAL mode change `SEED_ADMIN_PASSWORD` immediately on any non-local
+  deployment; the example value is deliberately not a secret. ENTRA-only
+  bootstrap has no local break-glass account, so operators must record the
+  accepted recovery risk and maintain an approved tenant-level recovery path.
 
 ## 2. Authorization — helper Implemented, query rollout In progress
 

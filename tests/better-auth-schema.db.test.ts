@@ -92,6 +92,62 @@ test("User and Session carry the additive Better Auth mapping columns", async ()
   });
 });
 
+test("the Entra SSO columns, index and enum are additive", async () => {
+  const columns = await db.$queryRaw<ColumnRow[]>`
+    SELECT table_name, column_name, is_nullable, column_default
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND (
+        (table_name = 'User' AND column_name = 'authSource')
+        OR (table_name = 'Account' AND column_name = 'entraTenantId')
+        OR (table_name = 'Session' AND column_name = 'authIdentity')
+      )
+  `;
+  const user = columns.find(
+    (row) => row.table_name === "User" && row.column_name === "authSource",
+  );
+  const account = columns.find(
+    (row) =>
+      row.table_name === "Account" && row.column_name === "entraTenantId",
+  );
+  expect(user).toMatchObject({ is_nullable: "NO" });
+  expect(user?.column_default).toMatch(/LOCAL/i);
+  expect(account).toMatchObject({ is_nullable: "YES" });
+  const session = columns.find(
+    (row) => row.table_name === "Session" && row.column_name === "authIdentity",
+  );
+  expect(session).toMatchObject({ is_nullable: "YES" });
+
+  const indexes = await db.$queryRaw<{ indexname: string }[]>`
+    SELECT indexname FROM pg_indexes
+    WHERE schemaname = 'public'
+      AND indexname IN ('User_authSource_idx', 'Account_entraTenantId_idx')
+  `;
+  expect(indexes.map((row) => row.indexname).sort()).toEqual([
+    "Account_entraTenantId_idx",
+    "User_authSource_idx",
+  ]);
+
+  const enumValues = await db.$queryRaw<{ enumlabel: string }[]>`
+    SELECT e.enumlabel
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    WHERE t.typname = 'AuthSource'
+    ORDER BY e.enumsortorder
+  `;
+  expect(enumValues.map((row) => row.enumlabel)).toEqual(["LOCAL", "ENTRA"]);
+
+  const triggers = await db.$queryRaw<{ tgname: string }[]>`
+    SELECT t.tgname
+    FROM pg_trigger t
+    JOIN pg_proc p ON p.oid = t.tgfoid
+    WHERE t.tgname = 'Session_identity_binding_check'
+      AND p.proname = 'enforce_session_identity_binding'
+      AND NOT t.tgisinternal
+  `;
+  expect(triggers).toEqual([{ tgname: "Session_identity_binding_check" }]);
+});
+
 test("unique indexes and the Account cascade foreign key exist", async () => {
   const indexes = await db.$queryRaw<{ indexname: string }[]>`
     SELECT indexname

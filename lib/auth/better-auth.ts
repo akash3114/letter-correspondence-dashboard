@@ -2,10 +2,20 @@ import "server-only";
 
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { username } from "better-auth/plugins";
 import { SESSION_COOKIE_BASE_NAME } from "@/lib/auth/constants";
+import { createEntraClientAssertionGetter } from "@/lib/auth/entra-client-assertion";
+import { loadEntraConfig } from "@/lib/auth/entra-config";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import {
+  auditEntraCallbackDenial,
+  auditEntraSessionCreated,
+  clampEntraSessionExpiry,
+  mapEntraProfileToUser,
+  validateEntraUserInfo,
+} from "@/lib/auth/sso";
 import { db } from "@/lib/db";
 
 /**
@@ -55,7 +65,8 @@ type BetterAuthInstance = ReturnType<typeof createAuth>;
 const APP_USERNAME_PATTERN = /^[a-z0-9._-]{3,64}$/;
 
 export function createAuth(overrides: { disabledPaths?: string[] } = {}) {
-  const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+  const baseURL =
+    process.env.BETTER_AUTH_URL?.trim() || "http://localhost:3000";
   const secret = process.env.BETTER_AUTH_SECRET;
 
   if (!secret) {
@@ -63,6 +74,8 @@ export function createAuth(overrides: { disabledPaths?: string[] } = {}) {
       "BETTER_AUTH_SECRET must be set before Better Auth can be used.",
     );
   }
+
+  const entra = loadEntraConfig();
 
   return betterAuth({
     baseURL,
@@ -74,6 +87,7 @@ export function createAuth(overrides: { disabledPaths?: string[] } = {}) {
         name: "displayName",
         email: "authEmail",
       },
+      validateUserInfo: validateEntraUserInfo,
     },
     session: {
       modelName: "Session",
@@ -82,9 +96,24 @@ export function createAuth(overrides: { disabledPaths?: string[] } = {}) {
       },
       expiresIn: 604800,
       disableSessionRefresh: true,
+      additionalFields: {
+        authIdentity: {
+          type: "string",
+          required: false,
+          input: false,
+          returned: false,
+        },
+      },
     },
     account: {
       modelName: "Account",
+      updateAccountOnSignIn: false,
+      accountLinking: {
+        enabled: false,
+        disableImplicitLinking: true,
+        requireLocalEmailVerified: true,
+        trustedProviders: [],
+      },
     },
     verification: {
       modelName: "Verification",
@@ -107,6 +136,44 @@ export function createAuth(overrides: { disabledPaths?: string[] } = {}) {
       useSecureCookies: process.env.NODE_ENV === "production",
       ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
     },
+    ...(entra
+      ? {
+          socialProviders: {
+            microsoft: {
+              clientId: entra.clientId,
+              tenantId: entra.tenantId,
+              authority: entra.authority,
+              scope: ["openid", "profile", "email"],
+              disableDefaultScope: true,
+              disableProfilePhoto: true,
+              disableImplicitSignUp: true,
+              disableSignUp: true,
+              mapProfileToUser: mapEntraProfileToUser,
+              ...(entra.mode === "certificate"
+                ? {
+                    clientAssertion: createEntraClientAssertionGetter(entra),
+                  }
+                : { clientSecret: entra.clientSecret }),
+            },
+          },
+          databaseHooks: {
+            session: {
+              create: {
+                before: clampEntraSessionExpiry,
+                after: auditEntraSessionCreated,
+              },
+            },
+          },
+          hooks: {
+            after: createAuthMiddleware(async (ctx) => {
+              if (!ctx.path?.startsWith("/callback/")) return;
+              await auditEntraCallbackDenial(
+                ctx.context.responseHeaders?.get("location") ?? null,
+              );
+            }),
+          },
+        }
+      : {}),
     plugins: [
       username({
         displayUsername: false,
@@ -117,7 +184,7 @@ export function createAuth(overrides: { disabledPaths?: string[] } = {}) {
       nextCookies(),
     ],
     disabledPaths: overrides.disabledPaths ?? [...PUBLIC_DISABLED_PATHS],
-    trustedOrigins: [process.env.APP_ORIGIN ?? baseURL],
+    trustedOrigins: [process.env.APP_ORIGIN?.trim() || baseURL],
   });
 }
 

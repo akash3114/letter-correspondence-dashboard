@@ -4,9 +4,17 @@ import type {
   RoleKey,
 } from "../../generated/prisma/client";
 import { createCredentialAccount } from "../../lib/auth/credential-account";
+import {
+  createEntraIdentityUser,
+  findEntraAccountByOid,
+} from "../../lib/auth/entra-user";
 import { hashPassword, validatePasswordPolicy } from "../../lib/auth/password";
 import { AUTH_SETTING_DEFAULTS } from "../../lib/auth/policy";
 import { DEFAULT_ALLOWED_FILE_EXTENSIONS } from "../../lib/validation/files";
+import {
+  resolveSeedAdminIdentity,
+  type SeedAdminAuthSource,
+} from "./admin-config";
 import { removeHoAuditAccess } from "./ho-audit";
 import { ROLE_DEFAULTS } from "./roles";
 import masterData from "./projects.json";
@@ -197,6 +205,12 @@ export type SeedOptions = {
   adminUsername: string;
   adminPassword?: string;
   adminDisplayName?: string;
+  /** Default LOCAL preserves the existing password bootstrap. */
+  adminAuthSource?: SeedAdminAuthSource;
+  /** ENTRA only: exact Microsoft Entra object ID. */
+  adminOid?: string;
+  /** ENTRA only: exact Microsoft Entra tenant GUID. */
+  adminTenantId?: string;
   log?: (message: string) => void;
 };
 
@@ -219,8 +233,33 @@ export async function seedWith(
   options: SeedOptions,
 ): Promise<SeedResult> {
   const log = options.log ?? (() => {});
-  const username = options.adminUsername.trim();
-  if (!username) throw new Error("Super Admin username must not be empty.");
+  const identity = resolveSeedAdminIdentity({
+    authSource: options.adminAuthSource,
+    username: options.adminUsername,
+    password: options.adminPassword,
+    oid: options.adminOid,
+    tenantId: options.adminTenantId,
+  });
+  const username = identity.username;
+
+  // Fail before any write if the configured Entra oid already belongs to a
+  // different username. This is a data/config mismatch, not a conversion.
+  let linkedEntraAccount: Awaited<ReturnType<typeof findEntraAccountByOid>> =
+    null;
+  if (identity.authSource === "ENTRA") {
+    linkedEntraAccount = await findEntraAccountByOid(tx, identity.oid);
+    if (linkedEntraAccount) {
+      const linkedUser = await tx.user.findUnique({
+        where: { id: linkedEntraAccount.userId },
+        select: { username: true },
+      });
+      if (!linkedUser || linkedUser.username.toLowerCase() !== username) {
+        throw new Error(
+          `The configured SEED_ADMIN_OID is already linked to another user ("${linkedUser?.username ?? "unknown"}"); refusing to seed.`,
+        );
+      }
+    }
+  }
 
   const rolesCreated: RoleKey[] = [];
   for (const [key, defaults] of Object.entries(ROLE_DEFAULTS) as [
@@ -354,20 +393,83 @@ export async function seedWith(
 
   await seedParties(tx);
 
-  if (await tx.user.findUnique({ where: { username } })) {
-    log(`User "${username}" already exists; left unchanged.`);
+  const existing = await tx.user.findFirst({
+    where:
+      identity.authSource === "ENTRA"
+        ? { username: { equals: username, mode: "insensitive" } }
+        : { username },
+    select: { id: true, authSource: true },
+  });
+  if (existing) {
+    if (identity.authSource === "ENTRA") {
+      if (
+        linkedEntraAccount?.userId === existing.id &&
+        existing.authSource === "ENTRA"
+      ) {
+        if (
+          linkedEntraAccount.entraTenantId?.toLowerCase() !== identity.tenantId
+        ) {
+          throw new Error(
+            `The configured Entra identity for "${username}" is linked to a different tenant; refusing to seed.`,
+          );
+        }
+        log(
+          `User "${username}" already exists as ENTRA with the configured oid; left unchanged.`,
+        );
+      } else if (existing.authSource === "LOCAL") {
+        log(
+          `User "${username}" already exists as LOCAL; left unchanged (no automatic conversion to ENTRA).`,
+        );
+      } else {
+        log(
+          `User "${username}" already exists as ENTRA; left unchanged (no automatic relink to the configured oid).`,
+        );
+      }
+    } else {
+      log(`User "${username}" already exists; left unchanged.`);
+    }
     return { rolesCreated, adminCreated: false };
   }
 
-  const password = options.adminPassword ?? "";
+  const role = await tx.role.findUniqueOrThrow({
+    where: { key: "SUPER_ADMIN" },
+  });
+
+  if (identity.authSource === "ENTRA") {
+    const created = await createEntraIdentityUser(tx, {
+      username,
+      displayName: options.adminDisplayName?.trim() || "Super Admin",
+      email: null,
+      roleId: role.id,
+      oid: identity.oid,
+      tenantId: identity.tenantId,
+    });
+    await tx.auditEvent.create({
+      data: {
+        action: "user.seeded",
+        entityType: "User",
+        entityId: created.user.id,
+        after: {
+          username,
+          role: "SUPER_ADMIN",
+          authSource: "ENTRA",
+          oid: created.oid,
+          mustChangePassword: false,
+        },
+      },
+    });
+    log(
+      `Created Entra Super Admin "${username}" linked to the configured oid.`,
+    );
+    return { rolesCreated, adminCreated: true };
+  }
+
+  const password = identity.password ?? "";
   const policyError = password
     ? validatePasswordPolicy(password)
     : "SEED_ADMIN_PASSWORD is required to create the Super Admin.";
   if (policyError) throw new Error(policyError);
 
-  const role = await tx.role.findUniqueOrThrow({
-    where: { key: "SUPER_ADMIN" },
-  });
   const passwordHash = await hashPassword(password);
   const admin = await tx.user.create({
     data: {

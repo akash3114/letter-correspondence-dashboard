@@ -16,9 +16,10 @@ Use Node.js 24 LTS (24.11 or newer), npm, and a running Docker-compatible
 Linux container engine. The application uses Prisma 7 with the PostgreSQL driver
 adapter.
 
-Copy `.env.example` to `.env` and set `SEED_ADMIN_PASSWORD` (at least 12
-characters). Then install dependencies, start PostgreSQL, migrate, seed, and run
-the dev server:
+Copy `.env.example` to `.env`. The default LOCAL bootstrap requires
+`SEED_ADMIN_PASSWORD` (at least 12 characters); an Entra-only bootstrap is
+described in [Seed data](#seed-data). Then install dependencies, start
+PostgreSQL, migrate, seed, and run the dev server:
 
 ```powershell
 Copy-Item .env.example .env
@@ -104,10 +105,49 @@ Proxy body copy. Every other path keeps session refresh and hardening behavior.
 `npm run db:seed` (also `prisma7 db seed`) is idempotent and transactional. It
 creates the `SUPER_ADMIN`, `HO_USER`, and `PROJECT_MANAGER` roles with default
 permissions only when missing, and creates the `SEED_ADMIN_USERNAME` user
-(default `admin`) as an active Super Admin with an Argon2id password hash,
-`mustChangePassword = true`, and a `user.seeded` audit event. Existing roles and
-users are never modified, so later permission edits are preserved.
-`SEED_ADMIN_PASSWORD` is required only when the admin user does not yet exist.
+(default `admin`) as an active Super Admin with a `user.seeded` audit event.
+Existing roles and users are never modified, so later permission edits are
+preserved. The bootstrap supports two explicit modes.
+
+**LOCAL (default).** `SEED_ADMIN_AUTH_SOURCE` is unset or `LOCAL`. The admin is
+created with an Argon2id password hash, `mustChangePassword = true`, and one
+credential account. `SEED_ADMIN_PASSWORD` is required only when the admin user
+does not yet exist.
+
+**ENTRA.** Set `SEED_ADMIN_AUTH_SOURCE=ENTRA`, `ENTRA_TENANT_ID`, and
+`SEED_ADMIN_OID`. `SEED_ADMIN_OID` is the person's Microsoft Entra object ID
+(`oid`), never an email or UPN. Both values must be concrete GUIDs; they are
+normalized to lowercase. `SEED_ADMIN_PASSWORD` is not used. For example:
+
+```bash
+SEED_ADMIN_AUTH_SOURCE=ENTRA \
+ENTRA_TENANT_ID="<tenant-guid>" \
+SEED_ADMIN_OID="<entra-object-id>" \
+SEED_ADMIN_USERNAME="entra-admin" \
+npm run db:seed
+```
+
+Replace `<entra-object-id>` with the exact object ID copied from Entra. The
+result is one active `SUPER_ADMIN` with `authSource = ENTRA`,
+`mustChangePassword = false`, an undisclosed random Argon2id password hash,
+`authEmail = null`, no credential account, and exactly one Microsoft account
+bound to that oid and tenant. The environment must also have working Entra SSO
+configuration (`ENTRA_CLIENT_ID` plus the certificate/private-key pair, or the
+development secret); seeding the user does not configure sign-in itself. An
+existing username is left unchanged rather than converted: use `/admin/users`
+for an explicit conversion. If the oid is already linked to another user, the
+seed fails and writes nothing.
+
+With `RUN_SEED=true` in the container, set the same variables in `.env` or the
+deployment environment; they are passed to the app container at runtime.
+
+> **Recovery risk:** an Entra-only environment has no local Super Admin and no
+> local break-glass login. If Entra sign-in is unavailable, recovery depends on
+> the tenant identity path and an approved out-of-band database procedure.
+> Operators choosing Entra bootstrap intentionally accept that risk; record it
+> in the environment's access/recovery record. The admin UI still prevents a
+> later conversion or deactivation from removing the last local Super Admin.
+
 The seed creates the 28 projects and their three entities from
 `prisma/seed/master-data.md`, plus authentication settings. Entity codes
 `NHIT-EASTERN`, `NHIT-SOUTHERN`, and `NHIT-WESTERN` are internal seed
@@ -170,11 +210,15 @@ Project Manager mapping and the HO account; it reads the temporary password
 from `SEED_TEMP_PASSWORD` or hidden stdin and never logs it. The guarded reset
 commands are documented in `docs/operator-runbook.md` section 8.
 
-The Phase 1 sign-in flow is available at `/login`. Accounts use Argon2id
-passwords, database-backed sessions, a 30-minute idle timeout, and a 5-attempt
-lockout lasting 15 minutes. Seeded and reset accounts must change their
-temporary password after signing in. Super Admins manage users, roles, and
-departments from one page at `/admin/users`; all of these changes are audited.
+The sign-in flow is available at `/login`. Microsoft Entra SSO is the primary
+path: a person must be pre-provisioned in this app and linked by the exact Entra
+`(tenantId, oid)`; there is no signup, JIT provisioning or email linking. Entra
+sessions have a 48-hour absolute cap on top of the 30-minute idle timeout.
+Local username/password accounts are approved break-glass exceptions only and
+keep Argon2id passwords, database-backed sessions and the existing 5-attempt /
+15-minute lockout. Local and Entra accounts are managed from `/admin/users`;
+all access changes are audited. See `docs/entra-sso.md` for the Entra setup,
+certificate rotation, guest onboarding and local-exception register.
 The People view is the default and holds account creation, **Manage access**
 (system role, optional custom role, optional department, and active state),
 password reset, personal scope grants, and the access preview. The Roles &

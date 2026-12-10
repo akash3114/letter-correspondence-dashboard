@@ -31,6 +31,7 @@ function userObject(id: string, name: string): CurrentUser {
     username: name,
     displayName: name,
     email: null,
+    authSource: "LOCAL",
     mustChangePassword: false,
     role: {
       id: roleId,

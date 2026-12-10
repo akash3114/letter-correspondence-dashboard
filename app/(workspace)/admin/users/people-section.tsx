@@ -8,6 +8,7 @@ import {
   parseAdminPeopleFilters,
   projectScopeSummary,
   summarizeAdminPeople,
+  type AdminAuthSourceFilter,
   type AdminRoleFilter,
   type AdminStatusFilter,
   type ProjectScopeSummary,
@@ -15,9 +16,13 @@ import {
 import { plainActionLabel } from "@/lib/workflow-usability";
 import { AccessPreview } from "./access-preview";
 import {
+  addEntraUserAction,
+  convertUserToEntraAction,
+  convertUserToLocalAction,
   createScopeGrantAction,
   createUserAction,
   deleteScopeGrantAction,
+  relinkEntraUserAction,
   resetUserPasswordAction,
   updateUserAction,
 } from "./actions";
@@ -44,6 +49,15 @@ const STATUS_FILTER_OPTIONS: { value: AdminStatusFilter; label: string }[] = [
   { value: "all", label: "All accounts" },
   { value: "active", label: "Active" },
   { value: "inactive", label: "Inactive" },
+];
+
+const AUTH_SOURCE_FILTER_OPTIONS: {
+  value: AdminAuthSourceFilter;
+  label: string;
+}[] = [
+  { value: "all", label: "All sign-in types" },
+  { value: "ENTRA", label: "Microsoft Entra" },
+  { value: "LOCAL", label: "Local exception" },
 ];
 
 function Field({
@@ -96,6 +110,20 @@ function StatusBadge({ active }: { active: boolean }) {
       }`}
     >
       {active ? "Active" : "Inactive"}
+    </span>
+  );
+}
+
+function AuthSourceBadge({ source }: { source: "LOCAL" | "ENTRA" }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ring-1 ring-inset ${
+        source === "ENTRA"
+          ? "bg-sky-50 text-sky-800 ring-sky-200"
+          : "bg-amber-50 text-amber-900 ring-amber-200"
+      }`}
+    >
+      {source === "ENTRA" ? "Microsoft Entra" : "Local exception"}
     </span>
   );
 }
@@ -290,6 +318,7 @@ export async function PeopleSection({
         username: true,
         displayName: true,
         email: true,
+        authSource: true,
         isActive: true,
         mustChangePassword: true,
         passwordChangedAt: true,
@@ -407,12 +436,12 @@ export async function PeopleSection({
               className="text-lg font-semibold text-slate-950"
               id="create-user-heading"
             >
-              Add a person
+              Add a local exception (break-glass)
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-slate-600">
-              Create top-level account with a starting role. The person will be
-              asked to replace the temporary password the first time they sign
-              in.
+              Microsoft Entra is the default sign-in. Create a local account
+              only for an approved exception; record the approval below. The
+              person must replace the temporary password at first sign-in.
             </p>
           </div>
           <Link
@@ -458,11 +487,89 @@ export async function PeopleSection({
             type="password"
             required
           />
+          <Field
+            idPrefix="create-user"
+            label="Local exception justification"
+            name="exceptionJustification"
+            required
+          />
           <label className="grid gap-1.5 text-sm" htmlFor="create-user-role">
             <span className="font-medium text-slate-800">Starting role</span>
             <select
               className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
               id="create-user-role"
+              name="roleId"
+              required
+            >
+              {roles.map((role) => (
+                <option key={role.id} value={role.id}>
+                  {SYSTEM_ROLE_LABELS[role.key]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </ActionForm>
+      </section>
+
+      <section
+        aria-labelledby="add-entra-user-heading"
+        className={`${cardClasses} scroll-mt-6 p-5`}
+        id="add-entra-user"
+      >
+        <div>
+          <h2
+            className="text-lg font-semibold text-slate-950"
+            id="add-entra-user-heading"
+          >
+            Add a Microsoft Entra user
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm text-slate-600">
+            The default account type. The person signs in only with Microsoft;
+            the app links the exact Entra identity by tenant object ID (oid) and
+            keeps roles and permissions in this database. Entra groups and app
+            roles are not read.
+          </p>
+        </div>
+        <ActionForm
+          action={addEntraUserAction}
+          className="mt-4 grid gap-4 md:grid-cols-2"
+          submitLabel="Add Entra user"
+          submitWrapperClassName="flex items-end"
+        >
+          <Field
+            idPrefix="add-entra"
+            label="Username"
+            name="username"
+            pattern="[A-Za-z0-9._\-]{3,64}"
+            required
+            title="3–64 characters: letters, numbers, . _ -"
+          />
+          <Field
+            idPrefix="add-entra"
+            label="Display name"
+            name="displayName"
+            required
+          />
+          <Field
+            autoComplete="email"
+            idPrefix="add-entra"
+            label="Contact email (optional)"
+            name="email"
+            type="email"
+          />
+          <Field
+            idPrefix="add-entra"
+            label="Microsoft Entra object ID (oid)"
+            name="oid"
+            pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+            required
+            title="The GUID from the user's Entra object ID"
+          />
+          <label className="grid gap-1.5 text-sm" htmlFor="add-entra-role">
+            <span className="font-medium text-slate-800">Starting role</span>
+            <select
+              className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
+              id="add-entra-role"
               name="roleId"
               required
             >
@@ -504,7 +611,8 @@ export async function PeopleSection({
             active={
               filters.role === "all" &&
               filters.q === "" &&
-              filters.status === "all"
+              filters.status === "all" &&
+              filters.authSource === "all"
             }
             count={summary.total}
             href={adminPeopleHref({ role: "all" })}
@@ -533,7 +641,7 @@ export async function PeopleSection({
         <form
           action="/admin/users"
           aria-label="Search and filter people"
-          className={`${cardClasses} grid gap-4 p-4 lg:grid-cols-[minmax(0,2fr)_minmax(10rem,1fr)_minmax(10rem,1fr)_auto]`}
+          className={`${cardClasses} grid gap-4 p-4 lg:grid-cols-[minmax(0,2fr)_minmax(9rem,1fr)_minmax(9rem,1fr)_minmax(10rem,1fr)_auto]`}
           method="get"
           role="search"
         >
@@ -572,6 +680,21 @@ export async function PeopleSection({
               name="status"
             >
               {STATUS_FILTER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1.5 text-sm" htmlFor="people-auth-source">
+            <span className="font-medium text-slate-800">Sign-in type</span>
+            <select
+              className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
+              defaultValue={filters.authSource}
+              id="people-auth-source"
+              name="authSource"
+            >
+              {AUTH_SOURCE_FILTER_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -668,6 +791,9 @@ export async function PeopleSection({
                           <p className="mt-0.5 font-mono text-xs break-all text-slate-500">
                             @{user.username}
                           </p>
+                          <div className="mt-1.5">
+                            <AuthSourceBadge source={user.authSource} />
+                          </div>
                         </td>
                         <td className="px-3 py-4">
                           <RoleBadge roleKey={user.roleKey} />
@@ -727,6 +853,9 @@ export async function PeopleSection({
                       <p className="font-mono text-xs text-slate-500">
                         @{user.username}
                       </p>
+                      <div className="mt-1.5">
+                        <AuthSourceBadge source={user.authSource} />
+                      </div>
                     </div>
                     <StatusBadge active={user.isActive} />
                   </div>
@@ -828,6 +957,9 @@ export async function PeopleSection({
                 @{selected.username} · {SYSTEM_ROLE_LABELS[selected.roleKey]}
                 {selected.email ? ` · ${selected.email}` : ""}
               </p>
+              <div className="mt-2">
+                <AuthSourceBadge source={selected.authSource} />
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <StatusBadge active={selected.isActive} />
@@ -935,36 +1067,143 @@ export async function PeopleSection({
                 </ActionForm>
               </section>
 
-              <section aria-labelledby="reset-password-heading">
+              {selected.authSource === "LOCAL" ? (
+                <section aria-labelledby="reset-password-heading">
+                  <h3
+                    className="font-semibold text-slate-950"
+                    id="reset-password-heading"
+                  >
+                    Reset password
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Local exception account. Set a new temporary password; the
+                    person must change it at their next sign-in.
+                  </p>
+                  <ActionForm
+                    action={resetUserPasswordAction}
+                    className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 p-4"
+                    submitAriaLabel={`Reset password for ${selected.displayName}`}
+                    submitLabel="Reset password"
+                  >
+                    <input name="userId" type="hidden" value={selected.id} />
+                    <div className="min-w-56 flex-1">
+                      <Field
+                        autoComplete="new-password"
+                        idPrefix="reset-password"
+                        label="New temporary password"
+                        minLength={12}
+                        name="password"
+                        type="password"
+                        required
+                      />
+                    </div>
+                  </ActionForm>
+                </section>
+              ) : (
+                <section aria-labelledby="sso-password-heading">
+                  <h3
+                    className="font-semibold text-slate-950"
+                    id="sso-password-heading"
+                  >
+                    Microsoft Entra sign-in
+                  </h3>
+                  <p className="mt-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">
+                    This account has no local password. Password reset and local
+                    sign-in are unavailable; the person signs in with Microsoft.
+                  </p>
+                </section>
+              )}
+
+              <section aria-labelledby="identity-source-heading">
                 <h3
                   className="font-semibold text-slate-950"
-                  id="reset-password-heading"
+                  id="identity-source-heading"
                 >
-                  Reset password
+                  Identity source
                 </h3>
                 <p className="mt-1 text-sm text-slate-600">
-                  Set a new temporary password. The person must change it at
-                  their next sign-in.
+                  {selected.authSource === "ENTRA"
+                    ? "Relink the exact Microsoft object ID when the Entra account is recreated, or convert to an approved local exception."
+                    : "Convert this approved local exception to Microsoft Entra sign-in."}
                 </p>
-                <ActionForm
-                  action={resetUserPasswordAction}
-                  className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 p-4"
-                  submitAriaLabel={`Reset password for ${selected.displayName}`}
-                  submitLabel="Reset password"
-                >
-                  <input name="userId" type="hidden" value={selected.id} />
-                  <div className="min-w-56 flex-1">
+                {selected.authSource === "ENTRA" ? (
+                  <div className="mt-3 space-y-4">
+                    <ActionForm
+                      action={relinkEntraUserAction}
+                      className="grid gap-3 rounded-lg border border-slate-200 p-4 md:grid-cols-2"
+                      submitLabel="Update Entra oid"
+                    >
+                      <input name="userId" type="hidden" value={selected.id} />
+                      <Field
+                        idPrefix="relink-entra"
+                        label="New Microsoft Entra object ID (oid)"
+                        name="oid"
+                        pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+                        required
+                        title="The GUID from the user's Entra object ID"
+                      />
+                      <Field
+                        idPrefix="relink-entra"
+                        label="Reason for the change"
+                        name="justification"
+                        required
+                      />
+                    </ActionForm>
+                    <ActionForm
+                      action={convertUserToLocalAction}
+                      className="grid gap-3 rounded-lg border border-amber-200 bg-amber-50/40 p-4 md:grid-cols-2"
+                      submitLabel="Convert to local exception"
+                    >
+                      <input name="userId" type="hidden" value={selected.id} />
+                      <Field
+                        autoComplete="new-password"
+                        idPrefix="convert-local"
+                        label="New local password (12+ characters)"
+                        minLength={12}
+                        name="password"
+                        type="password"
+                        required
+                      />
+                      <Field
+                        autoComplete="new-password"
+                        idPrefix="convert-local"
+                        label="Confirm local password"
+                        minLength={12}
+                        name="confirmPassword"
+                        type="password"
+                        required
+                      />
+                      <Field
+                        idPrefix="convert-local"
+                        label="Exception approval / justification"
+                        name="justification"
+                        required
+                      />
+                    </ActionForm>
+                  </div>
+                ) : (
+                  <ActionForm
+                    action={convertUserToEntraAction}
+                    className="mt-3 grid gap-3 rounded-lg border border-slate-200 p-4 md:grid-cols-2"
+                    submitLabel="Convert to Microsoft Entra"
+                  >
+                    <input name="userId" type="hidden" value={selected.id} />
                     <Field
-                      autoComplete="new-password"
-                      idPrefix="reset-password"
-                      label="New temporary password"
-                      minLength={12}
-                      name="password"
-                      type="password"
+                      idPrefix="convert-entra"
+                      label="Microsoft Entra object ID (oid)"
+                      name="oid"
+                      pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+                      required
+                      title="The GUID from the user's Entra object ID"
+                    />
+                    <Field
+                      idPrefix="convert-entra"
+                      label="Conversion justification"
+                      name="justification"
                       required
                     />
-                  </div>
-                </ActionForm>
+                  </ActionForm>
+                )}
               </section>
             </div>
 

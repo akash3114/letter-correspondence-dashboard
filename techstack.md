@@ -6,7 +6,7 @@
 | API | Next.js Route Handlers and Server Actions |
 | Database | PostgreSQL |
 | ORM | Prisma |
-| Authentication | Custom username/password login/logout with Argon2 password hashing and database sessions (Better Auth planned later) |
+| Authentication | Better Auth 1.7.29: Microsoft Entra SSO (single tenant, certificate/PS256 in production) with local username/password Argon2id break-glass exceptions; database sessions |
 | UI | Tailwind CSS and shadcn/ui |
 | Data tables | TanStack Table |
 | Charts | Recharts |

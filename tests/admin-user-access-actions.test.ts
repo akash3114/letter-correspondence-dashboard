@@ -73,6 +73,7 @@ describe("updateUserAction atomic access save", () => {
     mocks.findUser.mockResolvedValue({
       id: ids.user,
       isActive: true,
+      authSource: "LOCAL",
       role: { key: "SUPER_ADMIN" },
       customRoleId: null,
       departmentId: null,
@@ -167,7 +168,7 @@ describe("updateUserAction atomic access save", () => {
     await expect(
       updateUserAction({}, accessForm({ isActive: "off" })),
     ).resolves.toEqual({
-      error: "At least one active Super Admin must remain.",
+      error: "At least one active local Super Admin must remain.",
     });
 
     expect(mocks.updateUser).not.toHaveBeenCalled();

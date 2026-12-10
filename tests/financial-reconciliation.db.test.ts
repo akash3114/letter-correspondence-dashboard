@@ -99,6 +99,7 @@ function userObject(
     username,
     displayName,
     email: null,
+    authSource: "LOCAL",
     mustChangePassword: false,
     role: {
       id: roleId,

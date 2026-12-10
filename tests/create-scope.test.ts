@@ -125,6 +125,7 @@ function currentUser(grants: Grant[]): CurrentUser {
     username: "creator",
     displayName: "Creator",
     email: null,
+    authSource: "LOCAL",
     mustChangePassword: false,
     role: {
       id: "role-ho",

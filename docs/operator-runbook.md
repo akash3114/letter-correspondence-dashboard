@@ -16,8 +16,9 @@ image only starts the application.
 1. Install Docker Engine and the Compose plugin; create a dedicated service user
    and a directory for the deployment that holds `.env` (mode `600`).
 2. Copy `.env.example` to `.env` and set real values for `POSTGRES_USER`,
-   `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SEED_ADMIN_*`, `APP_TIMEZONE`, and the
-   document storage configuration (LOCAL paths or the five `GRAPH_*` values).
+   `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SEED_ADMIN_*` (including
+   `SEED_ADMIN_AUTH_SOURCE`), `APP_TIMEZONE`, and the document storage
+   configuration (LOCAL paths or the five `GRAPH_*` values).
    Never commit `.env`; the example contains no real secrets.
 3. Set `APP_VERSION` to the deployed commit/tag so `/api/health` reports it.
 4. Put a TLS-terminating reverse proxy (Caddy or Nginx) in front of the app. The
@@ -284,17 +285,94 @@ Super Admin UI: `/admin/users`.
 1. **Unlock:** open the user, clear the locked state (and failed-login count),
    save. The unlock and the actor are written to the audit log. Policy defaults
    are 5 failures / 15 minutes, adjustable in master settings.
-2. **Reset password:** use "Reset password" and hand the temporary password to
-   the user through an approved channel. The account gets
+2. **Reset password (local exceptions only):** Microsoft Entra users have no
+   local password; their reset form is hidden and the server rejects a reset.
+   For an approved local exception, use "Reset password" and hand the temporary
+   password to the user through an approved channel. The account gets
    `mustChangePassword = true`; the user must set a new password at
    `/change-password` before accessing the workspace.
 3. Deactivate rather than delete users; deactivation preserves history and
-   audit attribution.
+   audit attribution. Deactivation also revokes every session immediately,
+   including Entra sessions. At least one active local Super Admin must remain.
 4. If the existing admin is locked, unlock it through a working admin/DBA path.
-   If no admin account exists, set a new `SEED_ADMIN_USERNAME`, run
-   `npm run db:seed` on a database where that username does not exist, then
-   change the temporary password immediately. The seed never overwrites
-   existing users.
+   If no admin account exists, set a new `SEED_ADMIN_USERNAME` and run
+   `npm run db:seed` on a database where that username does not exist. With the
+   default LOCAL mode, change the temporary password immediately. With ENTRA
+   mode, the bootstrap creates an Entra-only Super Admin and no local password;
+   see the bootstrap procedure in section 5A. The seed never overwrites existing
+   users or converts an existing username between LOCAL and ENTRA.
+
+## 5A. Microsoft Entra SSO
+
+The full security and setup guide is `docs/entra-sso.md`. Operational summary:
+
+- **Primary sign-in:** `/login` offers Microsoft. A person must already exist in
+  `/admin/users` and be linked by the exact Entra object ID (`oid`) from the
+  configured tenant. There is no signup, JIT provisioning or email/UPN lookup.
+- **Required configuration:** `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`,
+  `BETTER_AUTH_URL`, production `APP_ORIGIN`, and a certificate/private-key pair
+  (`ENTRA_CLIENT_CERTIFICATE_FILE` / `ENTRA_PRIVATE_KEY_FILE`). The callback URI
+  is exactly `<APP_ORIGIN>/api/auth/callback/microsoft`. Production rejects a
+  client secret. See `.env.example`.
+- **Entra app registration:** separate dev/staging/prod registrations, single
+  tenant, Web redirect URI, certificate credential, no Graph permissions, no
+  implicit/public-client flows, enterprise assignment, and Conditional
+  Access/MFA in production.
+- **Provision/relink/convert:** in `/admin/users`, use "Add a Microsoft Entra
+  user", "Update Entra oid", or the conversion forms. Relink and conversion
+  revoke sessions and write `auth.sso.*` audit events.
+- **Sessions:** Entra sessions have a 48-hour absolute cap from session creation
+  plus the settings-driven idle timeout. They bind the validated Microsoft
+  Account (`Session.authIdentity`); relink/conversion invalidates stale bindings
+  on read. Local sessions keep the existing behaviour. Deactivation revokes
+  sessions immediately.
+- **Bootstrap modes (fresh environment only):** the default
+  `SEED_ADMIN_AUTH_SOURCE=LOCAL` creates an active local Super Admin with a
+  temporary password (`SEED_ADMIN_PASSWORD`). Set `SEED_ADMIN_AUTH_SOURCE=ENTRA`
+  with `ENTRA_TENANT_ID` and `SEED_ADMIN_OID` to create an Entra-only Super
+  Admin instead. `SEED_ADMIN_OID` is the exact object ID (`oid`), not an email
+  or UPN; both GUIDs are validated and lowercased. ENTRA mode does not use
+  `SEED_ADMIN_PASSWORD` and creates no credential account. For example:
+
+  ```bash
+  SEED_ADMIN_AUTH_SOURCE=ENTRA \
+  ENTRA_TENANT_ID="<tenant-guid>" \
+  SEED_ADMIN_OID="<entra-object-id>" \
+  SEED_ADMIN_USERNAME="entra-admin" \
+  npm run db:seed
+  ```
+
+  Replace `<entra-object-id>` with the exact ID from Entra. Seeding the identity
+  does not configure SSO; `ENTRA_CLIENT_ID`, the redirect URI, and the
+  certificate/private-key credential must already be valid. An existing
+  username is left unchanged rather than converted, and an oid already linked
+  to another user fails the seed with no writes. Use `/admin/users` for an
+  explicit conversion.
+
+- **ENTRA-only recovery risk:** there is no local Super Admin and no local
+  break-glass login. If Entra is unavailable, recovery depends on the tenant
+  identity path plus an approved out-of-band database procedure. Operators
+  choosing this mode intentionally accept that risk; record it in the
+  environment's access/recovery record. The admin UI's last-local-admin guard
+  remains in place for later local-to-Entra conversions and deactivations.
+- **Local exceptions:** local accounts are break-glass only. Record the approval
+  justification in the external exception register (person, role, approver,
+  reason, review date); there is no expiry field in v1. Review quarterly.
+  Justification text must not contain email addresses, tokens, secrets or
+  credentials; use an approval reference. Do not run `seed:access` or
+  `seed:demo-claims` in production; they create demonstration local accounts
+  for development fixtures. A one-time `db:seed` bootstrap is allowed on a fresh
+  environment only; keep `RUN_SEED=false` afterwards.
+- **Certificate rotation:** upload the new public certificate to the app
+  registration first, deploy the new private key/certificate files, verify a
+  sign-in, then remove the old certificate after the rollback window. Never log
+  assertions, tokens or profile emails.
+- **Rollback:** apply `docs/migrations/entra-sso-rollback.sql` only after
+  deactivating/converting Entra users, taking a backup and obtaining deployment
+  approval. It refuses while any Entra user or Microsoft account exists.
+- **Not verified in the repository:** real-tenant certificate acceptance, dev/
+  staging/prod app registrations, Conditional Access, enterprise assignment and
+  UAT. Record those as NOT VERIFIED until environment owners provide evidence.
 
 ## 6. Master-data maintenance
 

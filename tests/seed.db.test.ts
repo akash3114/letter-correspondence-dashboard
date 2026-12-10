@@ -66,6 +66,7 @@ test("creates roles with defaults and a Super Admin who must change password", a
       include: { role: true },
     });
     expect(admin.role.key).toBe("SUPER_ADMIN");
+    expect(admin.authSource).toBe("LOCAL");
     expect(admin.mustChangePassword).toBe(true);
     expect(admin.passwordHash).toMatch(/^\$argon2id\$/);
     expect(await verifyPassword(admin.passwordHash, password)).toBe(true);
@@ -118,6 +119,368 @@ test("requires a policy-compliant password to create the Super Admin", async () 
         adminPassword: "short",
       }),
     ).rejects.toThrow(/at least 12/);
+  });
+});
+
+test("creates an Entra Super Admin without a local password or credential account", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const username = `entra-admin-${randomUUID()}`;
+    const oid = randomUUID();
+    const tenantId = randomUUID();
+    const result = await seedWith(tx, {
+      adminUsername: username,
+      adminAuthSource: "ENTRA",
+      adminOid: oid.toUpperCase(),
+      adminTenantId: tenantId.toUpperCase(),
+    });
+
+    expect(result.adminCreated).toBe(true);
+
+    const admin = await tx.user.findUniqueOrThrow({
+      where: { username },
+      include: { role: true, accounts: true },
+    });
+    expect(admin.role.key).toBe("SUPER_ADMIN");
+    expect(admin.authSource).toBe("ENTRA");
+    expect(admin.isActive).toBe(true);
+    expect(admin.mustChangePassword).toBe(false);
+    expect(admin.authEmail).toBeNull();
+    expect(admin.passwordHash).toMatch(/^\$argon2id\$/);
+    expect(
+      await verifyPassword(admin.passwordHash, "correct horse battery"),
+    ).toBe(false);
+    expect(admin.accounts).toHaveLength(1);
+    expect(admin.accounts[0]).toMatchObject({
+      providerId: "microsoft",
+      accountId: oid.toLowerCase(),
+      entraTenantId: tenantId.toLowerCase(),
+    });
+    expect(
+      admin.accounts.some((account) => account.providerId === "credential"),
+    ).toBe(false);
+
+    const audit = await tx.auditEvent.findFirstOrThrow({
+      where: { action: "user.seeded", entityId: admin.id },
+    });
+    expect(audit.after).toMatchObject({
+      username,
+      role: "SUPER_ADMIN",
+      authSource: "ENTRA",
+      oid: oid.toLowerCase(),
+      mustChangePassword: false,
+    });
+    expect(JSON.stringify(audit.after)).not.toContain(admin.passwordHash);
+    expect(JSON.stringify(audit.after)).not.toMatch(/passwordHash|argon2/i);
+  });
+});
+
+test("the seeded Entra Super Admin satisfies the session identity trigger", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const username = `entra-session-${randomUUID()}`;
+    const oid = randomUUID();
+    const tenantId = randomUUID();
+    await seedWith(tx, {
+      adminUsername: username,
+      adminAuthSource: "ENTRA",
+      adminOid: oid,
+      adminTenantId: tenantId,
+    });
+    const admin = await tx.user.findUniqueOrThrow({ where: { username } });
+
+    const session = await tx.session.create({
+      data: {
+        userId: admin.id,
+        token: randomUUID(),
+        authIdentity: `microsoft:${oid.toLowerCase()}:${tenantId.toLowerCase()}`,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    expect(session.authIdentity).toBe(
+      `microsoft:${oid.toLowerCase()}:${tenantId.toLowerCase()}`,
+    );
+  });
+});
+
+test("rejects an ENTRA seed missing its tenant or oid without writing anything", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const before = {
+      users: await tx.user.count(),
+      roles: await tx.role.count(),
+      accounts: await tx.account.count(),
+    };
+
+    await expect(
+      seedWith(tx, {
+        adminUsername: `entra-missing-oid-${randomUUID()}`,
+        adminAuthSource: "ENTRA",
+        adminTenantId: randomUUID(),
+      }),
+    ).rejects.toThrow(/SEED_ADMIN_OID is required/);
+    await expect(
+      seedWith(tx, {
+        adminUsername: `entra-missing-tenant-${randomUUID()}`,
+        adminAuthSource: "ENTRA",
+        adminOid: randomUUID(),
+      }),
+    ).rejects.toThrow(/ENTRA_TENANT_ID is required/);
+
+    expect(await tx.user.count()).toBe(before.users);
+    expect(await tx.role.count()).toBe(before.roles);
+    expect(await tx.account.count()).toBe(before.accounts);
+  });
+});
+
+test("rejects non-GUID ENTRA values without writing anything", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const before = {
+      users: await tx.user.count(),
+      roles: await tx.role.count(),
+      accounts: await tx.account.count(),
+    };
+
+    await expect(
+      seedWith(tx, {
+        adminUsername: `entra-bad-oid-${randomUUID()}`,
+        adminAuthSource: "ENTRA",
+        adminTenantId: randomUUID(),
+        adminOid: "not-an-oid",
+      }),
+    ).rejects.toThrow(/SEED_ADMIN_OID must be a GUID/);
+    await expect(
+      seedWith(tx, {
+        adminUsername: `entra-bad-tenant-${randomUUID()}`,
+        adminAuthSource: "ENTRA",
+        adminTenantId: "common",
+        adminOid: randomUUID(),
+      }),
+    ).rejects.toThrow(/ENTRA_TENANT_ID must be a GUID/);
+
+    expect(await tx.user.count()).toBe(before.users);
+    expect(await tx.role.count()).toBe(before.roles);
+    expect(await tx.account.count()).toBe(before.accounts);
+  });
+});
+
+test("refuses an Entra oid already linked to another user and creates nothing new", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const oid = randomUUID();
+    const tenantId = randomUUID();
+    const firstUsername = `entra-duplicate-first-${randomUUID()}`;
+    await seedWith(tx, {
+      adminUsername: firstUsername,
+      adminAuthSource: "ENTRA",
+      adminOid: oid,
+      adminTenantId: tenantId,
+    });
+
+    const before = {
+      users: await tx.user.count(),
+      accounts: await tx.account.count(),
+    };
+    const secondUsername = `entra-duplicate-second-${randomUUID()}`;
+
+    await expect(
+      seedWith(tx, {
+        adminUsername: secondUsername,
+        adminAuthSource: "ENTRA",
+        adminOid: oid.toUpperCase(),
+        adminTenantId: tenantId,
+      }),
+    ).rejects.toThrow(/already linked to another user/);
+
+    expect(await tx.user.count()).toBe(before.users);
+    expect(await tx.account.count()).toBe(before.accounts);
+    expect(
+      await tx.user.findUnique({ where: { username: secondUsername } }),
+    ).toBeNull();
+  });
+});
+
+test("does not convert an existing LOCAL username when ENTRA bootstrap is requested", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const username = `local-then-entra-${randomUUID()}`;
+    await seedWith(tx, { adminUsername: username, adminPassword: password });
+    const before = await tx.user.findUniqueOrThrow({
+      where: { username },
+      include: { accounts: true },
+    });
+
+    const result = await seedWith(tx, {
+      adminUsername: username,
+      adminAuthSource: "ENTRA",
+      adminOid: randomUUID(),
+      adminTenantId: randomUUID(),
+    });
+
+    expect(result.adminCreated).toBe(false);
+    const after = await tx.user.findUniqueOrThrow({
+      where: { username },
+      include: { accounts: true },
+    });
+    expect(after.authSource).toBe("LOCAL");
+    expect(after.passwordHash).toBe(before.passwordHash);
+    expect(after.accounts.map((account) => account.providerId)).toEqual([
+      "credential",
+    ]);
+  });
+});
+
+test("does not convert an existing ENTRA username when LOCAL bootstrap is requested", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const username = `entra-then-local-${randomUUID()}`;
+    const oid = randomUUID();
+    const tenantId = randomUUID();
+    await seedWith(tx, {
+      adminUsername: username,
+      adminAuthSource: "ENTRA",
+      adminOid: oid,
+      adminTenantId: tenantId,
+    });
+    const before = await tx.user.findUniqueOrThrow({
+      where: { username },
+      include: { accounts: true },
+    });
+
+    const result = await seedWith(tx, {
+      adminUsername: username,
+      adminPassword: password,
+    });
+
+    expect(result.adminCreated).toBe(false);
+    const after = await tx.user.findUniqueOrThrow({
+      where: { username },
+      include: { accounts: true },
+    });
+    expect(after.authSource).toBe("ENTRA");
+    expect(after.passwordHash).toBe(before.passwordHash);
+    expect(after.accounts).toHaveLength(1);
+    expect(after.accounts[0]).toMatchObject({
+      providerId: "microsoft",
+      accountId: oid.toLowerCase(),
+      entraTenantId: tenantId.toLowerCase(),
+    });
+  });
+});
+
+test("is idempotent for an Entra Super Admin and never rewrites its identity", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const username = `entra-idempotent-${randomUUID()}`;
+    const oid = randomUUID();
+    const tenantId = randomUUID();
+    const options = {
+      adminUsername: username,
+      adminAuthSource: "ENTRA" as const,
+      adminOid: oid,
+      adminTenantId: tenantId,
+    };
+
+    expect((await seedWith(tx, options)).adminCreated).toBe(true);
+    const before = await tx.user.findUniqueOrThrow({
+      where: { username },
+      include: { accounts: true },
+    });
+
+    expect((await seedWith(tx, options)).adminCreated).toBe(false);
+    const after = await tx.user.findUniqueOrThrow({
+      where: { username },
+      include: { accounts: true },
+    });
+    expect(after.authSource).toBe("ENTRA");
+    expect(after.passwordHash).toBe(before.passwordHash);
+    expect(after.accounts).toHaveLength(1);
+    expect(after.accounts[0]).toMatchObject({
+      providerId: "microsoft",
+      accountId: oid.toLowerCase(),
+      entraTenantId: tenantId.toLowerCase(),
+    });
+    expect(await tx.account.count({ where: { userId: after.id } })).toBe(1);
+  });
+});
+
+test("normalizes an Entra username so a case-different rerun is idempotent", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const lower = `entra-case-${randomUUID()}`;
+    const mixed = lower.replace("entra-case", "Entra-Case");
+    const oid = randomUUID();
+    const tenantId = randomUUID();
+    const options = {
+      adminUsername: mixed,
+      adminAuthSource: "ENTRA" as const,
+      adminOid: oid,
+      adminTenantId: tenantId,
+    };
+
+    expect((await seedWith(tx, options)).adminCreated).toBe(true);
+    const [created] = await tx.user.findMany({
+      where: { username: { equals: lower, mode: "insensitive" } },
+      include: { accounts: true },
+    });
+    expect(created.username).toBe(lower);
+
+    expect((await seedWith(tx, options)).adminCreated).toBe(false);
+    const users = await tx.user.findMany({
+      where: { username: { equals: lower, mode: "insensitive" } },
+      include: { accounts: true },
+    });
+    expect(users).toHaveLength(1);
+    expect(users[0].id).toBe(created.id);
+    expect(users[0].passwordHash).toBe(created.passwordHash);
+    expect(users[0].accounts).toHaveLength(1);
+  });
+});
+
+test("leaves a case-variant LOCAL username unchanged for ENTRA bootstrap", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const localName = `CaseUser-${randomUUID()}`;
+    await seedWith(tx, { adminUsername: localName, adminPassword: password });
+    const before = await tx.user.findUniqueOrThrow({
+      where: { username: localName },
+    });
+
+    const result = await seedWith(tx, {
+      adminUsername: localName.toUpperCase(),
+      adminAuthSource: "ENTRA",
+      adminOid: randomUUID(),
+      adminTenantId: randomUUID(),
+    });
+
+    expect(result.adminCreated).toBe(false);
+    const users = await tx.user.findMany({
+      where: { username: { equals: localName, mode: "insensitive" } },
+    });
+    expect(users).toHaveLength(1);
+    expect(users[0].id).toBe(before.id);
+    expect(users[0].authSource).toBe("LOCAL");
+  });
+});
+
+test("rejects a changed tenant for an already seeded Entra username", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const username = `entra-tenant-change-${randomUUID()}`;
+    const oid = randomUUID();
+    await seedWith(tx, {
+      adminUsername: username,
+      adminAuthSource: "ENTRA",
+      adminOid: oid,
+      adminTenantId: randomUUID(),
+    });
+    const before = await tx.user.findUniqueOrThrow({
+      where: { username },
+    });
+
+    await expect(
+      seedWith(tx, {
+        adminUsername: username,
+        adminAuthSource: "ENTRA",
+        adminOid: oid,
+        adminTenantId: randomUUID(),
+      }),
+    ).rejects.toThrow(/linked to a different tenant/);
+
+    const after = await tx.user.findUniqueOrThrow({ where: { username } });
+    expect(after.authSource).toBe("ENTRA");
+    expect(after.passwordHash).toBe(before.passwordHash);
   });
 });
 
