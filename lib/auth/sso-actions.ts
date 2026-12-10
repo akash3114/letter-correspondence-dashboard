@@ -19,8 +19,7 @@ type CookieOptions = {
   sameSite?: "lax" | "strict" | "none";
 };
 
-const GENERIC_ERROR =
-  "Microsoft sign-in could not be started. Contact your administrator.";
+const GENERIC_ERROR = "Microsoft sign-in could not be started.";
 
 /**
  * Better Auth signs cookies by URL-encoding the `<value>.<signature>` pair

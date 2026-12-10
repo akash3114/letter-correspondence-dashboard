@@ -144,27 +144,6 @@ export function AppSidebar({
         </Suspense>
       </nav>
 
-      <div className="border-line hidden border-t p-3 lg:block">
-        <div
-          className={cn(
-            "bg-canvas flex items-center gap-2 rounded-lg px-2.5 py-2",
-            !expanded && "justify-center px-0",
-          )}
-        >
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-amber-500"
-          />
-          <span
-            className={cn(
-              "text-muted-ink text-xs font-medium",
-              !expanded && "lg:sr-only",
-            )}
-          >
-            Setup phase
-          </span>
-        </div>
-      </div>
     </aside>
   );
 }

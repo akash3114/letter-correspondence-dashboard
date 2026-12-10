@@ -55,11 +55,17 @@ describe("Entra login UI source", () => {
     "utf8",
   );
 
-  it("makes Microsoft the primary action and keeps local login under disclosure", () => {
+  it("makes Microsoft the first action above an always-visible local form", () => {
     expect(page).toContain("SsoButton");
-    expect(page).toContain("<details");
-    expect(page.toLowerCase()).toContain("break-glass");
-    expect(page.indexOf("SsoButton")).toBeLessThan(page.indexOf("<details"));
+    expect(page).toContain("<LoginForm />");
+    expect(page).not.toContain("<details");
+    expect(page).not.toContain("<summary");
+    expect(page.toLowerCase()).not.toContain("break-glass");
+    expect(page.toLowerCase()).not.toContain("organisation");
+    expect(page.toLowerCase()).not.toContain("local accounts");
+    expect(page.indexOf("SsoButton")).toBeLessThan(
+      page.indexOf("<LoginForm />"),
+    );
     expect(page).toContain("searchParams: Promise");
   });
 
@@ -138,8 +144,7 @@ describe("startSsoAction", () => {
     );
 
     await expect(startSsoAction({}, form())).resolves.toEqual({
-      error:
-        "Microsoft sign-in could not be started. Contact your administrator.",
+      error: "Microsoft sign-in could not be started.",
     });
   });
 
@@ -160,8 +165,7 @@ describe("startSsoAction", () => {
     );
 
     await expect(startSsoAction({}, form())).resolves.toEqual({
-      error:
-        "Microsoft sign-in could not be started. Contact your administrator.",
+      error: "Microsoft sign-in could not be started.",
     });
   });
 
@@ -169,9 +173,7 @@ describe("startSsoAction", () => {
     mocks.signInSocial.mockRejectedValue(new Error("secret token detail"));
 
     const result = await startSsoAction({}, form());
-    expect(result.error).toBe(
-      "Microsoft sign-in could not be started. Contact your administrator.",
-    );
+    expect(result.error).toBe("Microsoft sign-in could not be started.");
     expect(JSON.stringify(result)).not.toContain("secret");
   });
 });
