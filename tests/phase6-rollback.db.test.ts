@@ -16,11 +16,21 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = join(REPO_ROOT, "prisma", "migrations");
 const PHASE6_MIGRATION = "20261207120000_phase6_better_auth";
 const PHASE6_SQL = join(MIGRATIONS_DIR, PHASE6_MIGRATION, "migration.sql");
+const POST_PHASE6_MIGRATIONS = [
+  "20261210120000_entra_sso",
+  "20261210130000_entra_session_binding",
+];
 const ROLLBACK_SQL = join(
   REPO_ROOT,
   "docs",
   "migrations",
   "phase6-better-auth-rollback.sql",
+);
+const ENTRA_ROLLBACK_SQL = join(
+  REPO_ROOT,
+  "docs",
+  "migrations",
+  "entra-sso-rollback.sql",
 );
 const APPLY_SQL = join(REPO_ROOT, "scripts", "apply-sql.mjs");
 
@@ -699,6 +709,12 @@ test("rehearses forward, rollback and forward without losing identity or history
 
     // Forward: Phase 6 schema, credential Account and session-token backfill.
     await applySqlFile(client, PHASE6_SQL);
+    for (const migration of POST_PHASE6_MIGRATIONS) {
+      await applySqlFile(
+        client,
+        join(MIGRATIONS_DIR, migration, "migration.sql"),
+      );
+    }
 
     await expectIdentityHistoryUnchanged(client, legacy);
     const forwardUserColumns = await columnNames(client, "User");
@@ -755,6 +771,7 @@ test("rehearses forward, rollback and forward without losing identity or history
     expect(forwardSession.expiresAt.getTime()).toBeGreaterThan(Date.now());
 
     // Rollback: old schema remains, provider tables/columns are gone.
+    await applySqlFile(client, ENTRA_ROLLBACK_SQL);
     await applySqlFile(client, ROLLBACK_SQL);
 
     expect(await tableExists(client, "Account")).toBe(false);
@@ -806,6 +823,12 @@ test("rehearses forward, rollback and forward without losing identity or history
       encoding: "utf8",
     });
     expect(applied).toContain("Applied");
+    for (const migration of POST_PHASE6_MIGRATIONS) {
+      await applySqlFile(
+        client,
+        join(MIGRATIONS_DIR, migration, "migration.sql"),
+      );
+    }
 
     await expectIdentityHistoryUnchanged(client, legacy);
     expect(await tableExists(client, "Account")).toBe(true);

@@ -148,6 +148,54 @@ test("seeds 18 project managers and one HO with exact grants and independent has
   });
 });
 
+test("preserves an Entra bootstrap Super Admin while seeding local access users", async () => {
+  await inRolledBackTransaction(async (tx) => {
+    const adminUsername = `access-entra-admin-${randomUUID()}`;
+    const oid = randomUUID();
+    const tenantId = randomUUID();
+    await seedWith(tx, {
+      adminUsername,
+      adminAuthSource: "ENTRA",
+      adminOid: oid,
+      adminTenantId: tenantId,
+    });
+    const before = await tx.user.findUniqueOrThrow({
+      where: { username: adminUsername },
+      include: { accounts: true },
+    });
+
+    const result = await seedAccess(tx, {
+      temporaryPassword,
+      preserveUsername: adminUsername,
+    });
+
+    expect(result.projectManagers).toBe(18);
+    const after = await tx.user.findUniqueOrThrow({
+      where: { username: adminUsername },
+      include: { accounts: true, role: true },
+    });
+    expect(after.role.key).toBe("SUPER_ADMIN");
+    expect(after.authSource).toBe("ENTRA");
+    expect(after.mustChangePassword).toBe(false);
+    expect(after.passwordHash).toBe(before.passwordHash);
+    expect(after.accounts).toHaveLength(1);
+    expect(after.accounts[0]).toMatchObject({
+      providerId: "microsoft",
+      accountId: oid.toLowerCase(),
+      entraTenantId: tenantId.toLowerCase(),
+    });
+    expect(
+      await tx.user.count({
+        where: {
+          authSource: "LOCAL",
+          role: { key: "SUPER_ADMIN" },
+          isActive: true,
+        },
+      }),
+    ).toBe(0);
+  });
+});
+
 test("is idempotent and replaces rather than duplicates grants", async () => {
   await inRolledBackTransaction(async (tx) => {
     await seedWith(tx, {

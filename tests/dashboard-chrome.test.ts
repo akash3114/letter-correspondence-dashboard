@@ -46,6 +46,10 @@ describe("sidebar toggle", () => {
     );
   });
 
+  it("does not show a setup-phase footer", () => {
+    expect(sidebar).not.toContain("Setup phase");
+  });
+
   it("defaults to the expanded, name-visible rail and keeps the icon rail sticky", () => {
     expect(DEFAULT_SIDEBAR_STATE).toBe("expanded");
     expect(parseSidebarState(undefined)).toBe("expanded");

@@ -14,10 +14,15 @@ export const ADMIN_STATUS_FILTERS = ["all", "active", "inactive"] as const;
 
 export type AdminStatusFilter = (typeof ADMIN_STATUS_FILTERS)[number];
 
+export const ADMIN_AUTH_SOURCE_FILTERS = ["all", "LOCAL", "ENTRA"] as const;
+
+export type AdminAuthSourceFilter = (typeof ADMIN_AUTH_SOURCE_FILTERS)[number];
+
 export type AdminPeopleFilters = {
   q: string;
   role: AdminRoleFilter;
   status: AdminStatusFilter;
+  authSource: AdminAuthSourceFilter;
   /** The person whose access panel is open, if any. */
   person: string | null;
 };
@@ -27,6 +32,7 @@ export type AdminDirectoryUser = {
   displayName: string;
   username: string;
   email: string | null;
+  authSource: "LOCAL" | "ENTRA";
   roleKey: RoleKey;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -41,6 +47,7 @@ export function parseAdminPeopleFilters(
 ): AdminPeopleFilters {
   const rawRole = first(params.role);
   const rawStatus = first(params.status);
+  const rawAuthSource = first(params.authSource);
 
   return {
     q: first(params.q)?.trim() ?? "",
@@ -51,6 +58,11 @@ export function parseAdminPeopleFilters(
       rawStatus ?? "",
     )
       ? (rawStatus as AdminStatusFilter)
+      : "all",
+    authSource: (ADMIN_AUTH_SOURCE_FILTERS as readonly string[]).includes(
+      rawAuthSource ?? "",
+    )
+      ? (rawAuthSource as AdminAuthSourceFilter)
       : "all",
     person: first(params.person)?.trim() || null,
   };
@@ -72,6 +84,9 @@ export function adminPeopleHref(
   if (input.status && input.status !== "all") {
     params.set("status", input.status);
   }
+  if (input.authSource && input.authSource !== "all") {
+    params.set("authSource", input.authSource);
+  }
 
   const person = input.person?.trim();
   if (person) params.set("person", person);
@@ -92,6 +107,12 @@ export function filterAdminPeople<T extends AdminDirectoryUser>(
     if (filters.role !== "all" && user.roleKey !== filters.role) return false;
     if (filters.status === "active" && !user.isActive) return false;
     if (filters.status === "inactive" && user.isActive) return false;
+    if (
+      filters.authSource !== "all" &&
+      user.authSource !== filters.authSource
+    ) {
+      return false;
+    }
     if (!query) return true;
 
     return [user.displayName, user.username, user.email ?? ""].some((value) =>

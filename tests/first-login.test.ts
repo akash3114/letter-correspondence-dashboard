@@ -62,6 +62,7 @@ vi.mock("@/lib/db", () => {
     username: "alice",
     displayName: "Alice",
     email: null,
+    authSource: "LOCAL",
     isActive: true,
     mustChangePassword: state.mustChangePassword,
     departmentId: null,
@@ -82,6 +83,7 @@ vi.mock("@/lib/db", () => {
         id: "user-1",
         passwordHash: state.passwordHash,
         isActive: true,
+        authSource: "LOCAL",
         failedLoginCount: 0,
         lockedUntil: null,
       },
@@ -114,8 +116,11 @@ vi.mock("@/lib/db", () => {
             ? {
                 id: state.providerSession.sessionId,
                 userId: state.providerSession.userId,
+                authIdentity: null,
+                createdAt: new Date(),
                 expiresAt: new Date(Date.now() + 60_000),
                 lastSeenAt: new Date(),
+                user: { authSource: "LOCAL" },
               }
             : null,
         updateMany: async () => ({

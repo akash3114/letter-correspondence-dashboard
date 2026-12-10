@@ -54,6 +54,7 @@ const user = {
   username: "pm",
   displayName: "Project Manager",
   email: null,
+  authSource: "LOCAL",
   mustChangePassword: false,
   role: {
     id: "role-pm",

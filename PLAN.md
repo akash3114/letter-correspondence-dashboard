@@ -296,6 +296,57 @@ unless explicitly approved elsewhere.
 
 ---
 
+## 6B. Approved Microsoft Entra SSO decisions (2026-12-10)
+
+These decisions are **approved** and supersede any conflicting provisional
+wording for authentication. They do not reopen §6A. Implementation is in this
+working tree; real-tenant UAT and production rollout remain **NOT VERIFIED**.
+
+1. Use Better Auth 1.7.29's built-in `socialProviders.microsoft` with the
+   concrete single-tenant GUID, a certificate/private-key JWT (PS256,
+   `x5t#S256`) in production, and no new authentication dependency. Development
+   may use a short-lived secret.
+2. Allowlist only: an app user must be pre-provisioned and linked by the exact
+   Entra `(tenantId, oid)`. No signup, JIT provisioning, email/UPN linking or
+   automatic account creation.
+3. Entra object ID (`oid`) is identity; `tid`, issuer, audience and the exact
+   linked account are validated. The app database remains the sole role and
+   permission authority; Entra groups/app roles are ignored.
+4. Regular Entra users are SSO-only and have no credential account. Local
+   accounts are approved exceptions/break-glass only, covered by an external
+   approval register and periodic review (no expiry field in v1).
+5. Sessions: Entra has a 48-hour absolute cap from `Session.createdAt` plus the
+   existing idle timeout; local sessions keep existing behaviour. Each Entra
+   session binds the validated Microsoft Account in `Session.authIdentity`; a
+   PostgreSQL `BEFORE INSERT` trigger on `"Session"` enforces the current
+   User/Account state atomically, and `getCurrentUser` revalidates it. Relink/
+   conversion/deactivation races therefore cannot leave a stale session. Admin
+   deactivation immediately revokes sessions. At least one active local Super
+   Admin must always remain.
+6. Scopes are exactly `openid profile email`; no Graph `User.Read`,
+   `offline_access`, refresh tokens or profile photo. `updateAccountOnSignIn`
+   is false; implicit linking/signup are disabled.
+7. The public Better Auth mutation surface stays disabled (`/sign-in/social`
+   is 404). Login starts through an internal server action; only
+   `/api/auth/callback/microsoft` is public.
+8. SSO success, denial, link, relink, conversion and local-exception decisions
+   are audited without tokens, secrets or emails. Best-effort audit never
+   changes or blocks the authentication outcome.
+9. Production requires separate app registrations per environment, exact
+   redirect URIs, canonical `BETTER_AUTH_URL`/`APP_ORIGIN`, Conditional
+   Access/MFA and enterprise-app assignment. See `docs/entra-sso.md`.
+
+The additive migrations are `prisma/migrations/20261210120000_entra_sso` and
+`20261210130000_entra_session_binding`; the guarded rollback is
+`docs/migrations/entra-sso-rollback.sql`. The schema adds
+`AuthSource { LOCAL, ENTRA }`, `User.authSource` (default `LOCAL`), nullable
+`Account.entraTenantId`, nullable `Session.authIdentity`, and the
+`enforce_session_identity_binding` session insert trigger/function.
+`User.passwordHash` remains required; Entra users get an undisclosed random
+Argon2id hash.
+
+---
+
 ## 7. Exclusions (preserved from scope §2.2 — remain out of scope)
 
 - Generation, drafting, dispatch or electronic signing of outgoing letters.

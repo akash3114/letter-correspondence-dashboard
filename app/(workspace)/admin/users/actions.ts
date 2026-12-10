@@ -9,6 +9,14 @@ import {
   updateCredentialPassword,
 } from "@/lib/auth/credential-account";
 import { hashPassword, validatePasswordPolicy } from "@/lib/auth/password";
+import {
+  convertEntraToLocal,
+  convertLocalToEntra,
+  provisionEntraUser,
+  relinkEntraAccount,
+  SsoLinkError,
+  validateApprovalJustification,
+} from "@/lib/auth/sso-link";
 import { ACTIONS, canManageUsers } from "@/lib/authz";
 
 export type FormState = { error?: string; ok?: boolean };
@@ -84,6 +92,7 @@ async function submit(
     await work();
   } catch (error) {
     if (error instanceof UserFacingError) return { error: error.message };
+    if (error instanceof SsoLinkError) return { error: error.message };
     if (hasPrismaCode(error, "P2002")) {
       if (
         duplicateTargets(error).some((target) => target.includes("authEmail"))
@@ -112,6 +121,7 @@ export async function createUserAction(
   const email = field(formData, "email") || null;
   const roleId = field(formData, "roleId");
   const password = rawField(formData, "password");
+  const exceptionJustification = field(formData, "exceptionJustification");
 
   return submit(async () => {
     if (!/^[a-z0-9._-]{3,64}$/.test(username)) {
@@ -120,6 +130,9 @@ export async function createUserAction(
       );
     }
     if (!displayName) throw new UserFacingError("Display name is required.");
+    const validatedJustification = validateApprovalJustification(
+      exceptionJustification,
+    );
     const policyError = validatePasswordPolicy(password);
     if (policyError) throw new UserFacingError(policyError);
 
@@ -132,6 +145,7 @@ export async function createUserAction(
           displayName,
           email,
           authEmail: email,
+          authSource: "LOCAL",
           roleId: role.id,
           passwordHash,
           mustChangePassword: true,
@@ -146,14 +160,132 @@ export async function createUserAction(
         after: {
           username,
           displayName,
-          email,
           role: role.key,
+          authSource: "LOCAL",
           isActive: true,
           mustChangePassword: true,
+          exceptionJustification: validatedJustification,
         },
       });
     });
   }, "That username is already taken.");
+}
+
+export async function addEntraUserAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
+  const username = field(formData, "username").toLowerCase();
+  const displayName = field(formData, "displayName");
+  const email = field(formData, "email") || null;
+  const roleId = field(formData, "roleId");
+  const oid = field(formData, "oid");
+
+  return submit(async () => {
+    if (!/^[a-z0-9._-]{3,64}$/.test(username)) {
+      throw new UserFacingError(
+        "Username must be 3–64 characters: letters, numbers, . _ -",
+      );
+    }
+    if (!displayName) throw new UserFacingError("Display name is required.");
+    if (!isUuid(roleId)) throw new UserFacingError("Select a system role.");
+    await db.$transaction((tx) =>
+      provisionEntraUser(tx, {
+        actorId: actor.id,
+        username,
+        displayName,
+        email,
+        roleId,
+        oid,
+      }),
+    );
+  }, "That username or Microsoft Entra identity is already in use.");
+}
+
+export async function relinkEntraUserAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
+  const userId = field(formData, "userId");
+  const oid = field(formData, "oid");
+  const justification = field(formData, "justification");
+
+  return submit(async () => {
+    if (!isUuid(userId)) throw new UserFacingError("Select a user.");
+    if (!justification) {
+      throw new UserFacingError(
+        "Record why the Entra identity is being changed.",
+      );
+    }
+    await db.$transaction((tx) =>
+      relinkEntraAccount(tx, {
+        actorId: actor.id,
+        userId,
+        oid,
+        justification,
+      }),
+    );
+  }, "That Microsoft Entra identity is already in use.");
+}
+
+export async function convertUserToEntraAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
+  const userId = field(formData, "userId");
+  const oid = field(formData, "oid");
+  const justification = field(formData, "justification");
+
+  return submit(async () => {
+    if (!isUuid(userId)) throw new UserFacingError("Select a user.");
+    if (!justification) {
+      throw new UserFacingError("Record the conversion justification.");
+    }
+    await db.$transaction((tx) =>
+      convertLocalToEntra(tx, {
+        actorId: actor.id,
+        userId,
+        oid,
+        justification,
+      }),
+    );
+  }, "That Microsoft Entra identity is already in use.");
+}
+
+export async function convertUserToLocalAction(
+  _previousState: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const actor = await requireConfigurator();
+  const { db } = await import("@/lib/db");
+  const userId = field(formData, "userId");
+  const password = rawField(formData, "password");
+  const confirmPassword = rawField(formData, "confirmPassword");
+  const justification = field(formData, "justification");
+
+  return submit(async () => {
+    if (!isUuid(userId)) throw new UserFacingError("Select a user.");
+    if (!justification) {
+      throw new UserFacingError("Record the local exception justification.");
+    }
+    if (password !== confirmPassword) {
+      throw new UserFacingError("The passwords do not match.");
+    }
+    await db.$transaction((tx) =>
+      convertEntraToLocal(tx, {
+        actorId: actor.id,
+        userId,
+        password,
+        justification,
+      }),
+    );
+  });
 }
 
 export async function updateUserAction(
@@ -212,21 +344,23 @@ export async function updateUserAction(
         }
       }
 
-      const removesActiveAdmin =
+      const removesActiveLocalAdmin =
         target.isActive &&
+        target.authSource === "LOCAL" &&
         target.role.key === "SUPER_ADMIN" &&
         (!isActive || nextRole.key !== "SUPER_ADMIN");
-      if (removesActiveAdmin) {
-        const otherActiveAdmins = await tx.user.count({
+      if (removesActiveLocalAdmin) {
+        const otherActiveLocalAdmins = await tx.user.count({
           where: {
             isActive: true,
+            authSource: "LOCAL",
             role: { key: "SUPER_ADMIN" },
             id: { not: target.id },
           },
         });
-        if (otherActiveAdmins === 0) {
+        if (otherActiveLocalAdmins === 0) {
           throw new UserFacingError(
-            "At least one active Super Admin must remain.",
+            "At least one active local Super Admin must remain.",
           );
         }
       }
@@ -285,10 +419,25 @@ export async function resetUserPasswordAction(
   return submit(async () => {
     const policyError = validatePasswordPolicy(password);
     if (policyError) throw new UserFacingError(policyError);
+    const target = await db.user.findUnique({
+      where: { id: userId },
+      select: { authSource: true },
+    });
+    if (!target) throw new UserFacingError("Select a user.");
+    if (target.authSource === "ENTRA") {
+      throw new UserFacingError(
+        "Microsoft Entra users sign in with Microsoft and have no local password to reset.",
+      );
+    }
     const passwordHash = await hashPassword(password);
 
     await db.$transaction(async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+      if (user.authSource === "ENTRA") {
+        throw new UserFacingError(
+          "Microsoft Entra users sign in with Microsoft and have no local password to reset.",
+        );
+      }
       await tx.user.update({
         where: { id: userId },
         data: {

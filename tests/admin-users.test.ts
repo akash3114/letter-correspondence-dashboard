@@ -18,6 +18,7 @@ function person(
     displayName: "Laxmi Khilnani",
     username: "laxmikhilnani.os",
     email: "laxmi@example.com",
+    authSource: "LOCAL",
     roleKey: "HO_USER",
     isActive: true,
     mustChangePassword: false,
@@ -31,6 +32,7 @@ describe("admin people filters", () => {
       q: "",
       role: "all",
       status: "all",
+      authSource: "all",
       person: null,
     });
     expect(
@@ -44,6 +46,7 @@ describe("admin people filters", () => {
       q: "Laxmi",
       role: "HO_USER",
       status: "inactive",
+      authSource: "all",
       person: "person-1",
     });
     expect(
@@ -53,7 +56,13 @@ describe("admin people filters", () => {
         q: "   ",
         person: "",
       }),
-    ).toEqual({ q: "", role: "all", status: "all", person: null });
+    ).toEqual({
+      q: "",
+      role: "all",
+      status: "all",
+      authSource: "all",
+      person: null,
+    });
   });
 
   it("builds canonical, shareable people links", () => {
@@ -103,6 +112,7 @@ describe("admin people filters", () => {
         q: "asha",
         role: "all",
         status: "all",
+        authSource: "all",
         person: null,
       }).map((item) => item.id),
     ).toEqual(["person-2"]);
@@ -111,6 +121,7 @@ describe("admin people filters", () => {
         q: "example.com",
         role: "PROJECT_MANAGER",
         status: "inactive",
+        authSource: "all",
         person: null,
       }).map((item) => item.id),
     ).toEqual(["person-2"]);
@@ -119,9 +130,36 @@ describe("admin people filters", () => {
         q: "ADMIN",
         role: "SUPER_ADMIN",
         status: "active",
+        authSource: "all",
         person: null,
       }).map((item) => item.id),
     ).toEqual(["person-3"]);
+  });
+
+  it("filters by sign-in source", () => {
+    const people = [
+      person(),
+      person({ id: "entra", username: "entra.user", authSource: "ENTRA" }),
+    ];
+
+    expect(
+      filterAdminPeople(people, {
+        q: "",
+        role: "all",
+        status: "all",
+        authSource: "ENTRA",
+        person: null,
+      }).map((item) => item.id),
+    ).toEqual(["entra"]);
+    expect(
+      filterAdminPeople(people, {
+        q: "",
+        role: "all",
+        status: "all",
+        authSource: "LOCAL",
+        person: null,
+      }).map((item) => item.id),
+    ).toEqual(["person-1"]);
   });
 
   it("searches the visible email case-insensitively and tolerates a missing email", () => {
@@ -135,6 +173,7 @@ describe("admin people filters", () => {
         q: "LAXMI@example",
         role: "all",
         status: "all",
+        authSource: "all",
         person: null,
       }).map((item) => item.id),
     ).toEqual(["person-1"]);
@@ -143,6 +182,7 @@ describe("admin people filters", () => {
         q: "",
         role: "all",
         status: "all",
+        authSource: "all",
         person: null,
       }),
     ).toHaveLength(2);
