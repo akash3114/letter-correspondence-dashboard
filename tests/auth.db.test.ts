@@ -481,8 +481,8 @@ test("creating a user writes one credential account with the same hash and auth 
   const createdEmail = `created-${suffix}@example.test`;
   const createdPassword = "new user password";
 
-  try {
-    await asSuperAdmin(async () => {
+  await asSuperAdmin(async () => {
+    try {
       const { roleId } = await db.user.findUniqueOrThrow({
         where: { id: userId },
         select: { roleId: true },
@@ -523,18 +523,18 @@ test("creating a user writes one credential account with the same hash and auth 
         where: { action: "user.created", entityId: created.id },
       });
       expect(audit.userId).toBe(userId);
-    });
-  } finally {
-    const created = await db.user.findUnique({
-      where: { username: createdUsername },
-      select: { id: true },
-    });
-    if (created) {
-      await db.account.deleteMany({ where: { userId: created.id } });
-      await db.auditEvent.deleteMany({ where: { entityId: created.id } });
-      await db.user.delete({ where: { id: created.id } });
+    } finally {
+      const created = await db.user.findUnique({
+        where: { username: createdUsername },
+        select: { id: true },
+      });
+      if (created) {
+        await db.account.deleteMany({ where: { userId: created.id } });
+        await db.auditEvent.deleteMany({ where: { entityId: created.id } });
+        await db.user.delete({ where: { id: created.id } });
+      }
     }
-  }
+  });
 });
 
 test("a duplicate auth email returns a user-facing error and writes nothing", async () => {

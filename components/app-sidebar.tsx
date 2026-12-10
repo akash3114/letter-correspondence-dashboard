@@ -143,7 +143,6 @@ export function AppSidebar({
           />
         </Suspense>
       </nav>
-
     </aside>
   );
 }
