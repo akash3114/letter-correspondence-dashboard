@@ -319,8 +319,11 @@ The full security and setup guide is `docs/entra-sso.md`. Operational summary:
   implicit/public-client flows, enterprise assignment, and Conditional
   Access/MFA in production.
 - **Provision/relink/convert:** in `/admin/users`, use "Add a Microsoft Entra
-  user", "Update Entra oid", or the conversion forms. Relink and conversion
-  revoke sessions and write `auth.sso.*` audit events.
+  user", "Update Entra oid", or the conversion forms. The local-exception and
+  Entra create forms assign the starting system role, an optional active custom
+  role, an optional active department, and one or more active project
+  assignments in the same transaction. Relink and conversion revoke sessions and
+  write `auth.sso.*` audit events.
 - **Sessions:** Entra sessions have a 48-hour absolute cap from session creation
   plus the settings-driven idle timeout. They bind the validated Microsoft
   Account (`Session.authIdentity`); relink/conversion invalidates stale bindings

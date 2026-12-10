@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import type { Action } from "@/generated/prisma/client";
+import type { Action, Prisma } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import {
@@ -38,6 +38,108 @@ const UUID_PATTERN =
 
 function isUuid(value: string) {
   return UUID_PATTERN.test(value);
+}
+
+function projectIdsField(formData: FormData) {
+  const values = formData
+    .getAll("projectIds")
+    .filter((value): value is string => typeof value === "string")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  if (values.some((value) => !isUuid(value))) {
+    throw new UserFacingError("Select an existing project.");
+  }
+  return [...new Set(values)];
+}
+
+type CreateAccessInput = {
+  roleId: string;
+  customRoleId: string | null;
+  departmentId: string | null;
+  projectIds: string[];
+};
+
+/**
+ * Validates every role-context and project reference before the account write.
+ * Inactive optional records are not assignable during creation, and inactive
+ * projects are never valid access targets.
+ */
+async function validateCreateAccess(
+  tx: Prisma.TransactionClient,
+  input: CreateAccessInput,
+) {
+  if (!isUuid(input.roleId)) throw new UserFacingError("Select a system role.");
+  if (input.customRoleId) {
+    if (!isUuid(input.customRoleId)) {
+      throw new UserFacingError("Select an existing custom role.");
+    }
+    const customRole = await tx.customRole.findUnique({
+      where: { id: input.customRoleId },
+      select: { id: true, isActive: true },
+    });
+    if (!customRole) {
+      throw new UserFacingError("Select an existing custom role.");
+    }
+    if (!customRole.isActive) {
+      throw new UserFacingError("Select an active custom role.");
+    }
+  }
+  if (input.departmentId) {
+    if (!isUuid(input.departmentId)) {
+      throw new UserFacingError("Select an existing department.");
+    }
+    const department = await tx.department.findUnique({
+      where: { id: input.departmentId },
+      select: { id: true, isActive: true },
+    });
+    if (!department) {
+      throw new UserFacingError("Select an existing department.");
+    }
+    if (!department.isActive) {
+      throw new UserFacingError("Select an active department.");
+    }
+  }
+  if (input.projectIds.length > 0) {
+    const projects = await tx.project.findMany({
+      where: { id: { in: input.projectIds } },
+      select: { id: true, isActive: true },
+    });
+    if (projects.length !== input.projectIds.length) {
+      throw new UserFacingError("Select an existing project.");
+    }
+    if (projects.some((project) => !project.isActive)) {
+      throw new UserFacingError("Select an active project.");
+    }
+  }
+}
+
+/**
+ * Project assignments are personal ALLOW grants with no extra actions, so they
+ * scope the role's existing permissions without widening them.
+ */
+async function createProjectGrants(
+  tx: Prisma.TransactionClient,
+  actorId: string,
+  userId: string,
+  projectIds: readonly string[],
+) {
+  for (const projectId of projectIds) {
+    const grant = await tx.userScopeGrant.create({
+      data: { userId, effect: "ALLOW", projectId, actions: [] },
+    });
+    await logAudit(tx, {
+      userId: actorId,
+      action: "user.scope_grant_created",
+      entityType: "UserScopeGrant",
+      entityId: grant.id,
+      after: {
+        userId,
+        effect: "ALLOW",
+        projectId,
+        actions: [],
+      },
+    });
+  }
 }
 
 function selectedActions(formData: FormData): Action[] {
@@ -120,6 +222,8 @@ export async function createUserAction(
   const displayName = field(formData, "displayName");
   const email = field(formData, "email") || null;
   const roleId = field(formData, "roleId");
+  const customRoleId = field(formData, "customRoleId") || null;
+  const departmentId = field(formData, "departmentId") || null;
   const password = rawField(formData, "password");
   const exceptionJustification = field(formData, "exceptionJustification");
 
@@ -135,9 +239,16 @@ export async function createUserAction(
     );
     const policyError = validatePasswordPolicy(password);
     if (policyError) throw new UserFacingError(policyError);
+    const projectIds = projectIdsField(formData);
 
     const passwordHash = await hashPassword(password);
     await db.$transaction(async (tx) => {
+      await validateCreateAccess(tx, {
+        roleId,
+        customRoleId,
+        departmentId,
+        projectIds,
+      });
       const role = await tx.role.findUniqueOrThrow({ where: { id: roleId } });
       const user = await tx.user.create({
         data: {
@@ -147,6 +258,8 @@ export async function createUserAction(
           authEmail: email,
           authSource: "LOCAL",
           roleId: role.id,
+          customRoleId,
+          departmentId,
           passwordHash,
           mustChangePassword: true,
         },
@@ -167,6 +280,7 @@ export async function createUserAction(
           exceptionJustification: validatedJustification,
         },
       });
+      await createProjectGrants(tx, actor.id, user.id, projectIds);
     });
   }, "That username is already taken.");
 }
@@ -181,6 +295,8 @@ export async function addEntraUserAction(
   const displayName = field(formData, "displayName");
   const email = field(formData, "email") || null;
   const roleId = field(formData, "roleId");
+  const customRoleId = field(formData, "customRoleId") || null;
+  const departmentId = field(formData, "departmentId") || null;
   const oid = field(formData, "oid");
 
   return submit(async () => {
@@ -191,16 +307,26 @@ export async function addEntraUserAction(
     }
     if (!displayName) throw new UserFacingError("Display name is required.");
     if (!isUuid(roleId)) throw new UserFacingError("Select a system role.");
-    await db.$transaction((tx) =>
-      provisionEntraUser(tx, {
+    const projectIds = projectIdsField(formData);
+    await db.$transaction(async (tx) => {
+      await validateCreateAccess(tx, {
+        roleId,
+        customRoleId,
+        departmentId,
+        projectIds,
+      });
+      const user = await provisionEntraUser(tx, {
         actorId: actor.id,
         username,
         displayName,
         email,
         roleId,
         oid,
-      }),
-    );
+        customRoleId,
+        departmentId,
+      });
+      await createProjectGrants(tx, actor.id, user.id, projectIds);
+    });
   }, "That username or Microsoft Entra identity is already in use.");
 }
 

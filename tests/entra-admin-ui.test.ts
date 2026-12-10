@@ -17,6 +17,10 @@ const actions = readFileSync(
   join(process.cwd(), "app", "(workspace)", "admin", "users", "actions.ts"),
   "utf8",
 );
+const forms = readFileSync(
+  join(process.cwd(), "app", "(workspace)", "admin", "users", "forms.tsx"),
+  "utf8",
+);
 
 describe("admin Entra lifecycle UI", () => {
   it("offers Entra provisioning, filtering and source badges", () => {
@@ -26,6 +30,12 @@ describe("admin Entra lifecycle UI", () => {
     expect(people).toContain('name="authSource"');
     expect(people).toContain("Local exception");
     expect(people).toContain("exceptionJustification");
+    expect(people).toContain('name="customRoleId"');
+    expect(people).toContain('name="departmentId"');
+    expect(people).toContain("<ProjectAssignmentPicker");
+    expect(forms).toContain('name="projectIds"');
+    expect(people).toContain("Project assignments");
+    expect(people).toContain("Role responsibilities");
   });
 
   it("offers relink and conversion, but hides password reset for Entra users", () => {

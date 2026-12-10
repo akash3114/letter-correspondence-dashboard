@@ -537,6 +537,137 @@ test("creating a user writes one credential account with the same hash and auth 
   });
 });
 
+test("creating a user assigns role context and project grants atomically", async () => {
+  const { createUserAction } =
+    await import("@/app/(workspace)/admin/users/actions");
+  const createdUsername = `created-projects-${suffix}`;
+  const rejectedUsername = `created-projects-bad-${suffix}`;
+  const entities = await Promise.all(
+    ["project-a", "project-b"].map((key) =>
+      db.entity.create({
+        data: { code: `${key}-${suffix}`, name: `Entity ${key}` },
+      }),
+    ),
+  );
+  const [projectA, projectB] = await Promise.all([
+    db.project.create({
+      data: {
+        code: `PROJ-A-${suffix}`,
+        name: "Project A",
+        entityId: entities[0].id,
+      },
+    }),
+    db.project.create({
+      data: {
+        code: `PROJ-B-${suffix}`,
+        name: "Project B",
+        entityId: entities[1].id,
+      },
+    }),
+  ]);
+  const customRole = await db.customRole.create({
+    data: { key: `create-role-${suffix}`, name: "Create role" },
+  });
+  const department = await db.department.create({
+    data: {
+      name: `Create department ${suffix}`,
+      code: `CD-${suffix}`,
+    },
+  });
+  let createdId: string | null = null;
+
+  try {
+    await asSuperAdmin(async () => {
+      const { id: roleId } = await db.role.findUniqueOrThrow({
+        where: { key: "HO_USER" },
+      });
+      expect(
+        await createUserAction(
+          {},
+          formOf({
+            username: createdUsername,
+            displayName: "Created with projects",
+            password: "new user password",
+            roleId,
+            exceptionJustification: "approved local exception",
+            customRoleId: customRole.id,
+            departmentId: department.id,
+            projectIds: [projectA.id, projectA.id, projectB.id],
+          }),
+        ),
+      ).toEqual({ ok: true });
+
+      const created = await db.user.findUniqueOrThrow({
+        where: { username: createdUsername },
+        include: { scopeGrants: { orderBy: { id: "asc" } } },
+      });
+      createdId = created.id;
+      expect(created.customRoleId).toBe(customRole.id);
+      expect(created.departmentId).toBe(department.id);
+      expect(created.scopeGrants).toHaveLength(2);
+      expect(
+        created.scopeGrants.map((grant) => grant.projectId).sort(),
+      ).toEqual([projectA.id, projectB.id].sort());
+      for (const grant of created.scopeGrants) {
+        expect(grant.effect).toBe("ALLOW");
+        expect(grant.actions).toEqual([]);
+      }
+      expect(
+        await db.auditEvent.count({
+          where: {
+            action: "user.scope_grant_created",
+            entityId: { in: created.scopeGrants.map((grant) => grant.id) },
+          },
+        }),
+      ).toBe(2);
+
+      const before = await db.user.count();
+      expect(
+        await createUserAction(
+          {},
+          formOf({
+            username: rejectedUsername,
+            displayName: "Rejected project",
+            password: "new user password",
+            roleId,
+            exceptionJustification: "approved local exception",
+            projectIds: [projectA.id, randomUUID()],
+          }),
+        ),
+      ).toHaveProperty("error");
+      expect(await db.user.count()).toBe(before);
+      expect(
+        await db.user.findUnique({ where: { username: rejectedUsername } }),
+      ).toBeNull();
+    });
+  } finally {
+    if (createdId) {
+      const grants = await db.userScopeGrant.findMany({
+        where: { userId: createdId },
+        select: { id: true },
+      });
+      await db.auditEvent.deleteMany({
+        where: {
+          entityId: {
+            in: [createdId, ...grants.map((grant) => grant.id)],
+          },
+        },
+      });
+      await db.account.deleteMany({ where: { userId: createdId } });
+      await db.userScopeGrant.deleteMany({ where: { userId: createdId } });
+      await db.user.delete({ where: { id: createdId } });
+    }
+    await db.project.deleteMany({
+      where: { id: { in: [projectA.id, projectB.id] } },
+    });
+    await db.entity.deleteMany({
+      where: { id: { in: entities.map(({ id }) => id) } },
+    });
+    await db.customRole.delete({ where: { id: customRole.id } });
+    await db.department.delete({ where: { id: department.id } });
+  }
+});
+
 test("a duplicate auth email returns a user-facing error and writes nothing", async () => {
   const { createUserAction } =
     await import("@/app/(workspace)/admin/users/actions");
