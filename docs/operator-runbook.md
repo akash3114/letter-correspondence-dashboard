@@ -284,17 +284,62 @@ Super Admin UI: `/admin/users`.
 1. **Unlock:** open the user, clear the locked state (and failed-login count),
    save. The unlock and the actor are written to the audit log. Policy defaults
    are 5 failures / 15 minutes, adjustable in master settings.
-2. **Reset password:** use "Reset password" and hand the temporary password to
-   the user through an approved channel. The account gets
+2. **Reset password (local exceptions only):** Microsoft Entra users have no
+   local password; their reset form is hidden and the server rejects a reset.
+   For an approved local exception, use "Reset password" and hand the temporary
+   password to the user through an approved channel. The account gets
    `mustChangePassword = true`; the user must set a new password at
    `/change-password` before accessing the workspace.
 3. Deactivate rather than delete users; deactivation preserves history and
-   audit attribution.
+   audit attribution. Deactivation also revokes every session immediately,
+   including Entra sessions. At least one active local Super Admin must remain.
 4. If the existing admin is locked, unlock it through a working admin/DBA path.
    If no admin account exists, set a new `SEED_ADMIN_USERNAME`, run
    `npm run db:seed` on a database where that username does not exist, then
    change the temporary password immediately. The seed never overwrites
    existing users.
+
+## 5A. Microsoft Entra SSO
+
+The full security and setup guide is `docs/entra-sso.md`. Operational summary:
+
+- **Primary sign-in:** `/login` offers Microsoft. A person must already exist in
+  `/admin/users` and be linked by the exact Entra object ID (`oid`) from the
+  configured tenant. There is no signup, JIT provisioning or email/UPN lookup.
+- **Required configuration:** `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`,
+  `BETTER_AUTH_URL`, production `APP_ORIGIN`, and a certificate/private-key pair
+  (`ENTRA_CLIENT_CERTIFICATE_FILE` / `ENTRA_PRIVATE_KEY_FILE`). The callback URI
+  is exactly `<APP_ORIGIN>/api/auth/callback/microsoft`. Production rejects a
+  client secret. See `.env.example`.
+- **Entra app registration:** separate dev/staging/prod registrations, single
+  tenant, Web redirect URI, certificate credential, no Graph permissions, no
+  implicit/public-client flows, enterprise assignment, and Conditional
+  Access/MFA in production.
+- **Provision/relink/convert:** in `/admin/users`, use "Add a Microsoft Entra
+  user", "Update Entra oid", or the conversion forms. Relink and conversion
+  revoke sessions and write `auth.sso.*` audit events.
+- **Sessions:** Entra sessions have a 48-hour absolute cap from session creation
+  plus the settings-driven idle timeout. They bind the validated Microsoft
+  Account (`Session.authIdentity`); relink/conversion invalidates stale bindings
+  on read. Local sessions keep the existing behaviour. Deactivation revokes
+  sessions immediately.
+- **Local exceptions:** local accounts are break-glass only. Record the approval
+  justification in the external exception register (person, role, approver,
+  reason, review date); there is no expiry field in v1. Review quarterly.
+  Justification text must not contain email addresses, tokens, secrets or
+  credentials; use an approval reference. Do not run `db:seed`, `seed:access` or
+  `RUN_SEED=true` in production; those create demonstration local accounts for
+  development fixtures.
+- **Certificate rotation:** upload the new public certificate to the app
+  registration first, deploy the new private key/certificate files, verify a
+  sign-in, then remove the old certificate after the rollback window. Never log
+  assertions, tokens or profile emails.
+- **Rollback:** apply `docs/migrations/entra-sso-rollback.sql` only after
+  deactivating/converting Entra users, taking a backup and obtaining deployment
+  approval. It refuses while any Entra user or Microsoft account exists.
+- **Not verified in the repository:** real-tenant certificate acceptance, dev/
+  staging/prod app registrations, Conditional Access, enterprise assignment and
+  UAT. Record those as NOT VERIFIED until environment owners provide evidence.
 
 ## 6. Master-data maintenance
 

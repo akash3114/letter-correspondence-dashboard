@@ -233,6 +233,27 @@ describe("public Better Auth endpoint hardening", () => {
     ).toBe(0);
   });
 
+  it("keeps the SSO start mutation disabled while exposing only the callback", async () => {
+    const publicAuth = getAuth();
+    expect(publicAuth.options.disabledPaths ?? []).not.toContain(
+      "/callback/microsoft",
+    );
+
+    const start = await post(publicAuth, "/sign-in/social", {
+      provider: "microsoft",
+      callbackURL: `${origin}/`,
+    });
+    expect(start.status).toBe(404);
+
+    const callback = await publicAuth.handler(
+      new Request(`${baseUrl}/callback/microsoft?code=fake&state=missing`, {
+        headers: { cookie: "letters.state=fake" },
+      }),
+    );
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("location")).toContain("error=");
+  });
+
   it("keeps username sign-in on the server-only seam and get-session read-only", async () => {
     const publicAuth = getAuth();
 

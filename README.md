@@ -170,11 +170,15 @@ Project Manager mapping and the HO account; it reads the temporary password
 from `SEED_TEMP_PASSWORD` or hidden stdin and never logs it. The guarded reset
 commands are documented in `docs/operator-runbook.md` section 8.
 
-The Phase 1 sign-in flow is available at `/login`. Accounts use Argon2id
-passwords, database-backed sessions, a 30-minute idle timeout, and a 5-attempt
-lockout lasting 15 minutes. Seeded and reset accounts must change their
-temporary password after signing in. Super Admins manage users, roles, and
-departments from one page at `/admin/users`; all of these changes are audited.
+The sign-in flow is available at `/login`. Microsoft Entra SSO is the primary
+path: a person must be pre-provisioned in this app and linked by the exact Entra
+`(tenantId, oid)`; there is no signup, JIT provisioning or email linking. Entra
+sessions have a 48-hour absolute cap on top of the 30-minute idle timeout.
+Local username/password accounts are approved break-glass exceptions only and
+keep Argon2id passwords, database-backed sessions and the existing 5-attempt /
+15-minute lockout. Local and Entra accounts are managed from `/admin/users`;
+all access changes are audited. See `docs/entra-sso.md` for the Entra setup,
+certificate rotation, guest onboarding and local-exception register.
 The People view is the default and holds account creation, **Manage access**
 (system role, optional custom role, optional department, and active state),
 password reset, personal scope grants, and the access preview. The Roles &

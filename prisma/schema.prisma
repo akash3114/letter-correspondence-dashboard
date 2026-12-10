@@ -25,6 +25,13 @@ enum RoleKey {
   PROJECT_MANAGER
 }
 
+/// Local credential authentication is the break-glass exception; Entra users
+/// authenticate only through the linked Microsoft account.
+enum AuthSource {
+  LOCAL
+  ENTRA
+}
+
 enum Action {
   view
   create
@@ -232,6 +239,7 @@ model User {
   roleId                  String                   @db.Uuid
   departmentId            String?                  @db.Uuid
   customRoleId            String?                  @db.Uuid
+  authSource              AuthSource               @default(LOCAL)
   isActive                Boolean                  @default(true)
   failedLoginCount        Int                      @default(0)
   lockedUntil             DateTime?                @db.Timestamptz(3)
@@ -264,6 +272,7 @@ model User {
   @@index([roleId])
   @@index([departmentId])
   @@index([customRoleId])
+  @@index([authSource])
 }
 
 model Role {
@@ -307,6 +316,9 @@ model Session {
   id         String   @id @default(uuid()) @db.Uuid
   userId     String   @db.Uuid
   token      String   @unique
+  /// Atomically bound identity at issuance, e.g. microsoft:<oid>:<tenantId>.
+  /// Null for local sessions; checked against the current Account on every read.
+  authIdentity String?
   expiresAt  DateTime @db.Timestamptz(3)
   lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
   ip         String?
@@ -323,6 +335,8 @@ model Account {
   id                    String    @id @default(uuid()) @db.Uuid
   accountId             String
   providerId            String
+  /// Exact Microsoft Entra tenant that issued the linked `oid`.
+  entraTenantId         String?
   userId                String    @db.Uuid
   accessToken           String?
   refreshToken          String?
@@ -337,6 +351,7 @@ model Account {
 
   @@unique([providerId, accountId])
   @@index([userId])
+  @@index([entraTenantId])
 }
 
 model Verification {

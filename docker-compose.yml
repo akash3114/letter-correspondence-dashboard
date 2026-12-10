@@ -89,6 +89,18 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${APP_PORT:-3000}}
+      # Microsoft Entra SSO. Runtime-only: never pass certificates, private
+      # keys or client secrets as image build args. Production should inject
+      # the _FILE paths from a mounted secret manager and must not set the
+      # dev-only client secret.
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+      ENTRA_AUTHORITY: ${ENTRA_AUTHORITY:-https://login.microsoftonline.com}
+      ENTRA_CLIENT_CERTIFICATE: ${ENTRA_CLIENT_CERTIFICATE:-}
+      ENTRA_CLIENT_CERTIFICATE_FILE: ${ENTRA_CLIENT_CERTIFICATE_FILE:-}
+      ENTRA_PRIVATE_KEY: ${ENTRA_PRIVATE_KEY:-}
+      ENTRA_PRIVATE_KEY_FILE: ${ENTRA_PRIVATE_KEY_FILE:-}
+      ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET:-}
       TZ: UTC
       # Non-production document storage. Supply the five Graph values from a
       # secret manager (or the local .env) only when Graph is selected. An empty

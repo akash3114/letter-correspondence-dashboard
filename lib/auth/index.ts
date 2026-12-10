@@ -2,7 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import type { Action, RoleKey } from "@/generated/prisma/client";
+import type { Action, AuthSource, RoleKey } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { mergeEffectiveAccess } from "@/lib/authz";
 import {
@@ -18,11 +18,16 @@ import {
 } from "@/lib/auth/password";
 import { getFailedLoginState } from "@/lib/auth/lockout";
 import { getAuthPolicy } from "@/lib/auth/settings";
+import {
+  entraIdentityBinding,
+  SSO_SESSION_MAX_AGE_SECONDS,
+} from "@/lib/auth/sso";
 
 type LoginRow = {
   id: string;
   passwordHash: string;
   isActive: boolean;
+  authSource: AuthSource;
   failedLoginCount: number;
   lockedUntil: Date | null;
 };
@@ -32,6 +37,7 @@ export type CurrentUser = {
   username: string;
   displayName: string;
   email: string | null;
+  authSource: AuthSource;
   mustChangePassword: boolean;
   role: {
     id: string;
@@ -83,7 +89,7 @@ export async function login(
     async (tx): Promise<LoginTransactionResult> => {
       const [user] = username
         ? await tx.$queryRaw<LoginRow[]>`
-          SELECT "id", "passwordHash", "isActive", "failedLoginCount", "lockedUntil"
+          SELECT "id", "passwordHash", "isActive", "authSource", "failedLoginCount", "lockedUntil"
           FROM "User"
           WHERE "username" = ${username}
           FOR UPDATE
@@ -108,6 +114,18 @@ export async function login(
           entityId: user.id,
           ip: metadata.ip,
           meta: { reason: "inactive_user" },
+        });
+        return { ok: false, reason: "invalid_credentials" };
+      }
+
+      if (user.authSource === "ENTRA") {
+        await logAudit(tx, {
+          userId: user.id,
+          action: "auth.login.failed",
+          entityType: "User",
+          entityId: user.id,
+          ip: metadata.ip,
+          meta: { reason: "sso_only" },
         });
         return { ok: false, reason: "invalid_credentials" };
       }
@@ -208,6 +226,7 @@ async function loadCurrentUser(userId: string): Promise<CurrentUser | null> {
       username: true,
       displayName: true,
       email: true,
+      authSource: true,
       isActive: true,
       mustChangePassword: true,
       departmentId: true,
@@ -265,6 +284,7 @@ async function loadCurrentUser(userId: string): Promise<CurrentUser | null> {
     username: user.username,
     displayName: user.displayName,
     email: user.email,
+    authSource: user.authSource,
     mustChangePassword: user.mustChangePassword,
     role: { ...user.role, permissions: effectiveAccess.permissions },
     systemPermissions: user.role.permissions,
@@ -289,14 +309,71 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     select: {
       id: true,
       userId: true,
+      authIdentity: true,
+      createdAt: true,
       expiresAt: true,
       lastSeenAt: true,
+      user: { select: { authSource: true } },
     },
   });
 
   if (!session || session.userId !== providerSession.userId) return null;
 
+  if (session.user.authSource === "ENTRA") {
+    const accounts = await db.account.findMany({
+      where: {
+        userId: session.userId,
+        providerId: { in: ["microsoft", "credential"] },
+      },
+      select: { providerId: true, accountId: true, entraTenantId: true },
+    });
+    const microsoft = accounts.filter(
+      (account) => account.providerId === "microsoft",
+    );
+    const credential = accounts.filter(
+      (account) => account.providerId === "credential",
+    );
+    const expected =
+      microsoft.length === 1 && credential.length === 0
+        ? entraIdentityBinding(
+            microsoft[0].accountId,
+            microsoft[0].entraTenantId ?? "",
+          )
+        : null;
+    if (
+      !expected ||
+      !microsoft[0].entraTenantId ||
+      session.authIdentity !== expected
+    ) {
+      await db.session.deleteMany({
+        where: { id: session.id, userId: providerSession.userId },
+      });
+      return null;
+    }
+  } else if (session.authIdentity !== null) {
+    await db.session.deleteMany({
+      where: { id: session.id, userId: providerSession.userId },
+    });
+    return null;
+  }
+
+  const absoluteCap =
+    session.user.authSource === "ENTRA"
+      ? new Date(
+          session.createdAt.getTime() + SSO_SESSION_MAX_AGE_SECONDS * 1000,
+        )
+      : null;
+  if (absoluteCap && now.getTime() >= absoluteCap.getTime()) {
+    await db.session.deleteMany({
+      where: { id: session.id, userId: providerSession.userId },
+    });
+    return null;
+  }
+
   const idleCutoff = new Date(now.getTime() - timeoutMs);
+  const nextExpiry = absoluteCap
+    ? new Date(Math.min(now.getTime() + timeoutMs, absoluteCap.getTime()))
+    : new Date(now.getTime() + timeoutMs);
   const refreshed = await db.session.updateMany({
     where: {
       id: session.id,
@@ -306,7 +383,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     },
     data: {
       lastSeenAt: now,
-      expiresAt: new Date(now.getTime() + timeoutMs),
+      expiresAt: nextExpiry,
     },
   });
   if (refreshed.count !== 1) {
@@ -342,6 +419,9 @@ export async function changePassword(
   if (!user || !providerSession || providerSession.userId !== user.id) {
     return { ok: false, reason: "invalid" };
   }
+  if (user.authSource === "ENTRA") {
+    return { ok: false, reason: "invalid" };
+  }
 
   const policyError = validatePasswordPolicy(newPassword);
   if (policyError) return { ok: false, reason: "policy" };
@@ -352,9 +432,14 @@ export async function changePassword(
   const { db } = await import("@/lib/db");
   const changed = await db.$transaction(async (tx) => {
     const [record] = await tx.$queryRaw<
-      { id: string; passwordHash: string; isActive: boolean }[]
+      {
+        id: string;
+        passwordHash: string;
+        isActive: boolean;
+        authSource: AuthSource;
+      }[]
     >`
-      SELECT "id", "passwordHash", "isActive"
+      SELECT "id", "passwordHash", "isActive", "authSource"
       FROM "User"
       WHERE "id" = ${user.id}
       FOR UPDATE
@@ -372,6 +457,7 @@ export async function changePassword(
     });
     if (
       !record?.isActive ||
+      record.authSource === "ENTRA" ||
       !activeSession ||
       !(await verifyPassword(record.passwordHash, currentPassword))
     ) {

@@ -4,6 +4,7 @@ import { db } from "./support/test-db";
 import { hashPassword } from "@/lib/auth/password";
 import { verifyPassword } from "@/lib/auth/password";
 import { AUTH_SETTING_DEFAULTS } from "@/lib/auth/policy";
+import { entraIdentityBinding } from "@/lib/auth/sso";
 
 const cookie = vi.hoisted(() => ({ value: null as string | null }));
 const providerState = vi.hoisted(() => ({
@@ -151,6 +152,8 @@ afterAll(async () => {
 test("login, session validation and logout write audit records", async () => {
   const login = await auth.login(username, password);
   expect(login.ok).toBe(true);
+  if (!login.ok) throw new Error("login should have succeeded");
+  expect(login.user.authSource).toBe("LOCAL");
   expect(providerState.signInCalls).toBe(1);
   expect(cookie.value).not.toBeNull();
   expect((await auth.getCurrentUser())?.id).toBe(userId);
@@ -162,6 +165,152 @@ test("login, session validation and logout write audit records", async () => {
   );
   expect(actions).toContain("auth.login.succeeded");
   expect(actions).toContain("auth.logout");
+});
+
+test("Entra users cannot use password login, password change or a credential account", async () => {
+  const role = await db.role.findUniqueOrThrow({ where: { key: "HO_USER" } });
+  const entraUsername = `entra-only-${randomUUID()}`;
+  const entraUser = await db.user.create({
+    data: {
+      username: entraUsername,
+      displayName: "Entra Only",
+      passwordHash: await hashPassword("unusable but hashed"),
+      authSource: "ENTRA",
+      roleId: role.id,
+      mustChangePassword: false,
+    },
+  });
+  const oid = randomUUID();
+  await db.account.create({
+    data: {
+      providerId: "microsoft",
+      accountId: oid,
+      entraTenantId: "11111111-1111-4111-8111-111111111111",
+      userId: entraUser.id,
+    },
+  });
+  try {
+    expect(await auth.login(entraUsername, "unusable but hashed")).toEqual({
+      ok: false,
+      reason: "invalid_credentials",
+    });
+    expect(providerState.signInCalls).toBe(0);
+
+    const session = await db.session.create({
+      data: {
+        userId: entraUser.id,
+        token: randomUUID(),
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        authIdentity: entraIdentityBinding(
+          oid,
+          "11111111-1111-4111-8111-111111111111",
+        ),
+      },
+    });
+    providerState.current = {
+      sessionId: session.id,
+      userId: entraUser.id,
+      token: session.token,
+    };
+    cookie.value = session.token;
+
+    expect(
+      await auth.changePassword("unusable but hashed", "a new password 123"),
+    ).toEqual({ ok: false, reason: "invalid" });
+    expect(
+      await db.account.count({
+        where: { userId: entraUser.id, providerId: "credential" },
+      }),
+    ).toBe(0);
+  } finally {
+    await db.session.deleteMany({ where: { userId: entraUser.id } });
+    await db.auditEvent.deleteMany({ where: { userId: entraUser.id } });
+    await db.account.deleteMany({ where: { userId: entraUser.id } });
+    await db.user.delete({ where: { id: entraUser.id } });
+  }
+});
+
+test("admin password reset is blocked for an Entra user", async () => {
+  const { resetUserPasswordAction } =
+    await import("@/app/(workspace)/admin/users/actions");
+  const role = await db.role.findUniqueOrThrow({ where: { key: "HO_USER" } });
+  const entraUser = await db.user.create({
+    data: {
+      username: `entra-reset-${randomUUID()}`,
+      displayName: "Entra Reset",
+      passwordHash: await hashPassword("undisclosed random hash"),
+      authSource: "ENTRA",
+      roleId: role.id,
+      mustChangePassword: false,
+    },
+  });
+  await db.account.create({
+    data: {
+      providerId: "microsoft",
+      accountId: randomUUID(),
+      entraTenantId: "11111111-1111-4111-8111-111111111111",
+      userId: entraUser.id,
+    },
+  });
+  try {
+    await asSuperAdmin(async () => {
+      expect(
+        await resetUserPasswordAction(
+          {},
+          formOf({
+            userId: entraUser.id,
+            password: "new temporary password",
+          }),
+        ),
+      ).toEqual({
+        error:
+          "Microsoft Entra users sign in with Microsoft and have no local password to reset.",
+      });
+    });
+    expect(
+      await db.account.count({
+        where: { userId: entraUser.id, providerId: "credential" },
+      }),
+    ).toBe(0);
+  } finally {
+    await db.session.deleteMany({ where: { userId: entraUser.id } });
+    await db.auditEvent.deleteMany({ where: { userId: entraUser.id } });
+    await db.account.deleteMany({ where: { userId: entraUser.id } });
+    await db.user.delete({ where: { id: entraUser.id } });
+  }
+});
+
+test("local exception creation rejects email and token justification text", async () => {
+  const { createUserAction } =
+    await import("@/app/(workspace)/admin/users/actions");
+  await asSuperAdmin(async () => {
+    const { roleId } = await db.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { roleId: true },
+    });
+    const before = await db.user.count();
+    const beforeAudit = await auditCount();
+    for (const justification of [
+      "contact alice@example.test",
+      "ａｌｉｃｅ＠ｅｘａｍｐｌｅ．ｔｅｓｔ",
+      "ghp_abcdefghijklmnopqrstuvwxyz1234567890",
+      "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlMTIzNDU2",
+    ]) {
+      const result = await createUserAction(
+        {},
+        formOf({
+          username: `unsafe-${randomUUID()}`,
+          displayName: "Unsafe Justification",
+          password: "long enough password",
+          roleId,
+          exceptionJustification: justification,
+        }),
+      );
+      expect(result.error).toMatch(/must not contain/i);
+    }
+    expect(await db.user.count()).toBe(before);
+    expect(await auditCount()).toBe(beforeAudit);
+  });
 });
 
 test("configured lockout threshold and duration are enforced", async () => {
@@ -347,6 +496,7 @@ test("creating a user writes one credential account with the same hash and auth 
             email: createdEmail,
             roleId,
             password: createdPassword,
+            exceptionJustification: "approved local exception",
           }),
         ),
       ).toEqual({ ok: true });
@@ -424,6 +574,7 @@ test("a duplicate auth email returns a user-facing error and writes nothing", as
             email: duplicateEmail,
             roleId,
             password: "long enough password",
+            exceptionJustification: "approved local exception",
           }),
         ),
       ).toEqual({ error: "That email is already in use." });
@@ -628,6 +779,7 @@ test("rejected user-access changes return an error and write nothing", async () 
             displayName: "Duplicate",
             password: "long enough password",
             roleId,
+            exceptionJustification: "approved local exception",
           }),
         ),
       ).toEqual({ error: "That username is already taken." });
@@ -762,7 +914,7 @@ test("the last active Super Admin cannot be deactivated", async () => {
       ).roleId;
       const before = await auditCount();
       expect(await updateUserAction({}, formOf({ userId, roleId }))).toEqual({
-        error: "At least one active Super Admin must remain.",
+        error: "At least one active local Super Admin must remain.",
       });
       expect(
         (await db.user.findUniqueOrThrow({ where: { id: userId } })).isActive,

@@ -59,6 +59,7 @@ function currentUser(
     username: name,
     displayName: name,
     email: null,
+    authSource: "LOCAL",
     mustChangePassword: false,
     role: {
       id: roleId,
