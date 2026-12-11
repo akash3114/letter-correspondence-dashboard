@@ -26,7 +26,7 @@ import {
   resetUserPasswordAction,
   updateUserAction,
 } from "./actions";
-import { ActionForm, ScopeGrantForm } from "./forms";
+import { ActionForm, ProjectAssignmentPicker, ScopeGrantForm } from "./forms";
 
 const focusClasses =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700";
@@ -97,6 +97,95 @@ function Field({
         type={type}
       />
     </label>
+  );
+}
+
+function CreateAccessFields({
+  customRoles,
+  departments,
+  idPrefix,
+  projects,
+}: {
+  customRoles: { id: string; name: string; isActive: boolean }[];
+  departments: { id: string; name: string; isActive: boolean }[];
+  idPrefix: string;
+  projects: { id: string; code: string; name: string; isActive: boolean }[];
+}) {
+  const activeCustomRoles = customRoles.filter((role) => role.isActive);
+  const activeDepartments = departments.filter(
+    (department) => department.isActive,
+  );
+  const activeProjects = projects.filter((project) => project.isActive);
+
+  return (
+    <>
+      <p className="text-sm text-slate-600 md:col-span-full">
+        Role responsibilities come from the selected system role and optional
+        custom role. Project assignments give this person access to the selected
+        projects; they do not add permissions.
+      </p>
+      <label
+        className="grid gap-1.5 text-sm"
+        htmlFor={`${idPrefix}-custom-role`}
+      >
+        <span className="font-medium text-slate-800">
+          Custom role (optional)
+        </span>
+        <select
+          className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
+          id={`${idPrefix}-custom-role`}
+          name="customRoleId"
+        >
+          <option value="">No custom role</option>
+          {activeCustomRoles.map((customRole) => (
+            <option key={customRole.id} value={customRole.id}>
+              {customRole.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label
+        className="grid gap-1.5 text-sm"
+        htmlFor={`${idPrefix}-department`}
+      >
+        <span className="font-medium text-slate-800">
+          Department (optional)
+        </span>
+        <select
+          className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
+          id={`${idPrefix}-department`}
+          name="departmentId"
+        >
+          <option value="">No department</option>
+          {activeDepartments.map((department) => (
+            <option key={department.id} value={department.id}>
+              {department.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="grid gap-2 md:col-span-full">
+        <legend className="text-sm font-medium text-slate-800">
+          Project assignments
+        </legend>
+        <p className="text-xs text-slate-600">
+          Select one or more active projects. Each selection is saved as a
+          personal project allow grant that scopes the selected role&apos;s
+          permissions.
+        </p>
+        {activeProjects.length === 0 ? (
+          <p className="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            No active projects are available. The account will have no project
+            access until an active project is assigned.
+          </p>
+        ) : (
+          <ProjectAssignmentPicker
+            idPrefix={idPrefix}
+            projects={activeProjects}
+          />
+        )}
+      </fieldset>
+    </>
   );
 }
 
@@ -497,10 +586,14 @@ export async function PeopleSection({
             <span className="font-medium text-slate-800">Starting role</span>
             <select
               className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
+              defaultValue=""
               id="create-user-role"
               name="roleId"
               required
             >
+              <option disabled value="">
+                Select a system role
+              </option>
               {roles.map((role) => (
                 <option key={role.id} value={role.id}>
                   {SYSTEM_ROLE_LABELS[role.key]}
@@ -508,6 +601,12 @@ export async function PeopleSection({
               ))}
             </select>
           </label>
+          <CreateAccessFields
+            customRoles={customRoles}
+            departments={departments}
+            idPrefix="create-user"
+            projects={projects}
+          />
         </ActionForm>
       </section>
 
@@ -569,10 +668,14 @@ export async function PeopleSection({
             <span className="font-medium text-slate-800">Starting role</span>
             <select
               className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
+              defaultValue=""
               id="add-entra-role"
               name="roleId"
               required
             >
+              <option disabled value="">
+                Select a system role
+              </option>
               {roles.map((role) => (
                 <option key={role.id} value={role.id}>
                   {SYSTEM_ROLE_LABELS[role.key]}
@@ -580,6 +683,12 @@ export async function PeopleSection({
               ))}
             </select>
           </label>
+          <CreateAccessFields
+            customRoles={customRoles}
+            departments={departments}
+            idPrefix="add-entra"
+            projects={projects}
+          />
         </ActionForm>
       </section>
 
@@ -641,11 +750,14 @@ export async function PeopleSection({
         <form
           action="/admin/users"
           aria-label="Search and filter people"
-          className={`${cardClasses} grid gap-4 p-4 lg:grid-cols-[minmax(0,2fr)_minmax(9rem,1fr)_minmax(9rem,1fr)_minmax(10rem,1fr)_auto]`}
+          className={`${cardClasses} grid gap-4 p-4 xl:grid-cols-[minmax(0,2fr)_minmax(9rem,1fr)_minmax(9rem,1fr)_minmax(10rem,1fr)_auto]`}
           method="get"
           role="search"
         >
-          <label className="grid gap-1.5 text-sm" htmlFor="people-search">
+          <label
+            className="grid min-w-0 gap-1.5 text-sm"
+            htmlFor="people-search"
+          >
             <span className="font-medium text-slate-800">Search people</span>
             <input
               className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
@@ -656,7 +768,7 @@ export async function PeopleSection({
               type="search"
             />
           </label>
-          <label className="grid gap-1.5 text-sm" htmlFor="people-role">
+          <label className="grid min-w-0 gap-1.5 text-sm" htmlFor="people-role">
             <span className="font-medium text-slate-800">Role</span>
             <select
               className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
@@ -671,7 +783,10 @@ export async function PeopleSection({
               ))}
             </select>
           </label>
-          <label className="grid gap-1.5 text-sm" htmlFor="people-status">
+          <label
+            className="grid min-w-0 gap-1.5 text-sm"
+            htmlFor="people-status"
+          >
             <span className="font-medium text-slate-800">Account status</span>
             <select
               className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
@@ -686,7 +801,10 @@ export async function PeopleSection({
               ))}
             </select>
           </label>
-          <label className="grid gap-1.5 text-sm" htmlFor="people-auth-source">
+          <label
+            className="grid min-w-0 gap-1.5 text-sm"
+            htmlFor="people-auth-source"
+          >
             <span className="font-medium text-slate-800">Sign-in type</span>
             <select
               className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
@@ -726,7 +844,7 @@ export async function PeopleSection({
           />
         ) : (
           <>
-            <div className={`hidden overflow-hidden md:block ${cardClasses}`}>
+            <div className={`hidden overflow-hidden xl:block ${cardClasses}`}>
               <div className="overflow-x-auto">
                 <table
                   aria-label="People and their access"
@@ -839,7 +957,7 @@ export async function PeopleSection({
               </div>
             </div>
 
-            <div className="space-y-3 md:hidden">
+            <div className="space-y-3 xl:hidden">
               {visible.map((user) => (
                 <article className={`${cardClasses} p-4`} key={user.id}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -972,7 +1090,7 @@ export async function PeopleSection({
             </div>
           </div>
 
-          <div className="mt-5 grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div className="mt-5 grid gap-6 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
             <div className="space-y-6">
               <section aria-labelledby="account-role-heading">
                 <h3

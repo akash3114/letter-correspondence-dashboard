@@ -66,10 +66,14 @@ assigned entity / project / claim-type scope.
   configuration. The People view (default) creates/deactivates users, resets
   passwords (the user must change it at next login), edits personal allow/deny
   scope grants, and opens **Manage access** to set a user's system role, optional
-  custom role, optional department, and active state. The Roles & departments
-  view (`/admin/users?tab=roles`) edits system-role permissions, custom roles,
-  and departments. Deny grants win. Use an allow grant covering all scopes for
-  global access. All changes are audited.
+  custom role, optional department, and active state. The create forms also
+  assign the starting system role, an optional active custom role, an optional
+  active department, and one or more active project assignments in the same
+  submission; role responsibilities come from the selected roles and project
+  assignments scope those permissions without adding new ones. The Roles &
+  departments view (`/admin/users?tab=roles`) edits system-role permissions,
+  custom roles, and departments. Deny grants win. Use an allow grant covering all
+  scopes for global access. All changes are audited.
 - **Master data** (`/admin/masters`): maintain entities, projects, parties,
   claim types and document types. Deactivate values rather than deleting them so
   history still reads.

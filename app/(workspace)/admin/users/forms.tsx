@@ -121,6 +121,117 @@ export function ActionForm({
 
 type Option = { id: string; code: string; name: string };
 
+export function ProjectAssignmentPicker({
+  idPrefix,
+  projects,
+}: {
+  idPrefix: string;
+  projects: Option[];
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  // A successful submission resets the surrounding form; keep the visible
+  // search and selected count in sync with the native checkboxes.
+  useEffect(() => {
+    const form = containerRef.current?.closest("form");
+    if (!form) return;
+    const handleReset = () => {
+      setQuery("");
+      setSelectedIds([]);
+    };
+    form.addEventListener("reset", handleReset);
+    return () => form.removeEventListener("reset", handleReset);
+  }, []);
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const matchesQuery = (project: Option) =>
+    `${project.code} ${project.name}`.toLowerCase().includes(normalizedQuery);
+  const visibleProjects = normalizedQuery
+    ? projects.filter(matchesQuery)
+    : projects;
+  const selectedProjects = projects.filter((project) =>
+    selectedIds.includes(project.id),
+  );
+  const searchId = `${idPrefix}-project-search`;
+
+  return (
+    <div className="space-y-2" ref={containerRef}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <label
+          className="grid w-full max-w-xs gap-1 text-sm"
+          htmlFor={searchId}
+        >
+          <span className="font-medium text-slate-800">Find a project</span>
+          <input
+            className="bg-background rounded-md border border-slate-300 px-3 py-2 text-slate-950"
+            id={searchId}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.preventDefault();
+            }}
+            placeholder="Project code or name"
+            type="search"
+            value={query}
+          />
+        </label>
+        <p
+          aria-live="polite"
+          className="text-xs font-medium whitespace-nowrap text-slate-600"
+        >
+          {selectedIds.length} of {projects.length} projects selected
+        </p>
+        <p className="sr-only" id={`${idPrefix}-project-summary`}>
+          {selectedProjects.length === 0
+            ? "No projects selected."
+            : `Selected projects: ${selectedProjects
+                .map((project) => project.code)
+                .join(", ")}.`}
+        </p>
+      </div>
+      {visibleProjects.length === 0 ? (
+        <p className="rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+          No active projects match &ldquo;{query.trim()}&rdquo;.
+        </p>
+      ) : null}
+      <div
+        aria-describedby={`${idPrefix}-project-summary`}
+        className="grid max-h-56 gap-2 overflow-y-auto rounded-md border border-slate-300 bg-white p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+      >
+        {projects.map((project) => (
+          <label
+            className={
+              matchesQuery(project)
+                ? "flex items-start gap-2 text-sm text-slate-800"
+                : "hidden"
+            }
+            key={project.id}
+          >
+            <input
+              className="mt-0.5"
+              name="projectIds"
+              onChange={(event) =>
+                setSelectedIds((current) =>
+                  event.target.checked
+                    ? [...current, project.id]
+                    : current.filter((id) => id !== project.id),
+                )
+              }
+              type="checkbox"
+              value={project.id}
+            />
+            <span>
+              <span className="font-medium">{project.code}</span> —{" "}
+              {project.name}
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ScopeGrantForm({
   action,
   userId,

@@ -54,6 +54,8 @@ export type CreateEntraIdentityUserInput = {
   roleId: string;
   oid: string;
   tenantId: string;
+  customRoleId?: string | null;
+  departmentId?: string | null;
 };
 
 /**
@@ -97,6 +99,8 @@ export async function createEntraIdentityUser(
       emailVerified: false,
       authSource: "ENTRA",
       roleId: input.roleId,
+      customRoleId: input.customRoleId ?? null,
+      departmentId: input.departmentId ?? null,
       isActive: true,
       passwordHash,
       mustChangePassword: false,

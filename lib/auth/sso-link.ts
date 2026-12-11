@@ -76,6 +76,8 @@ export type ProvisionInput = {
   oid: string;
   tenantId?: string;
   justification?: string;
+  customRoleId?: string | null;
+  departmentId?: string | null;
 };
 
 export type RelinkInput = {
@@ -186,6 +188,8 @@ export async function provisionEntraUser(tx: Tx, input: ProvisionInput) {
       roleId: role.id,
       oid,
       tenantId,
+      customRoleId: input.customRoleId ?? null,
+      departmentId: input.departmentId ?? null,
     });
   } catch (error) {
     if (error instanceof EntraIdentityError) {

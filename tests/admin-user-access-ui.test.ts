@@ -65,8 +65,8 @@ describe("unified user access views", () => {
     }
     expect(people).toContain("All projects");
     expect(people).toContain("No projects assigned");
-    expect(people).toContain("hidden overflow-hidden md:block");
-    expect(people).toContain("md:hidden");
+    expect(people).toContain("hidden overflow-hidden xl:block");
+    expect(people).toContain("xl:hidden");
     expect(people).toContain("Manage");
   });
 
@@ -88,5 +88,41 @@ describe("unified user access views", () => {
     expect(people).toContain('name="departmentId"');
     expect(people).toContain('name="isActive"');
     expect(people).toContain('submitLabel="Save access"');
+  });
+
+  it("assigns role context and multiple projects from both create forms", () => {
+    const people = source("app/(workspace)/admin/users/people-section.tsx");
+    const localStart = people.indexOf("action={createUserAction}");
+    const entraStart = people.indexOf("action={addEntraUserAction}");
+    const directoryStart = people.indexOf('id="people-directory"');
+    const controlsStart = people.indexOf("function CreateAccessFields");
+    const controlsEnd = people.indexOf("function StatusBadge");
+    expect(localStart).toBeGreaterThan(-1);
+    expect(entraStart).toBeGreaterThan(localStart);
+    expect(directoryStart).toBeGreaterThan(entraStart);
+    expect(controlsStart).toBeGreaterThan(-1);
+    expect(controlsEnd).toBeGreaterThan(controlsStart);
+
+    const controls = people.slice(controlsStart, controlsEnd);
+    for (const field of ['name="customRoleId"', 'name="departmentId"']) {
+      expect(controls).toContain(field);
+    }
+    expect(controls).toContain("<ProjectAssignmentPicker");
+    expect(controls).toContain("Project assignments");
+    expect(controls).toContain("Role responsibilities");
+    // Native projectIds checkboxes stay in the shared client picker.
+    expect(source("app/(workspace)/admin/users/forms.tsx")).toContain(
+      'name="projectIds"',
+    );
+    // Create forms must not add per-user permission checkboxes.
+    expect(controls).not.toContain('name="actions"');
+
+    for (const form of [
+      people.slice(localStart, entraStart),
+      people.slice(entraStart, directoryStart),
+    ]) {
+      expect(form).toContain("<CreateAccessFields");
+      expect(form).not.toContain('name="actions"');
+    }
   });
 });
